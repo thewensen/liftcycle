@@ -3,12 +3,13 @@ import {
   ArrowLeft, Check, Dumbbell, FileUp, Flame, HeartPulse, Scale, Shield, Smartphone, Sparkles, Target, Trophy,
 } from 'lucide-react';
 import { DEFAULT_EQUIPMENT, GOAL_KEYS, GOAL_LABELS, getExercise, initialTrack, isLoadable, nextLoad, normaliseGoals, snapLoad } from '../../engine';
-import type { EquipmentProfile, Goals, Mesocycle } from '../../engine';
-import { applyIronLedger, baselineLifts, onboard, readIronLedger, saveSettings } from '../../data/app';
+import type { EquipmentProfile, Goals, Mesocycle, MuscleGroup } from '../../engine';
+import { applyIronLedger, baselineLifts, onboard, readIronLedger, saveSettings, weaknessesFromImport } from '../../data/app';
 import { ImportError, recentBest } from '../../data/importers/ironLedger';
 import type { IronLedgerImport } from '../../data/importers/ironLedger';
 import { IronLedgerPreview } from '../IronLedgerPreview';
 import { PlanExplained } from '../PlanExplained';
+import { PriorityPicker } from '../PriorityPicker';
 import { db } from '../../data/instance';
 import { Button, Card, Chip, Notice, OptionGroup, Segmented, Stepper } from '../components';
 import { DISCLAIMER, HEALTH_QUESTIONS, MODEL_PLAIN, RED_FLAG, goalBlend } from '../copy';
@@ -50,6 +51,8 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const [lifts, setLifts] = useState<Record<string, Lift>>({});
   const [il, setIl] = useState<IronLedgerImport | null>(null);
   const [ilError, setIlError] = useState<string | null>(null);
+  const [priorities, setPriorities] = useState<MuscleGroup[]>([]);
+  const [suggested, setSuggested] = useState<MuscleGroup[]>([]);
   const [plan, setPlan] = useState<{ status: 'building' | 'done' | 'error'; meso?: Mesocycle }>({ status: 'building' });
 
   const healthFlag = answers.some((a) => a === true);
@@ -78,6 +81,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         experienceMonths: months ?? 0, goals: goals!, daysPerWeek: days, bodyweight: bw ?? undefined, healthFlag,
         baselines, now: new Date().toISOString(), mesoId: uid(), equipment: eq,
         preferred: mode === 'import' && il ? il.preview.mapped.map((m) => m.id) : undefined,
+        priorities,
       });
       await saveSettings(db, { sessionMinutes: minutes });
       if (mode === 'import' && il) await applyIronLedger(db, il, new Date(Date.now() + 1).toISOString());
@@ -217,7 +221,14 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
                   const f = e.target.files?.[0];
                   setIlError(null);
                   if (!f) return;
-                  try { setIl(readIronLedger(await f.text(), new Date().toISOString())); } catch (err) { setIl(null); setIlError(err instanceof ImportError ? err.message : "Couldn't read that file."); }
+                  try {
+                    const imp = readIronLedger(await f.text(), new Date().toISOString());
+                    setIl(imp);
+                    // Weaknesses in the history pre-select the priority muscles (editable below).
+                    const found = weaknessesFromImport(imp, goals ?? { hyp: 1 }).priorities;
+                    setSuggested(found);
+                    setPriorities(found);
+                  } catch (err) { setIl(null); setIlError(err instanceof ImportError ? err.message : "Couldn't read that file."); }
                 }} />
               </label>
               {ilError && <Notice tone="danger" title="Couldn't import that file" role="alert">{ilError}</Notice>}
@@ -244,6 +255,13 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
               </Card>
             );
           })}
+        </section>
+      )}
+
+      {step === 5 && (
+        <section className="stack mt16">
+          <h3>What do you want to bring up?</h3>
+          <PriorityPicker value={priorities} onChange={setPriorities} suggested={suggested} />
         </section>
       )}
 

@@ -9,6 +9,7 @@ import {
 import { ImportError } from '../data/importers/ironLedger';
 import type { IronLedgerImport } from '../data/importers/ironLedger';
 import { IronLedgerPreview } from './IronLedgerPreview';
+import { PriorityPicker } from './PriorityPicker';
 import { BackupError, getEquipment, logsToCsv, mergeSnapshots, parseBackup, toBackup } from '../data/backup';
 import type { BackupFile, MergeSummary, StoredProfile } from '../data/backup';
 import type { Settings as AppSettings } from '../data/db';
@@ -77,6 +78,11 @@ export function Settings({ settings, onChanged, onReview }: { settings: AppSetti
               <button type="button" key={l} className="chip" aria-pressed={goalBlend(g) === goalBlend(profile.goals)} onClick={() => setGoalSheet(g)}>{l}</button>
             ))}
           </div>
+          <h3 className="mt16">Priority muscles</h3>
+          <p className="muted">What do you want to bring up? Applies from your next cycle.</p>
+          <PriorityPicker value={profile.priorities ?? []} onChange={async (priorities) => {
+            setProfile(await updateProfile(db, { priorities }, new Date().toISOString()));
+          }} />
           <h3 className="mt16">Training days</h3>
           <Segmented label="Training days per week" value={profile.daysPerWeek} options={[2, 3, 4, 5, 6].map((d) => ({ value: d, label: String(d) }))}
             onChange={async (d) => { setProfile(await updateProfile(db, { daysPerWeek: d }, new Date().toISOString())); toast({ message: 'Training days change from your next cycle' }); }} />

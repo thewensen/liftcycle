@@ -2,10 +2,11 @@ import { blendParams, chooseModel, normaliseGoals } from './goals';
 import { DEFAULT_EQUIPMENT, preferredVariant, substitute } from './equipment';
 import { getExercise } from './exercises';
 import type {
-  Adjustments, BlockPhase, EquipmentProfile, Goals, LiftState, Mesocycle, Model, PlannedExercise, PlannedSession, Scheme, Track,
+  Adjustments, BlockPhase, EquipmentProfile, Goals, LiftState, Mesocycle, Model, MuscleGroup, PlannedExercise, PlannedSession, Scheme, Track,
 } from './types';
+import { balanceVolume } from './volume';
 
-export const ENGINE_VERSION = '1.3.0';
+export const ENGINE_VERSION = '1.4.0';
 
 export const EMPTY_ADJUSTMENTS: Adjustments = { swaps: {}, added: [], extraSets: {}, repShift: [] };
 
@@ -133,6 +134,13 @@ export interface GenerateInput {
   equipment?: EquipmentProfile;
   /** Exercises the user actually does, most-used first. Absent = lifts with logged history. */
   preferred?: string[];
+  /**
+   * Muscles to bring up (user picks, pre-filled from detected weaknesses). When present (even empty)
+   * the volume balancer runs: growth muscles start at the band floor, priorities at floor + 2.
+   */
+  priorities?: MuscleGroup[];
+  /** Per-exercise set change from the balancer (internal; see balanceVolume). */
+  balance?: Record<string, number>;
 }
 
 /** Exercises with logged history, most-trained first (for picking the user's usual variants). */
@@ -150,6 +158,11 @@ export function overallTrack(input: Pick<GenerateInput, 'liftTracks' | 'defaultT
 }
 
 export function generateMesocycle(input: GenerateInput): Mesocycle {
+  if (input.priorities && !input.balance) return balanceVolume(input, buildMesocycle);
+  return buildMesocycle(input);
+}
+
+function buildMesocycle(input: GenerateInput): Mesocycle {
   const goals = normaliseGoals(input.goals);
   const track = overallTrack(input);
   const model: Model = chooseModel(goals, track);
@@ -224,6 +237,15 @@ export function generateMesocycle(input: GenerateInput): Mesocycle {
           sets += extra;
           reasons.push(`+${extra} set(s) targeting a weakness`);
         }
+        const bal = input.balance?.[id] ?? 0;
+        if (bal > 0) {
+          sets += bal;
+          reasons.push(`+${bal} set(s) to bring a muscle up to its target`);
+        } else if (bal < 0) {
+          const before = sets;
+          sets = Math.max(2, sets + bal);
+          if (sets < before) reasons.push('Fewer sets: these muscles are already ahead');
+        }
         return { exerciseId: id, scheme, sets, repMin, repMax, targetRir, reasons };
       });
       sessions.push({ id: `${input.id}-w${w}d${di + 1}`, week: w, day: di + 1, deload, exercises });
@@ -247,6 +269,7 @@ export function generateMesocycle(input: GenerateInput): Mesocycle {
     equipmentSnapshot: input.equipment,
     substitutions,
     dropped,
+    ...(input.priorities ? { priorities: [...input.priorities] } : {}),
     status: 'active',
     createdAt: input.now,
     updatedAt: input.now,

@@ -1,6 +1,7 @@
-import { planRationale } from '../engine';
+import { useState } from 'react';
+import { peakWeek, planRationale } from '../engine';
 import type { DayFocus, Mesocycle } from '../engine';
-import { Card } from './components';
+import { Card, Segmented } from './components';
 import { VolumeBars, muscleName } from './charts/VolumeBars';
 import { goalBlend, MODEL_PLAIN } from './copy';
 
@@ -8,12 +9,18 @@ const FOCUS: Record<DayFocus, string> = { full: 'Full body', upper: 'Upper body'
 
 /** "Weekly volume per muscle": planned sets vs the target band, and why some muscles differ. */
 export function WeeklyVolume({ meso, title = 'Weekly volume per muscle' }: { meso: Mesocycle; title?: string }) {
-  const r = planRationale(meso);
+  const peak = peakWeek(meso);
+  const [week, setWeek] = useState(1);
+  const r = planRationale(meso, week);
+  const marks = Object.fromEntries((meso.priorities ?? []).map((g) => [g, 'Priority']));
   return (
     <Card className="stack" data-testid="weekly-volume">
       <h3>{title}</h3>
-      <p className="muted small">Hard sets planned in week 1. Green band: {r.band[0]}–{r.band[1]} sets a week for your goals.</p>
-      <VolumeBars data={r.volume} target={r.band} />
+      {peak > 1 && (
+        <Segmented label="Show week" value={week} onChange={setWeek} options={[{ value: 1, label: 'Week 1' }, { value: peak, label: `Peak (week ${peak})` }]} />
+      )}
+      <p className="muted small">Hard sets planned in week {week}. Green band: {r.band[0]}–{r.band[1]} sets a week for your goals. ½ set = muscle worked secondarily.</p>
+      <VolumeBars data={r.volume} target={r.band} marks={marks} />
       {r.emphasis.length > 0 && (
         <ul className="list small" aria-label="Why some muscles differ">
           {r.emphasis.map((e) => <li key={e.group} style={{ padding: '6px 0' }}><b>{muscleName(e.group)}:</b> <span className="muted">{e.why}</span></li>)}
