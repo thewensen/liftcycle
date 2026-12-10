@@ -264,7 +264,10 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
       <main className="app with-dock" style={{ paddingBottom: 280 }}>
         <div className="hdr">
           <button type="button" className="btn icon" aria-label="Pause and leave" onClick={onPause}><ArrowLeft aria-hidden /></button>
-          <div className="grow"><p className="eyebrow num">Week {draft.session.week} · Day {draft.session.day} · {elapsed} min</p></div>
+          <div className="grow hdr-title">
+            <p className="eyebrow num nowrap">Wk {draft.session.week} · Day {draft.session.day}</p>
+            <p className="muted small num nowrap">{elapsed} min</p>
+          </div>
           {draft.lightDay && <Badge tone="light" icon={<Feather size={16} aria-hidden />}>Light day</Badge>}
           {draft.session.deload && <Badge tone="light" icon={<Feather size={16} aria-hidden />}>Deload</Badge>}
           <Button size="sm" variant="ghost" onClick={requestFinish}>Finish</Button>

@@ -49,12 +49,12 @@ export function RestTimer({ endsAt, onAdjust, onDone, sound }: { endsAt: string;
     <div className="timer" role="timer" aria-label="Rest timer">
       <div className="inner">
         <div className="grow">
-          <small style={{ opacity: 0.75, fontWeight: 600 }}>Rest</small>
+          <small style={{ fontWeight: 600 }}>Rest</small>
           <div className="t num" aria-hidden>{fmtClock(secs)}</div>
         </div>
-        <Button variant="on-dark" onClick={() => onAdjust(-30)} aria-label="30 seconds less rest">−30s</Button>
-        <Button variant="on-dark" onClick={() => onAdjust(30)} aria-label="30 seconds more rest">+30s</Button>
-        <Button variant="on-dark" onClick={onDone}>Skip</Button>
+        <Button variant="secondary" onClick={() => onAdjust(-30)} aria-label="30 seconds less rest">−30s</Button>
+        <Button variant="secondary" onClick={() => onAdjust(30)} aria-label="30 seconds more rest">+30s</Button>
+        <Button variant="secondary" onClick={onDone}>Skip</Button>
       </div>
       <span className="sr-only" aria-live="assertive">{announce}</span>
     </div>

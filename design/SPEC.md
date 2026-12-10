@@ -89,7 +89,7 @@ Support Dynamic Type / browser zoom to 200% without horizontal scroll (rem units
 | **RIR picker** | Labelled "Reps left": 5 equal buttons 0, 1, 2, 3, 4+ (48 px, fills width). Pre-selected to the target. Selected = inverted (text on surface). First-run coach mark: "How many more good reps could you have done?" |
 | **Set row** | 56 px; number dot (grey, accent outline when current, green tick when done), "72.5 kg × 6", reps-left meta. Tap a done row to edit (opens dock in edit mode); swipe left to delete with undo toast. |
 | **Session dock** | Fixed bottom sheet with steppers, RIR picker and "Log set n" (64 px). Lives in the thumb zone. Replaced by the rest timer bar after logging. |
-| **Rest timer bar** | Full-width dark bar, countdown 44 px, buttons -30s, +30s, Skip (52 px). Default from the prescription (compounds 2-3 min, accessories 60-90 s). Vibrates and plays a short tone at 0 (respect a Settings toggle). Runs from a stored end timestamp so it survives backgrounding and tab kill. |
+| **Rest timer bar** | Full-width bar on `--surface` with a top rule, countdown 44 px in `--accent` (no dark slab in light mode), buttons -30s, +30s, Skip (52 px). Default from the prescription (compounds 2-3 min, accessories 60-90 s). Vibrates and plays a short tone at 0 (respect a Settings toggle). Runs from a stored end timestamp so it survives backgrounding and tab kill. |
 | **Plate maths** | Visual bar with plates drawn to scale per side, plus the text "20 + 5 + 1.25 per side" and bar weight. For dumbbells: "Two 30 kg dumbbells". For stacks: "Pin at 45 kg". If the target is not loadable, show the nearest loadable and say so. |
 | **Bottom sheet** | Radius 24 top, drag handle, focus trapped, Esc/back closes, Cancel button at bottom. Replaces all `alert`/`confirm`. |
 | **Toast** | Bottom, above dock, 4 s, with Undo where relevant. `role="status"`. |
@@ -140,8 +140,8 @@ Global states: **Loading** = skeleton after 150 ms. **Error** = inline notice ca
    - Checklist toggle chips (2 columns, 56 px): Barbell + plates, Squat rack / stands, Flat bench, Adjustable bench, Dumbbells (fixed or adjustable), Cable / pulley, Machines (leg press, leg curl/extension, chest press), Pull-up bar, Resistance bands, Bodyweight (always on, not removable).
    - Weight steps card (pre-filled with sensible AU defaults; "Typical for AU gyms" badge):
      - Smallest plate pair: 0.5 / 1 / 1.25 / 2.5 / 5 kg, live text "Smallest barbell jump: 2.5 kg". Bar weight: 20 kg default, editable (15 kg, 10 kg, custom).
-     - Dumbbell step: 1 / 2 / 2.5 / 5 kg, plus heaviest pair (number stepper; default 40 kg commercial, 20 kg home). Advanced: "My dumbbells aren't evenly spaced" opens a list editor (e.g. 2, 4, 6, 8, 10, 12.5, 15...).
-     - Machine/cable stack step: 2.5 / 5 / 7 / Other (stepper), plus optional max stack.
+     - Dumbbell step: 1 / 2 / 2.5 / 5 kg, plus heaviest pair (number stepper). Defaults: commercial = a realistic uneven rack, 1 kg steps to 10 kg then 2.5 kg steps to a 50 kg heaviest pair (stored as the explicit list); home = 2 kg steps to 20 kg. Advanced: "My dumbbells aren't evenly spaced" opens a list editor (e.g. 2, 4, 6, 8, 10, 12.5, 15...). `snapLoad` only ever returns a dumbbell in the list.
+     - Machine/cable stack step: 2.5 / 5 / 7 / Other (stepper), plus optional max stack. Defaults: commercial 2.5 kg, home 5 kg.
      - Microplates toggle: adds 0.25 and 0.5 kg pairs.
      - Only show the controls for equipment that is ticked.
    - States: commercial (checklist hidden, defaults); home/custom (checklist shown); **too little kit** (no barbell, no dumbbells, no machines): warn notice "With bodyweight and bands only, we'll build a bodyweight plan. Strength tracking is limited." and Continue still allowed; **validation**: heaviest dumbbell must be ≥ step; inline error under field.
@@ -287,7 +287,7 @@ Profile.equipment?: EquipmentProfile;  // optional; absent = commercial defaults
 - `db.ts`: `this.version(2).stores({...same...}).upgrade(tx => set profile.equipment default if missing)`; also add `kv` key `settings` (`units`, `theme`, `restDefaults`, `sound`) with defaults.
 - Add fixture `src/data/fixtures/backup-v2.json` and tests: v1 parses → equipment defaulted; v2 round-trips; v3 rejected.
 - `Mesocycle` gains optional `equipmentSnapshot?: EquipmentProfile` (hash of the profile used) so the review can tell if equipment changed.
-- Session draft gains `restEndsAt?: string` and `swapsToday?: Record<string,string>`.
+- Session draft gains `restEndsAt?: string`, `swapsToday?` and `swapsCycle?: Record<string,string>`. `LoggedSession` gains optional `deload`, `swaps` (both scopes, planned id -> done id) and an `equipment` snapshot so merge replay reproduces the session (older logs fall back to the planned session and current equipment).
 
 ---
 

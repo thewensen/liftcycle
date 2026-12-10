@@ -15,7 +15,8 @@ a { color: var(--accent); }
 
 .app { max-width: 430px; margin: 0 auto; min-height: 100vh; padding: 16px 16px calc(112px + env(safe-area-inset-bottom)); position: relative; }
 .app.with-dock { padding-bottom: calc(var(--dock-h) + 24px); }
-.app.with-footer { padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
+/* Pinned button bar = 12 + 52 + 12 px plus the safe-area inset; scroll content clears it with room to spare. */
+.app.with-footer { --footer-bar: 76px; padding-bottom: calc(var(--footer-bar) + 32px + env(safe-area-inset-bottom)); scroll-padding-bottom: calc(var(--footer-bar) + 32px + env(safe-area-inset-bottom)); }
 .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
 .eyebrow { font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-2); margin: 0; }
 h1 { font-size: 28px; line-height: 32px; font-weight: 750; letter-spacing: -.02em; margin: 4px 0 8px; }
@@ -188,6 +189,9 @@ p { margin: 0; }
 
 /* Session */
 .hdr { display: flex; align-items: center; gap: 8px; }
+.hdr-title { min-width: 0; }
+.hdr-title p { margin: 0; line-height: 18px; }
+.nowrap { white-space: nowrap; }
 .exnav { display: flex; gap: 6px; overflow-x: auto; margin: 12px -16px 0; padding: 0 16px 4px; scrollbar-width: none; }
 .exnav button { flex: none; min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--surface); color: var(--text-2); font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; gap: 4px; }
 .exnav button[aria-current] { border-color: var(--text); color: var(--text); }
@@ -209,16 +213,17 @@ details.why-box > summary::-webkit-details-marker { display: none; }
 .set-wrap .set { flex: 1; }
 .dock { position: fixed; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -8px 24px rgba(0,0,0,.08); padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); z-index: 30; }
 .dock .inner { max-width: 398px; margin: 0 auto; }
-.timer { position: fixed; inset: auto 0 0 0; background: var(--text); color: var(--bg); padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); z-index: 30; }
+.timer { position: fixed; inset: auto 0 0 0; background: var(--surface); color: var(--text); border-top: 1px solid var(--line); box-shadow: 0 -8px 24px rgba(0,0,0,.08); padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); z-index: 30; }
+.timer .t { color: var(--accent); }
+.timer small { color: var(--text-2); }
+.timer .btn { background: var(--accent-soft); color: var(--accent); }
 .timer .inner { max-width: 398px; margin: 0 auto; display: flex; align-items: center; gap: 8px; }
 .timer .t { font-size: 44px; line-height: 48px; font-weight: 800; flex: 1; }
 .timer .btn { min-height: 52px; padding: 0 12px; }
 
 /* Plate maths */
-.plates { display: flex; align-items: center; gap: 3px; min-height: 64px; padding: 0 4px; overflow: hidden; }
-.plates .bar { height: 8px; width: 40px; background: var(--text-2); border-radius: 2px; flex: none; }
-.plates .sleeve { height: 6px; flex: 1; max-width: 120px; background: var(--line); border-radius: 2px; }
-.plate { border-radius: 3px; width: 12px; flex: none; border: 1px solid rgba(0,0,0,.15); }
+.plates { display: block; margin: 8px 0; max-width: 100%; height: auto; }
+.plates text { font-variant-numeric: tabular-nums; }
 .db-icon { display: flex; align-items: center; gap: 2px; }
 
 /* Cycle week strip */

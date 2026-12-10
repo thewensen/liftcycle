@@ -202,6 +202,13 @@ export function Today({ draft, onStart, onReview, onChanged }: {
         </div>
         {lightDay && <div className="mt12"><Notice tone="light" title="Light day">We'll drop a set and leave an extra rep in the tank.</Notice></div>}
       </Card>
+      {/* Call to action sits right under readiness so it's in reach without scrolling (design QA). */}
+      <div className="mt12">
+        <Button variant="primary" size="lg" block disabled={!rx.length} icon={<Play aria-hidden />}
+          onClick={() => onStart(newDraft({ mesoId: meso.id, session: effective!, prescriptions: rx, readiness: readiness ?? 3, lightDay }, new Date().toISOString()))}>
+          Start session
+        </Button>
+      </div>
 
       <Card className="mt12">
         <h3>Exercises</h3>
@@ -225,12 +232,6 @@ export function Today({ draft, onStart, onReview, onChanged }: {
       <OutgrownHint rx={rx} />
       {backupCard}
 
-      <div className="footer above-tabs"><div className="inner">
-        <Button variant="primary" size="lg" block disabled={!rx.length} icon={<Play aria-hidden />}
-          onClick={() => onStart(newDraft({ mesoId: meso.id, session: effective!, prescriptions: rx, readiness: readiness ?? 3, lightDay }, new Date().toISOString()))}>
-          Start session
-        </Button>
-      </div></div>
     </main>
   );
 }

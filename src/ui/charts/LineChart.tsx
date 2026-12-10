@@ -1,6 +1,16 @@
 import { useState } from 'react';
 import type { PointerEvent } from 'react';
 
+const WEEK = 7 * 86400000;
+/** One tick per week from the first point (W1 = first week). */
+export function weekTicks(t0: number, t1: number): number[] {
+  const out: number[] = [];
+  for (let ms = t0; ms <= t1 + 1; ms += WEEK) out.push(ms);
+  return out;
+}
+/** Label every week up to 8 weeks, then thin the labels so they never collide. */
+export const weekLabelEvery = (t0: number, t1: number) => Math.max(1, Math.ceil(weekTicks(t0, t1).length / 8));
+
 export interface LinePoint { date: string; value: number; note?: string }
 
 /**
@@ -12,7 +22,7 @@ export function LineChart({ points, bands = [], rough, label, fmt }: {
   points: LinePoint[]; bands?: [string, string][]; rough?: boolean; label: string; fmt: (v: number) => string;
 }) {
   const [hover, setHover] = useState<number | null>(null);
-  const W = 340; const H = 160; const L = 40; const R = 12; const T = 14; const B = 136;
+  const W = 340; const H = 172; const L = 40; const R = 12; const T = 22; const B = 136;
   if (!points.length) return null;
   const t = points.map((p) => Date.parse(p.date));
   const t0 = Math.min(...t); const t1 = Math.max(...t, t0 + 86400000);
@@ -50,9 +60,20 @@ export function LineChart({ points, bands = [], rough, label, fmt }: {
           <circle key={i} cx={a} cy={b} r={5} fill="var(--accent)" stroke="var(--surface)" strokeWidth={2} />
         ))}
         {hover !== null && <line x1={xy[hover][0]} x2={xy[hover][0]} y1={T} y2={B} stroke="var(--text-2)" strokeDasharray="2 3" />}
+        {weekTicks(t0, t1).map((ms, i) => (
+          <g key={ms}><line x1={x(ms)} x2={x(ms)} y1={B} y2={B + 5} stroke="var(--text-2)" />
+            {(i % weekLabelEvery(t0, t1) === 0) && <text x={x(ms)} y={B + 18} textAnchor="middle">W{i + 1}</text>}</g>
+        ))}
+        {points.length >= 2 && (
+          <>
+            {/* Start label goes on the side away from the line: below when the line rises, above when it falls. */}
+            <text x={xy[0][0] + 6} y={xy[1][1] <= xy[0][1] ? xy[0][1] + 18 : xy[0][1] - 10} textAnchor="start" style={{ fontWeight: 650 }}>{fmt(points[0].value)}</text>
+            <text x={xy[xy.length - 1][0]} y={xy[xy.length - 1][1] - 10} textAnchor="end" style={{ fontWeight: 700, fill: 'var(--text)' }}>{fmt(points[points.length - 1].value)}</text>
+          </>
+        )}
         <text x={L} y={H - 4}>{month(t0)}</text>
         <text x={W - R} y={H - 4} textAnchor="end">{month(t1)}</text>
-        {rough && <text x={W - R} y={T + 2} textAnchor="end">rough</text>}
+        {rough && <text x={W - R} y={12} textAnchor="end">rough</text>}
       </svg>
       {h && (
         <div className="card small num" role="status" style={{ position: 'absolute', top: 0, left: '50%', transform: 'translateX(-50%)', padding: '6px 10px', pointerEvents: 'none', whiteSpace: 'nowrap' }}>
