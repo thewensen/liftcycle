@@ -23,7 +23,7 @@ interface ILSet {
   exercise?: unknown; load_kg?: unknown; reps?: unknown; rir?: unknown; rpe?: unknown;
   skipped?: unknown; cardio?: unknown; bodyweight?: unknown;
 }
-interface ILSession { date?: unknown; session?: unknown; sets?: unknown }
+interface ILSession { date?: unknown; session?: unknown; sets?: unknown; updated?: unknown }
 
 export class ImportError extends Error {}
 
@@ -188,7 +188,7 @@ export function convertIronLedger(file: IronLedgerFile, now: string): IronLedger
   const mapped = new Map<string, { id: string; sets: number }>();
   const unmapped = new Map<string, number>();
   let ignored = 0;
-  const workouts: { path: string; date: string; name: string; sets: LoggedSet[] }[] = [];
+  const workouts: { path: string; date: string; name: string; sets: LoggedSet[]; changed: string }[] = [];
 
   for (const [path, raw] of Object.entries(file.docs)) {
     if (!path.startsWith('sessions/') || !raw || typeof raw !== 'object') continue;
@@ -211,7 +211,9 @@ export function convertIronLedger(file: IronLedgerFile, now: string): IronLedger
       const rir = rirOf(s);
       sets.push({ exerciseId: id, load, reps: Math.round(reps), ...(rir !== undefined ? { rir } : {}) });
     }
-    if (sets.length) workouts.push({ path, date, name, sets });
+    // FitRPG stamps every session doc with `updated` (ISO) on each change; older docs fall back to the export time.
+    const changed = typeof doc.updated === 'string' && !Number.isNaN(Date.parse(doc.updated)) ? new Date(doc.updated).toISOString() : file.exported;
+    if (sets.length) workouts.push({ path, date, name, sets, changed });
   }
   workouts.sort((a, b) => (a.date === b.date ? (a.path < b.path ? -1 : 1) : a.date < b.date ? -1 : 1));
 
@@ -246,7 +248,7 @@ export function convertIronLedger(file: IronLedgerFile, now: string): IronLedger
     sessions.push({ id, week, day: sessions.filter((s) => s.week === week).length + 1, deload: isDeload, exercises });
     logs.push({
       id, mesoId: IMPORT_MESO_ID, plannedSessionId: id, date: `${w.date}T12:00:00.000Z`, sets: w.sets,
-      source: IMPORT_SOURCE, updatedAt: `${w.date}T12:00:00.000Z`, ...(isDeload ? { deload: true } : {}),
+      source: IMPORT_SOURCE, sourceUpdatedAt: w.changed, updatedAt: `${w.date}T12:00:00.000Z`, ...(isDeload ? { deload: true } : {}),
     });
   }
 
@@ -292,4 +294,77 @@ export function recentBest(imp: IronLedgerImport, ids: string[], weeks = 6): Rec
     out[id] = best;
   }
   return out;
+}
+
+// ---- Conflict resolution against what is already stored ----
+
+export interface ImportResolution {
+  /** Logs to merge: new ones, and existing ones that gained sets or were updated by a newer source. */
+  logs: LoggedSession[];
+  meso: Mesocycle | null;
+  counts: { added: number; updated: number; unchanged: number; skippedOlder: number };
+}
+
+/** Key of a set within a log: its exercise and position among that exercise's sets. */
+function setKeys(sets: LoggedSet[]): string[] {
+  const seen = new Map<string, number>();
+  return sets.map((s) => {
+    const n = seen.get(s.exerciseId) ?? 0;
+    seen.set(s.exerciseId, n + 1);
+    return `${s.exerciseId}#${n}`;
+  });
+}
+
+/**
+ * Decide, session by session, what an import may change. Pure.
+ * - Not stored yet: added.
+ * - Source older than the stored copy (`sourceUpdatedAt`): skipped, nothing changes.
+ * - Same source time (e.g. the same file again): only sets the stored copy lacks are added
+ *   (sets the library could not match before); nothing is removed or overwritten.
+ * - Newer source: its sets replace the matching stored sets (FitRPG edits), sets it lacks are kept,
+ *   and new sets are added. Existing sets are never removed.
+ * Changed logs and the import cycle are stamped `now` so they win the merge; untouched ones keep
+ * their stored timestamps, so importing the same file twice is a no-op.
+ */
+export function resolveImport(local: { logs: LoggedSession[]; mesocycles: Mesocycle[] }, imp: IronLedgerImport, now: string): ImportResolution {
+  const counts = { added: 0, updated: 0, unchanged: 0, skippedOlder: 0 };
+  const stored = new Map(local.logs.map((l) => [l.id, l]));
+  const logs: LoggedSession[] = [];
+  const changedIds = new Set<string>();
+  for (const inc of imp.logs) {
+    const cur = stored.get(inc.id);
+    if (!cur) { counts.added++; logs.push(inc); changedIds.add(inc.id); continue; }
+    const curT = cur.sourceUpdatedAt ?? '';
+    const incT = inc.sourceUpdatedAt ?? '';
+    if (incT < curT) { counts.skippedOlder++; continue; }
+    const curKeys = setKeys(cur.sets);
+    const incKeys = setKeys(inc.sets);
+    const curByKey = new Map(curKeys.map((k, i) => [k, cur.sets[i]]));
+    const incByKey = new Map(incKeys.map((k, i) => [k, inc.sets[i]]));
+    const newer = incT > curT;
+    const sets = curKeys.map((k) => (newer && incByKey.has(k) ? incByKey.get(k)! : curByKey.get(k)!));
+    for (const k of incKeys) if (!curByKey.has(k)) sets.push(incByKey.get(k)!);
+    if (JSON.stringify(sets) === JSON.stringify(cur.sets)) { counts.unchanged++; continue; }
+    counts.updated++;
+    changedIds.add(inc.id);
+    logs.push({ ...cur, sets, sourceUpdatedAt: newer ? incT : curT, updatedAt: now });
+  }
+  // The import cycle: keep stored sessions, add new ones, and give changed sessions every exercise
+  // their merged sets use (replay needs a planned exercise for each).
+  let meso = imp.meso;
+  const storedMeso = imp.meso ? local.mesocycles.find((m) => m.id === imp.meso!.id) : undefined;
+  if (imp.meso && storedMeso) {
+    const incSessions = new Map(imp.meso.sessions.map((s) => [s.id, s]));
+    const sessions = storedMeso.sessions.map((s) => {
+      const inc = incSessions.get(s.id);
+      if (!inc || !changedIds.has(s.id)) return s;
+      const have = new Set(s.exercises.map((e) => e.exerciseId));
+      return { ...s, exercises: [...s.exercises, ...inc.exercises.filter((e) => !have.has(e.exerciseId))] };
+    });
+    for (const s of imp.meso.sessions) if (!sessions.some((x) => x.id === s.id) && changedIds.has(s.id)) sessions.push(s);
+    sessions.sort((a, b) => (a.id < b.id ? -1 : 1));
+    meso = JSON.stringify(sessions) === JSON.stringify(storedMeso.sessions) ? storedMeso
+      : { ...storedMeso, sessions, weeks: Math.max(storedMeso.weeks, imp.meso.weeks), updatedAt: now };
+  }
+  return { logs, meso, counts };
 }

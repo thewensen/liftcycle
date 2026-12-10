@@ -10,8 +10,8 @@ import type {
 import { getEquipment, mergeSnapshots, replayLiftStates } from './backup';
 import type { MergeSummary, Review, StoredProfile } from './backup';
 import { DEFAULT_SETTINGS, DRAFT_KEY, readSnapshot, SETTINGS_KEY, writeSnapshot } from './db';
-import { convertIronLedger, parseIronLedger } from './importers/ironLedger';
-import type { IronLedgerImport } from './importers/ironLedger';
+import { convertIronLedger, parseIronLedger, resolveImport } from './importers/ironLedger';
+import type { ImportResolution, IronLedgerImport } from './importers/ironLedger';
 import type { LiftCycleDB, Settings } from './db';
 
 export { DRAFT_KEY, getEquipment };
@@ -414,6 +414,11 @@ export function readIronLedger(text: string, now: string): IronLedgerImport {
   return convertIronLedger(parseIronLedger(text), now);
 }
 
+/** What importing would do against the stored data, for the preview (updated / unchanged / skipped older). */
+export async function previewIronLedgerAgainst(db: LiftCycleDB, imp: IronLedgerImport): Promise<ImportResolution['counts']> {
+  return resolveImport(await readSnapshot(db), imp, new Date().toISOString()).counts;
+}
+
 /**
  * Merge imported history into local data (never replaces). Lift states are recomputed by the normal
  * replay, so imported history goes through the same caps and override rules as logged sessions.
@@ -429,18 +434,9 @@ export async function applyIronLedger(db: LiftCycleDB, imp: IronLedgerImport, no
     const keepLocal = mine?.origin && mine.origin.at <= l.origin!.at;
     return { ...(keepLocal ? mine : l), updatedAt: now };
   });
-  // Re-import (e.g. after the library learned more exercises): a log or the import cycle whose content
-  // changed wins over the stored copy, so newly matched sets are added to the same ids, never duplicated.
-  // Unchanged ones keep their timestamps, so importing the same file twice is still a no-op.
-  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-  const localLogs = new Map(local.logs.map((l) => [l.id, l]));
-  const logs = imp.logs.map((l) => {
-    const old = localLogs.get(l.id);
-    return old && !same(old.sets, l.sets) ? { ...l, updatedAt: now } : l;
-  });
-  const oldMeso = local.mesocycles.find((m) => m.id === imp.meso!.id);
-  const meso = oldMeso && !same(oldMeso.sessions, imp.meso.sessions) ? { ...imp.meso, updatedAt: now } : imp.meso;
-  const { result, summary } = mergeSnapshots(local, { profile: null, mesocycles: [meso], logs, lifts, reviews: [] });
+  // Session by session: older sources never overwrite newer ones, and stored sets are never removed.
+  const { logs, meso } = resolveImport(local, imp, now);
+  const { result, summary } = mergeSnapshots(local, { profile: null, mesocycles: meso ? [meso] : [], logs, lifts, reviews: [] });
   await writeSnapshot(db, result);
   return summary;
 }

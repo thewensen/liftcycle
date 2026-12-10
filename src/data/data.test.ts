@@ -9,7 +9,7 @@ import { DEFAULT_SETTINGS, DRAFT_KEY, getMeta, LiftCycleDB, readSnapshot, setMet
 import { BackupError, logsToCsv, mergeSnapshots, parseBackup, SCHEMA_VERSION, toBackup } from './backup';
 import type { Snapshot } from './backup';
 import {
-  acceptReview, equipmentSwaps, restoreEquipmentSwap, applyIronLedger, readIronLedger, baselineLifts, completeSession, deleteLog, draftReview, findPRs, finishDraft, lastLoads, prescribeCycle,
+  acceptReview, equipmentSwaps, restoreEquipmentSwap, applyIronLedger, previewIronLedgerAgainst, readIronLedger, baselineLifts, completeSession, deleteLog, draftReview, findPRs, finishDraft, lastLoads, prescribeCycle,
   restoreLog, setsTarget, weeklySetsByMuscle, getActiveMeso, getEquipment, getLogs, getProfile,
   getSettings, impossibleInActive, nextPlannedSession, onboard, prescribeSession, prescribeSwap, saveSettings, swapForCycle,
   updateEquipment,
@@ -804,5 +804,78 @@ describe('equipment variants and the user\'s usual exercises (bug 1 follow-up)',
     expect((await getActiveMeso(db))!.substitutions).toEqual({});
     const plan = await ids(db);
     for (const id of ['leg_press', 'leg_ext', 'leg_curl', 'calf_raise', 'curl', 'incline_db', 'lateral_raise']) expect(plan.has(id), id).toBe(true);
+  });
+});
+
+describe('FitRPG import conflicts: older exports never overwrite newer data', () => {
+  type S = { exercise: string; load_kg: number; reps: number; rir?: number };
+  const exportOf = (exported: string, updated: string | null, sets: S[], more: Record<string, unknown> = {}) => JSON.stringify({
+    app: 'Iron Ledger', exported, docs: {
+      'sessions/2026-04-06_LowerA': { date: '2026-04-06', session: 'Lower A', sets, ...(updated ? { updated } : {}) },
+      ...more,
+    },
+  });
+  const squat = (load: number, reps: number[]) => reps.map((r) => ({ exercise: 'Barbell squat', load_kg: load, reps: r, rir: 2 }));
+  const OLD = exportOf('2026-04-07T00:00:00.000Z', '2026-04-06T09:00:00.000Z', squat(100, [5, 5]));
+  const NEW = exportOf('2026-04-20T00:00:00.000Z', '2026-04-06T19:00:00.000Z', [...squat(100, [5, 6]), { exercise: 'Cable crunch', load_kg: 30, reps: 15 }]);
+  const ID = 'il:sessions/2026-04-06_LowerA';
+  const importText = async (db: LiftCycleDB, text: string, now: string) => {
+    const imp = readIronLedger(text, now);
+    const counts = await previewIronLedgerAgainst(db, imp);
+    await applyIronLedger(db, imp, now);
+    return counts;
+  };
+
+  it('importing an older export after a newer one changes nothing (skipped as older)', async () => {
+    const db = await setup(24);
+    await importText(db, NEW, day(1));
+    const before = await readSnapshot(db);
+    const counts = await importText(db, OLD, day(2));
+    expect(counts).toEqual({ added: 0, updated: 0, unchanged: 0, skippedOlder: 1 });
+    const after = await readSnapshot(db);
+    expect(after.logs.find((l) => l.id === ID)).toEqual(before.logs.find((l) => l.id === ID));
+    expect(after.logs.find((l) => l.id === ID)!.sets.map((s) => s.reps)).toEqual([5, 6, 15]);
+  });
+
+  it('importing a newer export after an older one updates the session and adds its new sets', async () => {
+    const db = await setup(24);
+    expect(await importText(db, OLD, day(1))).toEqual({ added: 1, updated: 0, unchanged: 0, skippedOlder: 0 });
+    const counts = await importText(db, NEW, day(2));
+    expect(counts).toEqual({ added: 0, updated: 1, unchanged: 0, skippedOlder: 0 });
+    const log = (await db.logs.get(ID))!;
+    expect(log.sets.map((s) => `${s.exerciseId}:${s.reps}`)).toEqual(['squat:5', 'squat:6', 'cable_crunch:15']);
+    expect(log.sourceUpdatedAt).toBe('2026-04-06T19:00:00.000Z');
+    // The import cycle knows the new exercise, so replay seeds its lift.
+    expect((await db.mesocycles.get('iron-ledger-history'))!.sessions[0].exercises.map((e) => e.exerciseId)).toContain('cable_crunch');
+    expect(await db.lifts.get('cable_crunch')).toBeTruthy();
+  });
+
+  it('importing the same file twice changes nothing', async () => {
+    const db = await setup(24);
+    await importText(db, NEW, day(1));
+    const before = await readSnapshot(db);
+    expect(await importText(db, NEW, day(2))).toEqual({ added: 0, updated: 0, unchanged: 1, skippedOlder: 0 });
+    const after = await readSnapshot(db);
+    expect(after.logs).toEqual(before.logs);
+    expect(after.mesocycles).toEqual(before.mesocycles);
+  });
+
+  it('a newer file that adds sets adds them without removing or replacing older stored sets it lacks', async () => {
+    const db = await setup(24);
+    await importText(db, exportOf('2026-04-07T00:00:00.000Z', '2026-04-06T09:00:00.000Z', squat(100, [5, 5, 5])), day(1));
+    // Newer source has only two squat sets (third missing from its export) plus a new exercise.
+    await importText(db, exportOf('2026-04-20T00:00:00.000Z', '2026-04-06T19:00:00.000Z', [...squat(100, [5, 5]), { exercise: 'Cable crunch', load_kg: 30, reps: 15 }]), day(2));
+    const log = (await db.logs.get(ID))!;
+    expect(log.sets.filter((s) => s.exerciseId === 'squat')).toHaveLength(3); // never removed
+    expect(log.sets.filter((s) => s.exerciseId === 'cable_crunch')).toHaveLength(1);
+    expect((await readSnapshot(db)).logs.filter((l) => l.id === ID)).toHaveLength(1); // no duplicate
+  });
+
+  it('without per-doc `updated`, the export time decides', async () => {
+    const db = await setup(24);
+    await importText(db, exportOf('2026-05-01T00:00:00.000Z', null, squat(100, [6, 6])), day(1));
+    const counts = await importText(db, exportOf('2026-04-01T00:00:00.000Z', null, squat(100, [3, 3])), day(2));
+    expect(counts.skippedOlder).toBe(1);
+    expect((await db.logs.get(ID))!.sets.map((s) => s.reps)).toEqual([6, 6]);
   });
 });

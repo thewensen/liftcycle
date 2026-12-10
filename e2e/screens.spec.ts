@@ -172,6 +172,19 @@ for (const theme of ['light', 'dark'] as const) {
     await btn(page, 'Continue').click();
     await shot(page, '53-review-confirm', theme);
 
+    // Re-importing the same FitRPG export: the preview reports nothing to change.
+    await page.goto('./#/settings');
+    await page.reload(); // leave the review flow
+    await page.getByRole('button', { name: /Backup and data/ }).click();
+    await page.getByLabel('Import from FitRPG / Iron Ledger').setInputFiles(FITRPG);
+    await page.getByRole('dialog').getByRole('button', { name: /^Import \d+ sessions?$/ }).click();
+    await expect(page.getByText(/^Imported \d+ sessions?$/)).toBeVisible();
+    await expect(page.getByText(/^Imported/)).toBeHidden({ timeout: 10_000 });
+    await page.getByLabel('Import from FitRPG / Iron Ledger').setInputFiles(FITRPG);
+    await expect(page.getByTestId('il-conflicts')).toHaveText(/0 new · 0 sessions updated \/ \d+ unchanged \/ 0 skipped \(older\)/);
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Nothing new to import' })).toBeDisabled();
+    await shot(page, '44-settings-reimport-fitrpg', theme, false);
+
     expect(errors).toEqual([]);
     await ctx.close();
   });

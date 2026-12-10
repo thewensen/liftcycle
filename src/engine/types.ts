@@ -100,6 +100,8 @@ export interface LoggedSession {
   equipment?: EquipmentProfile;
   /** Where the log came from when not logged in LiftCycle (e.g. 'iron-ledger'). */
   source?: string;
+  /** Imported logs: when the source last changed this session (its own `updated`, else the export time). */
+  sourceUpdatedAt?: string;
   sets: LoggedSet[];
   updatedAt: string;
 }
