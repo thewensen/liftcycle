@@ -1,0 +1,259 @@
+import { describe, expect, it } from 'vitest';
+import {
+  autoregulate, checkOverride, initLiftState, isStalled, prescribe, shouldGraduate, shouldReactiveDeload, updateLiftState,
+} from './progression';
+import type { LiftState, LoggedSet, PlannedExercise, Prescription } from './types';
+
+const NOW = '2027-01-01';
+const ctx = { date: NOW, experienceMonths: 24 };
+const sets = (id: string, load: number, reps: number[], rir?: number, extra: Partial<LoggedSet> = {}): LoggedSet[] =>
+  reps.map((r) => ({ exerciseId: id, load, reps: r, rir, ...extra }));
+
+const lpPlan: PlannedExercise = { exerciseId: 'squat', scheme: 'lp', sets: 3, repMin: 5, repMax: 5, targetRir: 2, reasons: [] };
+const dpPlan: PlannedExercise = { exerciseId: 'curl', scheme: 'dp', sets: 3, repMin: 10, repMax: 12, targetRir: 1, reasons: [] };
+const dupPlan: PlannedExercise = { exerciseId: 'bench', scheme: 'dup', sets: 3, repMin: 6, repMax: 8, targetRir: 2, reasons: [] };
+
+describe('initLiftState', () => {
+  it('uses a conservative default without a baseline', () => {
+    const s = initLiftState('squat', 'novice', null, NOW);
+    expect(s.e1rm).toBeNull();
+    expect(s.workingLoad).toBe(20); // empty barbell
+  });
+  it('never prescribes below the empty bar', () => {
+    const s: LiftState = { ...initLiftState('bench', 'novice', null, NOW), workingLoad: 20 };
+    expect(prescribe({ ...lpPlan, exerciseId: 'bench' }, s, { deload: true }).load).toBe(20);
+  });
+  it('starts novices at 80% of the tested load and seeds e1RM', () => {
+    const s = initLiftState('squat', 'novice', { load: 100, reps: 5 }, NOW);
+    expect(s.workingLoad).toBe(80);
+    expect(s.e1rm).toBeCloseTo(116.67, 1);
+  });
+  it('accessories are always on the main track', () => {
+    expect(initLiftState('curl', 'novice', null, NOW).track).toBe('main');
+  });
+});
+
+describe('prescribe', () => {
+  it('LP and DP use the working load', () => {
+    const s = initLiftState('squat', 'novice', { load: 100, reps: 5 }, NOW);
+    expect(prescribe(lpPlan, s).load).toBe(80);
+    expect(prescribe(lpPlan, s).reps).toBe(5);
+  });
+  it('e1RM schemes derive load from e1RM and target reps/RIR', () => {
+    const s = initLiftState('bench', 'main', { load: 100, reps: 5, rir: 0 }, NOW);
+    const p = prescribe(dupPlan, s);
+    expect(p.reps).toBe(7);
+    // 116.67 / (1 + 9/30) = 89.7 -> 90
+    expect(p.load).toBe(90);
+  });
+  it('caps the load jump relative to the last load once training has started', () => {
+    const hist = [1, 2, 3].map((i) => ({ date: `d${i}`, value: 116 }));
+    const s: LiftState = { ...initLiftState('bench', 'main', { load: 100, reps: 5 }, NOW), workingLoad: 70, outcomes: ['progress'], e1rmHistory: hist };
+    expect(prescribe(dupPlan, s).load).toBe(72.5); // 70 * 1.05 = 73.5 floored to 72.5
+  });
+  it('does not cap load jumps while calibrating (no baseline)', () => {
+    const s: LiftState = { ...initLiftState('bench', 'main', { load: 100, reps: 5 }, NOW), workingLoad: 70, outcomes: ['progress'] };
+    expect(prescribe(dupPlan, s).load).toBe(90);
+  });
+  it('calibrates quickly from a light first session without a baseline', () => {
+    const s0 = initLiftState('bench', 'main', null, NOW);
+    const p0 = prescribe(dupPlan, s0);
+    expect(p0.load).toBe(20);
+    expect(p0.reasons.join(' ')).toMatch(/Calibration/);
+    const s1 = updateLiftState(s0, p0, sets('bench', 60, [7, 7, 7], 2), ctx); // user loaded heavier: confirmed override
+    expect(s1.e1rm!).toBeGreaterThan(70);
+  });
+  it('deload halves sets, lowers load and sets RIR >= 4', () => {
+    const s = initLiftState('squat', 'novice', { load: 100, reps: 5 }, NOW);
+    const p = prescribe(lpPlan, s, { deload: true });
+    expect(p.sets).toBe(2);
+    expect(p.load).toBe(70);
+    expect(p.targetRir).toBe(4);
+  });
+  it('light day drops a set and adds RIR', () => {
+    const s = initLiftState('squat', 'novice', { load: 100, reps: 5 }, NOW);
+    const p = prescribe(lpPlan, s, { lightDay: true });
+    expect(p.sets).toBe(2);
+    expect(p.targetRir).toBe(3);
+  });
+  it('pain flag prevents progression above the working load', () => {
+    const s: LiftState = { ...initLiftState('bench', 'main', { load: 100, reps: 5 }, NOW), workingLoad: 60, painFlag: true, outcomes: ['repeat'] };
+    expect(prescribe(dupPlan, s).load).toBe(60);
+  });
+});
+
+describe('novice linear progression', () => {
+  const start = initLiftState('squat', 'novice', { load: 100, reps: 5 }, NOW);
+  const plan: Prescription = prescribe(lpPlan, start);
+
+  it('adds 5 kg to a lower-body lift when all reps are made', () => {
+    const s = updateLiftState(start, plan, sets('squat', 80, [5, 5, 5], 2), ctx);
+    expect(s.workingLoad).toBe(85);
+    expect(s.outcomes).toEqual(['progress']);
+  });
+  it('adds 2.5 kg to an upper-body lift', () => {
+    const b = initLiftState('bench', 'novice', { load: 50, reps: 5 }, NOW);
+    const p = prescribe({ ...lpPlan, exerciseId: 'bench' }, b);
+    expect(updateLiftState(b, p, sets('bench', 40, [5, 5, 5], 2), ctx).workingLoad).toBe(42.5);
+  });
+  it('does not progress when a set reaches failure (RIR 0)', () => {
+    const s = updateLiftState(start, plan, sets('squat', 80, [5, 5, 5], 0), ctx);
+    expect(s.workingLoad).toBe(80);
+    expect(s.outcomes).toEqual(['repeat']);
+  });
+  it('repeats after one miss and resets 10% after two', () => {
+    const s1 = updateLiftState(start, plan, sets('squat', 80, [5, 4, 3], 0), ctx);
+    expect(s1.workingLoad).toBe(80);
+    expect(s1.missStreak).toBe(1);
+    const s2 = updateLiftState(s1, prescribe(lpPlan, s1), sets('squat', 80, [5, 4, 3], 0), ctx);
+    expect(s2.workingLoad).toBe(70); // 72 floored to the plate step
+    expect(s2.resets).toBe(1);
+    expect(s2.outcomes.at(-1)).toBe('reset');
+  });
+  it('uses 2.5 kg steps after the first reset', () => {
+    const s = { ...start, resets: 1 };
+    expect(updateLiftState(s, plan, sets('squat', 80, [5, 5, 5], 2), ctx).workingLoad).toBe(82.5);
+  });
+  it('requires all planned sets', () => {
+    expect(updateLiftState(start, plan, sets('squat', 80, [5, 5], 2), ctx).outcomes).toEqual(['repeat']);
+  });
+  it('a skipped exercise changes nothing', () => {
+    const s = updateLiftState(start, plan, [], ctx);
+    expect(s.workingLoad).toBe(start.workingLoad);
+    expect(s.outcomes).toEqual([]);
+  });
+});
+
+describe('graduation', () => {
+  const base = initLiftState('squat', 'novice', { load: 100, reps: 5 }, NOW);
+  it('graduates after 2 resets', () => {
+    expect(shouldGraduate({ ...base, resets: 2 })).toBe(true);
+  });
+  it('graduates when 2 of the last 4 sessions did not progress', () => {
+    expect(shouldGraduate({ ...base, outcomes: ['progress', 'repeat', 'progress', 'repeat'] })).toBe(true);
+    expect(shouldGraduate({ ...base, outcomes: ['progress', 'progress', 'progress', 'repeat'] })).toBe(false);
+    expect(shouldGraduate({ ...base, outcomes: ['repeat', 'repeat'] })).toBe(false); // too little data
+  });
+  it('updateLiftState moves the lift to the main track', () => {
+    const s = { ...base, outcomes: ['progress', 'repeat', 'progress'] as LiftState['outcomes'], missStreak: 0 };
+    const next = updateLiftState(s, prescribe(lpPlan, s), sets('squat', 80, [5, 5, 4], 1), ctx);
+    expect(next.track).toBe('main');
+    expect(next.graduatedAt).toBe(NOW);
+  });
+  it('main-track lifts never graduate again', () => {
+    expect(shouldGraduate({ ...base, track: 'main', resets: 5 })).toBe(false);
+  });
+});
+
+describe('double progression', () => {
+  const start: LiftState = { ...initLiftState('curl', 'main', null, NOW), workingLoad: 12 };
+  const plan = prescribe(dpPlan, start);
+  it('adds one increment when all sets hit the top of the range at target RIR', () => {
+    expect(updateLiftState(start, plan, sets('curl', 12, [12, 12, 12], 1), ctx).workingLoad).toBe(13);
+  });
+  it('holds load inside the range', () => {
+    const s = updateLiftState(start, plan, sets('curl', 12, [12, 11, 10], 1), ctx);
+    expect(s.workingLoad).toBe(12);
+    expect(s.missStreak).toBe(0);
+  });
+  it('holds when top reps are made below the target RIR', () => {
+    expect(updateLiftState(start, plan, sets('curl', 12, [12, 12, 12], 0), ctx).workingLoad).toBe(12);
+  });
+  it('resets 5% after two sessions below the range', () => {
+    const s1 = updateLiftState(start, plan, sets('curl', 12, [9, 8, 8], 0), ctx);
+    const s2 = updateLiftState(s1, plan, sets('curl', 12, [9, 8, 8], 0), ctx);
+    expect(s2.workingLoad).toBe(11);
+    expect(s2.resets).toBe(1);
+  });
+});
+
+describe('e1RM-driven (DUP/block) updates', () => {
+  const start = initLiftState('bench', 'main', { load: 100, reps: 5, rir: 0 }, NOW);
+  const plan = prescribe(dupPlan, start);
+  it('raises e1RM when sets beat the estimate, within the cap', () => {
+    const settled = { ...start, e1rmHistory: [1, 2, 3].map((i) => ({ date: `d${i}`, value: start.e1rm! })) };
+    const s = updateLiftState(settled, plan, sets('bench', 95, [7, 7, 7], 2), ctx);
+    expect(s.e1rm!).toBeGreaterThan(start.e1rm!);
+    expect(s.e1rm!).toBeLessThanOrEqual(start.e1rm! * 1.025 + 1e-9);
+    expect(s.outcomes).toEqual(['progress']);
+  });
+  it('excludes override sets from the e1RM update when other sets exist', () => {
+    const logged = [...sets('bench', 90, [7, 7], 2), { exerciseId: 'bench', load: 120, reps: 7, rir: 2, override: true }];
+    const a = updateLiftState(start, plan, logged, ctx);
+    const b = updateLiftState(start, plan, sets('bench', 90, [7, 7], 2), ctx);
+    expect(a.e1rm).toBeCloseTo(b.e1rm!, 6);
+  });
+  it('drops e1RM 7% after two sessions of missed reps', () => {
+    const s1 = updateLiftState(start, plan, sets('bench', 90, [5, 4, 4], 0), ctx);
+    const s2 = updateLiftState(s1, prescribe(dupPlan, s1), sets('bench', 90, [5, 4, 4], 0), ctx);
+    expect(s2.outcomes.at(-1)).toBe('reset');
+    expect(s2.resets).toBe(1);
+  });
+  it('pain flags the lift and does not progress', () => {
+    const s = updateLiftState(start, plan, sets('bench', 90, [7, 7, 7], 2, { pain: true }), ctx);
+    expect(s.painFlag).toBe(true);
+    expect(s.outcomes).toEqual(['repeat']);
+  });
+  it('deload sessions do not count as progress or misses', () => {
+    const s = updateLiftState(start, plan, sets('bench', 70, [3, 3], 5), { ...ctx, deload: true });
+    expect(s.outcomes).toEqual([]);
+    expect(s.missStreak).toBe(0);
+  });
+});
+
+describe('autoregulate', () => {
+  const t = { exerciseId: 'bench', load: 100, reps: 6, targetRir: 2 };
+  it('drops ~5% when harder than planned', () => {
+    expect(autoregulate(t, { reps: 6, rir: 0 })).toMatchObject({ load: 95, kind: 'down' });
+    expect(autoregulate(t, { reps: 5, rir: 2 }).kind).toBe('down');
+  });
+  it('offers more when much easier than planned', () => {
+    expect(autoregulate(t, { reps: 6, rir: 5 })).toMatchObject({ load: 102.5, kind: 'offer_up' });
+  });
+  it('keeps the load when on target', () => {
+    expect(autoregulate(t, { reps: 6, rir: 2 })).toMatchObject({ load: 100, kind: 'none', message: null });
+    expect(autoregulate(t, { reps: 6 }).kind).toBe('none');
+  });
+});
+
+describe('checkOverride', () => {
+  const c = { novice: false, weeksInApp: 20, painFlag: false };
+  it('allows edits within 10%', () => {
+    expect(checkOverride(100, 110, c).status).toBe('ok');
+    expect(checkOverride(100, 90, c).status).toBe('ok');
+  });
+  it('asks for confirmation beyond 10%', () => {
+    expect(checkOverride(100, 115, c).status).toBe('confirm');
+    expect(checkOverride(100, 80, c).status).toBe('confirm');
+  });
+  it('blocks novices above +10% in their first 8 weeks', () => {
+    expect(checkOverride(100, 115, { ...c, novice: true, weeksInApp: 3 }).status).toBe('blocked');
+    expect(checkOverride(100, 115, { ...c, novice: true, weeksInApp: 9 }).status).toBe('confirm');
+    expect(checkOverride(100, 80, { ...c, novice: true, weeksInApp: 3 }).status).toBe('confirm');
+  });
+  it('blocks any increase on a pain-flagged exercise', () => {
+    expect(checkOverride(100, 102.5, { ...c, painFlag: true }).status).toBe('blocked');
+    expect(checkOverride(100, 95, { ...c, painFlag: true }).status).toBe('ok');
+  });
+});
+
+describe('stalls and reactive deloads', () => {
+  const base = initLiftState('bench', 'main', { load: 100, reps: 5 }, NOW);
+  it('detects e1RM stalls (< 1% over 4 points)', () => {
+    const flat = [100, 100.2, 100.4, 100.5].map((value, i) => ({ date: `d${i}`, value }));
+    const rising = [100, 101, 102, 103].map((value, i) => ({ date: `d${i}`, value }));
+    expect(isStalled({ ...base, e1rmHistory: flat }, 'dup')).toBe(true);
+    expect(isStalled({ ...base, e1rmHistory: rising }, 'dup')).toBe(false);
+    expect(isStalled({ ...base, e1rmHistory: flat.slice(0, 3) }, 'dup')).toBe(false);
+  });
+  it('detects LP/DP stalls from outcomes', () => {
+    expect(isStalled({ ...base, outcomes: ['repeat', 'reset', 'repeat'] }, 'dp')).toBe(true);
+    expect(isStalled({ ...base, outcomes: ['repeat', 'progress', 'repeat'] }, 'lp')).toBe(false);
+  });
+  it('triggers a reactive deload', () => {
+    expect(shouldReactiveDeload({ stalledLifts: 2, recentReadiness: [], painFlaggedExercises: 0 }).deload).toBe(true);
+    expect(shouldReactiveDeload({ stalledLifts: 0, recentReadiness: [4, 2, 1, 2], painFlaggedExercises: 0 }).deload).toBe(true);
+    expect(shouldReactiveDeload({ stalledLifts: 0, recentReadiness: [], painFlaggedExercises: 2 }).deload).toBe(true);
+    expect(shouldReactiveDeload({ stalledLifts: 1, recentReadiness: [2, 2, 3], painFlaggedExercises: 1 }).deload).toBe(false);
+  });
+});
