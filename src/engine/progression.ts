@@ -214,6 +214,7 @@ export function prescribe(
     targetRir: rir,
     load,
     reasons,
+    ...(extra > 0 && (plan.scheme === 'lp' || plan.scheme === 'dp') ? { extraReps: extra } : {}),
   };
 }
 

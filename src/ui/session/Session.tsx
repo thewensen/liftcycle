@@ -9,7 +9,7 @@ import type { Settings } from '../../data/db';
 import { setMeta } from '../../data/db';
 import { db } from '../../data/instance';
 import { Badge, Button, Card, Notice, OutgrownHint, Sheet, useToast } from '../components';
-import { explain } from '../copy';
+import { explain, extraRepsNote, repsText } from '../copy';
 import { uid, useUnits } from '../util';
 import { Dock } from './Dock';
 import type { DockValue } from './Dock';
@@ -246,7 +246,7 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
   const warmups = eq && ex.main ? warmupSets(ex, eq, p.load) : [];
   const exclude = useMemo(() => rx.map((x) => x.exerciseId), [rx]);
   const effort = p.targetRir >= 4 ? '4+ left' : `${p.targetRir} left`;
-  const repsLabel = p.scheme === 'dp' && p.repMax > p.repMin ? `${p.repMin}–${p.repMax}` : String(p.reps);
+  const repsLabel = repsText(p);
 
   return (
     <>
@@ -288,7 +288,7 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
           <div className="row" style={{ alignItems: 'flex-start' }}>
             <div className="grow">
               <h2>{ex.name}</h2>
-              <p className="muted" style={{ marginTop: 2 }}>{stopped ? 'Stopped for today' : `Set ${Math.min(setNo, idxs.length)} of ${idxs.length} · ${restText(p.exerciseId)}`}</p>
+              <p className="muted" style={{ marginTop: 2 }}>{stopped ? 'Stopped for today' : `Set ${Math.min(setNo, idxs.length)} of ${idxs.length} · ${restText(p.exerciseId)}${extraRepsNote(p) ? ` · ${extraRepsNote(p)}` : ''}`}</p>
             </div>
             {/* Swap is only offered before any set of this exercise is logged: logged sets must stay with
                 the exercise they were done on (guarded in e2e: screens.spec.ts "swap hidden after a set"). */}

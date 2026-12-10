@@ -56,6 +56,9 @@ export interface Exercise {
   minLoad?: number;
   /** Close variation used when the lift stalls. */
   variation?: string;
+  /** Same movement on different equipment shares this key (e.g. DB / cable / machine lateral raise).
+   * Substitution tries these first, before a different movement. */
+  movement?: string;
 }
 
 export interface Profile {
@@ -177,6 +180,9 @@ export interface Prescription {
   targetRir: number;
   load: number;
   reasons: string[];
+  /** Reps added on top of the range while the load holds (hold-and-add-reps). The target is then a
+   * single number (reps for lp, repMax for dp), not a widened range. */
+  extraReps?: number;
 }
 
 export type WeaknessType =

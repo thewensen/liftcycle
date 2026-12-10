@@ -63,11 +63,17 @@ const EXPLICIT: Record<string, string> = {
   'dumbbell row': 'db_row', 'one arm dumbbell row': 'db_row',
   'incline dumbbell press': 'incline_db', 'incline dumbbell bench press': 'incline_db',
   'seated dumbbell press': 'db_ohp', 'dumbbell shoulder press': 'db_ohp', 'arnold dumbbell press': 'db_ohp',
-  'lateral raise': 'lateral_raise', 'dumbbell lateral raise': 'lateral_raise', 'side lateral raise': 'lateral_raise', 'cable lateral raise': 'lateral_raise',
+  'lateral raise': 'lateral_raise', 'dumbbell lateral raise': 'lateral_raise', 'side lateral raise': 'lateral_raise',
+  // Equipment variants map to the exact variant the user did, not the dumbbell default.
+  'cable lateral raise': 'cable_lateral', 'machine lateral raise': 'machine_lateral',
+  'cable curl': 'cable_curl', 'bayesian cable curl': 'cable_curl', 'barbell curl': 'barbell_curl', 'ez bar curl': 'barbell_curl',
+  'cable leg curl': 'cable_leg_curl', 'cable leg extension': 'cable_leg_ext', 'machine incline press': 'machine_incline', 'incline machine press': 'machine_incline',
+  'overhead cable triceps extension': 'cable_triceps_ext', 'cable overhead triceps extension': 'cable_triceps_ext',
+  'dumbbell fly': 'db_fly', 'dumbbell flyes': 'db_fly', 'pec deck': 'pec_deck', 'machine fly': 'pec_deck',
   'face pull': 'face_pull', 'rear delt fly': 'face_pull', 'cable reverse fly': 'face_pull',
-  'dumbbell curl': 'curl', 'hammer curl': 'curl', 'alternate hammer curl': 'curl', 'bayesian cable curl': 'curl', 'preacher curl': 'curl', 'barbell curl': 'curl',
+  'dumbbell curl': 'curl', 'hammer curl': 'curl', 'alternate hammer curl': 'curl', 'preacher curl': 'curl',
   'triceps pushdown': 'pushdown', 'tricep pushdown': 'pushdown', 'cable triceps pushdown': 'pushdown',
-  'overhead triceps extension': 'db_triceps_ext', 'overhead cable triceps extension': 'db_triceps_ext',
+  'overhead triceps extension': 'db_triceps_ext',
   'dumbbell bench press': 'db_bench', 'machine chest press': 'machine_chest', 'chest press': 'machine_chest',
   'push up': 'push_up', 'push ups': 'push_up', 'pushups': 'push_up',
   'goblet squat': 'goblet_squat', 'walking lunge': 'split_squat', 'dumbbell lunges': 'split_squat',
@@ -310,7 +316,8 @@ function setKeys(sets: LoggedSet[]): string[] {
 }
 
 /**
- * Decide, session by session, what an import may change. Pure.
+ * Decide, session by session, what an import may change. Pure. (A newer source replaces each of its
+ * exercises' sets wholesale; see below.)
  * - Not stored yet: added.
  * - Source older than the stored copy (`sourceUpdatedAt`): skipped, nothing changes.
  * - Same source time (e.g. the same file again): only sets the stored copy lacks are added
@@ -336,8 +343,19 @@ export function resolveImport(local: { logs: LoggedSession[]; mesocycles: Mesocy
     const curByKey = new Map(curKeys.map((k, i) => [k, cur.sets[i]]));
     const incByKey = new Map(incKeys.map((k, i) => [k, inc.sets[i]]));
     const newer = incT > curT;
-    const sets = curKeys.map((k) => (newer && incByKey.has(k) ? incByKey.get(k)! : curByKey.get(k)!));
-    for (const k of incKeys) if (!curByKey.has(k)) sets.push(incByKey.get(k)!);
+    let sets: LoggedSet[];
+    if (newer) {
+      // Newer source: for every exercise it has, its sets replace ours wholesale. Matching by position
+      // would shift after a set deleted in FitRPG ([100,105,110] -> [100,110] left a stale 110), and
+      // FitRPG's own `set` numbers are not stable either (a delete does not renumber). Exercises the
+      // source lacks (e.g. matched only by an older import) are kept.
+      const srcIds = new Set(inc.sets.map((s) => s.exerciseId));
+      sets = [...inc.sets, ...cur.sets.filter((s) => !srcIds.has(s.exerciseId))];
+    } else {
+      // Same source time: only add sets the stored copy lacks; never change or remove stored ones.
+      sets = curKeys.map((k) => curByKey.get(k)!);
+      for (const k of incKeys) if (!curByKey.has(k)) sets.push(incByKey.get(k)!);
+    }
     if (JSON.stringify(sets) === JSON.stringify(cur.sets)) { counts.unchanged++; continue; }
     counts.updated++;
     changedIds.add(inc.id);

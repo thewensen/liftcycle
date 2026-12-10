@@ -272,7 +272,8 @@ function candidates(ex: Exercise, exclude: string[]): Exercise[] {
  */
 export function alternativesFor(exId: string, eq: EquipmentProfile, exclude: string[] = []): string[] {
   const ex = getExercise(exId);
-  const score = (c: Exercise) => (c.pattern === ex.pattern ? 1000 : 0) + (c.main === ex.main ? 50 : 0)
+  const score = (c: Exercise) => (ex.movement && c.movement === ex.movement ? 5000 : 0) // same movement, other kit
+    + (c.pattern === ex.pattern ? 1000 : 0) + (c.main === ex.main ? 50 : 0)
     + overlap(ex, c) * 100 + LOAD_RANK[c.loadType];
   return candidates(ex, exclude)
     .filter((c) => canDo(c, eq))
@@ -292,10 +293,36 @@ export function blockedAlternatives(exId: string, eq: EquipmentProfile): { id: s
     });
 }
 
-/** The exercise itself when possible, else its best alternative, else null. */
-export function substitute(exId: string, eq: EquipmentProfile, exclude: string[] = []): string | null {
+/** Smallest set of equipment items that would make `exId` possible (empty when it already is). */
+export function missingFor(exId: string, eq: EquipmentProfile): Equipment[] {
+  if (canDo(exId, eq)) return [];
+  const gaps = getExercise(exId).requires.map((g) => g.filter((item) => item !== 'bodyweight' && !eq.available.includes(item)));
+  return gaps.reduce((a, b) => (b.length < a.length ? b : a));
+}
+
+/** Every exercise of the same movement (including `exId`), in library order. */
+export function variantsOf(exId: string): string[] {
+  const mv = getExercise(exId).movement;
+  return mv ? EXERCISES.filter((e) => e.movement === mv).map((e) => e.id) : [exId];
+}
+
+/**
+ * The exercise itself when possible; else the same movement on available equipment (preferring
+ * variants in `prefer`, e.g. ones from the user's history); else the best other movement; else null.
+ */
+export function substitute(exId: string, eq: EquipmentProfile, exclude: string[] = [], prefer: string[] = []): string | null {
   if (canDo(exId, eq)) return exId;
-  return alternativesFor(exId, eq, exclude)[0] ?? null;
+  const variants = variantsOf(exId).filter((id) => id !== exId && !exclude.includes(id) && canDo(id, eq));
+  const ranked = [...variants].sort((a, b) => rank(prefer, a) - rank(prefer, b));
+  return ranked[0] ?? alternativesFor(exId, eq, exclude)[0] ?? null;
+}
+
+const rank = (prefer: string[], id: string) => (prefer.includes(id) ? prefer.indexOf(id) : prefer.length + 1);
+
+/** The variant of `exId`'s movement the user actually does (in `prefer`, possible, not excluded), if any. */
+export function preferredVariant(exId: string, eq: EquipmentProfile, prefer: string[], exclude: string[] = []): string | null {
+  const own = variantsOf(exId).filter((id) => prefer.includes(id) && canDo(id, eq) && !exclude.includes(id));
+  return own.sort((a, b) => rank(prefer, a) - rank(prefer, b))[0] ?? null;
 }
 
 /** Warm-up ramp for a barbell lift: bar x 10, 50% x 5, 70% x 3, 85% x 1 (loadable, below the work set). */

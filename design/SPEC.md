@@ -318,3 +318,14 @@ Definition of done per screen: all states in section 3 implemented, matches toke
 ## Addendum: exercises added after the first FitRPG import (Dec 2026)
 
 Incline Bench Press (barbell, `h_push`, compound: strictly capped), Cable Crossover Fly, Low-to-High Cable Fly, Cable Rope Hammer Curl and Cable Crunch (cable `isolation`: small-accessory step rule), plus a bodyweight Crunch as Cable Crunch's no-cable alternative. All are `main: false`, mapped by the Iron Ledger importer and offered as swap alternatives by primary muscle. Cable Crunch and Crunch train `core`, which is not volume-tracked. Re-importing an export adds sets the library could not match before to the same log ids (no duplicates).
+
+## Addendum: plan fixes after live feedback (Dec 2026)
+
+- **Equipment step.** Every preset (Commercial, Home, Custom) opens the full checklist, pre-filled and editable. "Not included: …" lists every unticked item, each with an "I have …" button. Home pre-ticks barbell, rack, flat bench and dumbbells and asks about machines and cables. Custom starts from the current ticks; it no longer resets to bodyweight only. Labels: "Machines (leg press, leg curl, pec deck)", "Cable / pulley station".
+- **Equipment variants.** Exercises carry a `movement` key (lateral raise, curl, leg curl, leg extension, calf raise, incline press, triceps extension, fly, …) with DB / cable / machine / barbell / band variants. Substitution tries the same movement on available kit first (Lateral Raise → Cable Lateral Raise) and only then a different movement.
+- **Usual variants.** The generator prefers the variants in the user's history (imported FitRPG exercises at onboarding; lifts with history at each new cycle). Reason: "Your usual variant of …". The importer maps variants exactly (e.g. "Cable lateral raise" → Cable Lateral Raise).
+- **Swap notes (Cycle tab).** Each equipment swap shows "X swapped for Y", "Needs: <item>", and an "I have this: restore" button. The button adds the item to the profile and restores every substitution the new kit allows in the remaining sessions. An "Edit equipment" link sits under the hero.
+- **Weekly volume per muscle (Cycle tab, onboarding).** Week-1 hard sets per tracked muscle (primary 1, secondary 0.5) as VolumeBars against the goal band, with a one-line why for each emphasised muscle (extra sets from the last review, added exercises, above or below the band, and the volume-ramp week).
+- **Onboarding step 8, "Your plan explained".** Goals → split (day focus), weekly volume vs band, how progression works (strict cap, reps first when the step is too big), and when the deload falls.
+- **Reps while held.** When extra reps are added, the target shows as one number ("3 × 16") with the note "+3 reps while the weight holds", not a widened range.
+

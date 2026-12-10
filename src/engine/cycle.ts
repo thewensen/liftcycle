@@ -1,5 +1,5 @@
 import { blendParams, chooseModel, normaliseGoals } from './goals';
-import { DEFAULT_EQUIPMENT, substitute } from './equipment';
+import { DEFAULT_EQUIPMENT, preferredVariant, substitute } from './equipment';
 import { getExercise } from './exercises';
 import type {
   Adjustments, BlockPhase, EquipmentProfile, Goals, LiftState, Mesocycle, Model, PlannedExercise, PlannedSession, Scheme, Track,
@@ -51,6 +51,8 @@ export interface DayPlan {
   substitutions: Record<string, string>;
   /** Exercises with no possible substitute for the equipment. */
   dropped: string[];
+  /** Template exercise -> the variant of the same movement the user does (from their history). */
+  usual: Record<string, string>;
 }
 
 /**
@@ -58,12 +60,19 @@ export interface DayPlan {
  * its best alternative (never duplicating an exercise within a day). Added exercises go to the
  * shortest day.
  */
-export function planDays(daysPerWeek: number, adj: Adjustments, eq: EquipmentProfile = DEFAULT_EQUIPMENT): DayPlan {
+export function planDays(daysPerWeek: number, adj: Adjustments, eq: EquipmentProfile = DEFAULT_EQUIPMENT, prefer: string[] = []): DayPlan {
   const base = TEMPLATES[Math.min(6, Math.max(2, Math.round(daysPerWeek)))];
   const substitutions: Record<string, string> = {};
+  const usual: Record<string, string> = {};
   const dropped = new Set<string>();
   const place = (id: string, day: string[]) => {
-    const sub = substitute(id, eq, day);
+    // The user's own variant of this movement (e.g. cable lateral raise) wins when their kit allows it.
+    const mine = preferredVariant(id, eq, prefer, day);
+    if (mine) {
+      if (mine !== id) usual[id] = mine;
+      return mine;
+    }
+    const sub = substitute(id, eq, day, prefer);
     if (sub === null) {
       dropped.add(id);
       return null;
@@ -87,7 +96,7 @@ export function planDays(daysPerWeek: number, adj: Adjustments, eq: EquipmentPro
     if (used === null || days.some((d) => d.includes(used))) continue;
     if (target.length < MAX_PER_DAY) target.push(used);
   }
-  return { days, substitutions, dropped: [...dropped] };
+  return { days, substitutions, dropped: [...dropped], usual };
 }
 
 export function buildDays(daysPerWeek: number, adj: Adjustments, eq: EquipmentProfile = DEFAULT_EQUIPMENT): string[][] {
@@ -122,6 +131,15 @@ export interface GenerateInput {
   now: string;
   /** Absent = commercial gym (DEFAULT_EQUIPMENT). */
   equipment?: EquipmentProfile;
+  /** Exercises the user actually does, most-used first. Absent = lifts with logged history. */
+  preferred?: string[];
+}
+
+/** Exercises with logged history, most-trained first (for picking the user's usual variants). */
+export function historyPreference(states: LiftState[]): string[] {
+  return states.filter((s) => s.e1rmHistory.length > 0 || s.outcomes.length > 0 || s.origin?.baseline)
+    .sort((a, b) => (b.e1rmHistory.length + b.outcomes.length) - (a.e1rmHistory.length + a.outcomes.length))
+    .map((s) => s.exerciseId);
 }
 
 /** Overall model: novice LP until 3+ main lifts have graduated. */
@@ -137,8 +155,10 @@ export function generateMesocycle(input: GenerateInput): Mesocycle {
   const model: Model = chooseModel(goals, track);
   const params = blendParams(goals);
   const eq = input.equipment ?? DEFAULT_EQUIPMENT;
-  const { days, substitutions, dropped } = planDays(input.daysPerWeek, input.adjustments, eq);
+  const prefer = input.preferred ?? historyPreference(input.liftStates);
+  const { days, substitutions, dropped, usual } = planDays(input.daysPerWeek, input.adjustments, eq, prefer);
   const subFrom = new Map(Object.entries(substitutions).map(([from, to]) => [to, from]));
+  const usualFrom = new Map(Object.entries(usual).map(([from, to]) => [to, from]));
   const blockPhase = model === 'block' ? input.blockPhase ?? 'accumulation' : undefined;
 
   const weeks = model === 'lp' ? 4 : model === 'block' ? BLOCK_WEEKS[blockPhase!] : 5;
@@ -165,6 +185,8 @@ export function generateMesocycle(input: GenerateInput): Mesocycle {
         const reasons: string[] = [];
         const from = subFrom.get(id);
         if (from) reasons.push(`Equipment swap: replaces ${getExercise(from).name}`);
+        const usualOf = usualFrom.get(id);
+        if (usualOf) reasons.push(`Your usual variant of ${getExercise(usualOf).name}`);
         if (ex.main && liftTrack === 'novice') {
           scheme = 'lp';
           repMin = repMax = 5;
