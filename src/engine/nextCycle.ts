@@ -107,8 +107,8 @@ export function planNextCycle(input: NextCycleInput): NextCycleResult {
         trial.extraSets[ex] = (trial.extraSets[ex] ?? 0) + 1;
         change = { kind: 'add_sets', target: ex, detail: `+1 set per session of ${getExercise(ex).name}`, reason: w.evidence };
       } else {
-        trial.added.push(ACCESSORY_FOR[group]);
-        change = { kind: 'add_exercise', target: ACCESSORY_FOR[group], detail: `Add ${getExercise(ACCESSORY_FOR[group]).name}`, reason: w.evidence };
+        trial.added.push(ACCESSORY_FOR[group][0]);
+        change = { kind: 'add_exercise', target: ACCESSORY_FOR[group][0], detail: `Add ${getExercise(ACCESSORY_FOR[group][0]).name}`, reason: w.evidence };
       }
       if (withinBudget(trial)) {
         Object.assign(adj, trial);

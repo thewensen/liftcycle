@@ -7,3 +7,4 @@ export * from './progression';
 export * from './cycle';
 export * from './weakness';
 export * from './nextCycle';
+export * from './equipment';
