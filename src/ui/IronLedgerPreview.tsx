@@ -6,9 +6,16 @@ import { fmtDate } from './util';
 const day = (d: string) => fmtDate(`${d}T12:00:00.000Z`);
 
 /** What an Iron Ledger import will bring in: sessions, dates, and how each exercise maps. */
-export function IronLedgerPreview({ p }: { p: ImportPreview }) {
+export function IronLedgerPreview({ p, counts }: {
+  p: ImportPreview; counts?: { added: number; updated: number; unchanged: number; skippedOlder: number };
+}) {
   return (
     <div data-testid="il-preview">
+      {counts && (counts.updated + counts.unchanged + counts.skippedOlder > 0) && (
+        <p className="num" data-testid="il-conflicts" style={{ fontWeight: 600 }}>
+          {counts.added} new · {counts.updated} sessions updated / {counts.unchanged} unchanged / {counts.skippedOlder} skipped (older)
+        </p>
+      )}
       <ul className="list muted num">
         <li className="row between" style={{ minHeight: 40 }}><span>Sessions</span><b>{p.sessions}</b></li>
         <li className="row between" style={{ minHeight: 40 }}><span>Sets</span><b>{p.sets}</b></li>
