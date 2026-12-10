@@ -8,7 +8,7 @@ import {
 import type { Settings } from '../../data/db';
 import { setMeta } from '../../data/db';
 import { db } from '../../data/instance';
-import { Badge, Button, Card, Notice, Sheet, useToast } from '../components';
+import { Badge, Button, Card, Notice, OutgrownHint, Sheet, useToast } from '../components';
 import { explain } from '../copy';
 import { uid, useUnits } from '../util';
 import { Dock } from './Dock';
@@ -314,6 +314,8 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
             <ul className="muted" style={{ margin: 0, paddingLeft: 18 }}>{p.reasons.map((r) => <li key={r}>{explain(r)}</li>)}</ul>
           </details>
         </Card>
+
+        <OutgrownHint rx={[p]} onOpen={onPause} />
 
         {note && note.exerciseId === p.exerciseId && note.kind === 'down' && (
           <div className="mt12"><Notice tone="warn" title={`That was harder than planned. Next sets drop to ${u.fmt(note.load)}.`}

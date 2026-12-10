@@ -20,19 +20,22 @@ const EPS = 1e-6;
 
 /**
  * Next load after a successful session, or null when the lifter should add reps instead.
- * The scheme's nominal step (novice step, the exercise's usual increment) is always allowed, as in
- * engine 1.0. If the equipment only offers a bigger jump, it is taken only when it is within the
- * per-session load cap; otherwise the load holds.
+ * STRICT safety rule (user decision, PR #2): the jump never exceeds the per-session load cap
+ * (+5% upper / +7.5% lower), not even for the scheme's nominal step. When the smallest jump the
+ * equipment offers is bigger than the cap, the load holds and reps go up instead.
  */
 export function progressedLoad(ex: Exercise, eq: EquipmentProfile, load: number, nominal: number): number | null {
   if (!isLoadable(ex)) return null;
-  const allowed = Math.max(nominal, load * loadJumpCap(ex.lower));
+  const allowed = load * loadJumpCap(ex.lower);
   const near = snapLoad(ex, eq, load + nominal, 'round');
   if (near > load + EPS && near - load <= allowed + EPS) return near;
   const up = nextLoad(ex, eq, load, 1);
   if (up > load + EPS && up - load <= allowed + EPS) return up;
   return null;
 }
+
+/** Reason (and UI hint trigger) when a lift is held at the cap with its reps maxed out. */
+export const OUTGROWN_REASON = 'Held: reps maxed and the next jump is over the safety cap';
 
 /** Reason shown when the load holds and reps go up instead. */
 export function repsFirstReason(ex: Exercise, eq: EquipmentProfile, load: number): string {
@@ -125,6 +128,7 @@ export function prescribe(
           reps = r;
           reasons.push(repsFirstReason(ex, eq, working));
         }
+        if (reps >= plan.repMax) reasons.push(OUTGROWN_REASON);
       }
     } else if (isCalibrating(state) && load > calCap) {
       load = calCap;
@@ -143,6 +147,7 @@ export function prescribe(
       reasons.push(`Double progression: reach ${repMax} reps on all sets, then add weight`);
     }
     if (extra > 0) reasons.push(repsFirstReason(ex, eq, load));
+    if (extra >= MAX_EXTRA_REPS && isLoadable(ex)) reasons.push(OUTGROWN_REASON);
     if (plan.scheme === 'dp') reps = Math.max(plan.repMin, Math.min(repMax, reps));
   }
 

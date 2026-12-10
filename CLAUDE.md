@@ -19,7 +19,7 @@ Run `npm test` and `npm run build` before every commit.
 - Records use string ids (UUID) and an ISO `updatedAt` so imports can merge (newer wins).
 
 ## Safety rules (do not weaken without explicit sign-off)
-- Hard caps in `progression.ts`: max engine load jump (+5% upper / +7.5% lower), e1RM trend cap per session, no progression on a pain-flagged exercise, novice +10% override block for the first 8 weeks, minimum load = empty bar.
+- Hard caps in `progression.ts`: max engine load jump (+5% upper / +7.5% lower), applied STRICTLY: no prescribed jump may exceed it, not even the scheme's nominal step. When the smallest jump the equipment offers is bigger than the cap, hold the load and add reps (up to the extra-rep limit), then keep holding and show the "outgrown this weight" hint (Settings → Equipment), e1RM trend cap per session, no progression on a pain-flagged exercise, novice +10% override block for the first 8 weeks, minimum load = empty bar.
 - Onboarding must show the injury disclaimer and health check before any plan is created.
 - User-facing copy stays in the fitness/wellness space: no diagnosis, treatment, injury-prevention or weight-loss claims (Australian Consumer Law and TGA).
 

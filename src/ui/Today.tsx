@@ -8,7 +8,7 @@ import {
 import type { StoredProfile } from '../data/backup';
 import { getMeta, setMeta } from '../data/db';
 import { db } from '../data/instance';
-import { Badge, Button, Card, EmptyState, Notice, Sheet, Skeleton } from './components';
+import { Badge, Button, Card, EmptyState, Notice, OutgrownHint, Sheet, Skeleton } from './components';
 import { setsReps } from './copy';
 import { newDraft } from './session/draft';
 import type { Draft } from './session/draft';
@@ -222,6 +222,7 @@ export function Today({ draft, onStart, onReview, onChanged }: {
           })}
         </div>
       </Card>
+      <OutgrownHint rx={rx} />
       {backupCard}
 
       <div className="footer above-tabs"><div className="inner">

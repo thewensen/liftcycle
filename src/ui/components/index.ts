@@ -8,3 +8,4 @@ export * from './Segmented';
 export * from './Sheet';
 export * from './Stepper';
 export * from './Toast';
+export * from './OutgrownHint';

@@ -35,6 +35,7 @@ const RULES: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^Volume ramp$/, () => 'One set added for the second half of the cycle.'],
   [/^\+(\d+) set\(s\) targeting a weakness$/, (m) => `${m[1] === '1' ? 'One set' : `${m[1]} sets`} added because this muscle was below target.`],
   [/^Capped: max load jump per session$/, () => 'Weight capped: it never jumps more than 5% (upper body) or 7.5% (lower body) in one session.'],
+  [/^Held: reps maxed and the next jump is over the safety cap$/, () => "You've outgrown this weight. Smaller plates (e.g. microplates) let you keep progressing."],
   [/^Capped: calibration load sanity limit$/, () => 'Weight capped while we learn your level.'],
   [/^From e1RM ([\d.]+) kg: (\d+) reps @ RIR (\d+)$/, (m) => `Your estimated max is ${Number(m[1])} kg. ${m[2]} reps with ${m[3]} left is about this weight, rounded to what your kit allows.`],
   [/^Linear progression: add weight when all reps are made$/, () => 'Add weight each session while you make all your reps.'],
@@ -57,7 +58,7 @@ export function explain(reason: string): string {
 
 /** One-line "why" for a prescription: the most specific reason. */
 export function whyLine(p: Prescription): string {
-  const order = [/smallest jump|adding reps|heaviest weight/, /Pain/, /Deload/, /Lighter day/, /Capped/, /targeting a weakness/, /Equipment swap|Swapped/, /From e1RM/, /Double progression|Linear|Calibration/];
+  const order = [/^Held:/, /smallest jump|adding reps|heaviest weight/, /Pain/, /Deload/, /Lighter day/, /Capped/, /targeting a weakness/, /Equipment swap|Swapped/, /From e1RM/, /Double progression|Linear|Calibration/];
   for (const re of order) {
     const r = p.reasons.find((x) => re.test(x));
     if (r) return explain(r);
