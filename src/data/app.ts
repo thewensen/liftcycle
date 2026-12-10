@@ -1,7 +1,7 @@
 // Application services: glue between the pure engine and IndexedDB.
 import {
   ALL_GROUPS, blendParams, canDo, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
-  missingFor, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, substitute, swapPlanned, updateLiftState,
+  missingFor, suggestedPriorities, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, substitute, swapPlanned, updateLiftState,
 } from '../engine';
 import type {
   CycleChange, Equipment, EquipmentProfile, Goals, LiftState, MuscleGroup, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
@@ -54,6 +54,8 @@ export interface OnboardInput {
   equipment?: EquipmentProfile;
   /** Exercises from imported history, most-used first: the plan uses the user's usual variants. */
   preferred?: string[];
+  /** Muscles to bring up (pre-filled from weaknesses in imported history, edited by the user). */
+  priorities?: MuscleGroup[];
 }
 
 const tracksOf = (lifts: LiftState[]) =>
@@ -63,8 +65,10 @@ export async function onboard(db: LiftCycleDB, input: OnboardInput): Promise<Mes
   const goals = normaliseGoals(input.goals);
   const track = initialTrack(input.experienceMonths);
   const equipment = normaliseEquipment(input.equipment ?? getEquipment(null));
+  const priorities = input.priorities ?? [];
   const profile: StoredProfile = {
     equipment,
+    priorities,
     experienceMonths: input.experienceMonths,
     goals,
     daysPerWeek: input.daysPerWeek,
@@ -77,7 +81,7 @@ export async function onboard(db: LiftCycleDB, input: OnboardInput): Promise<Mes
   const lifts = baselineLifts(equipment).map((id) => initLiftState(id, track, input.baselines[id] ?? null, input.now, equipment));
   const meso = generateMesocycle({
     id: input.mesoId, index: 1, goals, daysPerWeek: input.daysPerWeek, liftTracks: tracksOf(lifts),
-    defaultTrack: track, adjustments: EMPTY_ADJUSTMENTS, liftStates: lifts, now: input.now, equipment, preferred: input.preferred,
+    defaultTrack: track, adjustments: EMPTY_ADJUSTMENTS, liftStates: lifts, now: input.now, equipment, preferred: input.preferred, priorities,
   });
   await db.transaction('rw', [db.kv, db.mesocycles, db.lifts], async () => {
     await db.kv.put({ key: 'profile', value: profile });
@@ -224,6 +228,7 @@ export async function draftReview(db: LiftCycleDB, opts: { goals?: Goals; now: s
     prev, goals, daysPerWeek: profile.daysPerWeek, defaultTrack: initialTrack(profile.experienceMonths),
     liftStates: lifts, weaknesses: weaknesses.filter((w) => !opts.skip?.includes(w.evidence)), id: opts.nextId, now: opts.now,
     equipment: getEquipment(profile),
+    priorities: profile.priorities ?? [],
   });
   return { prev, weaknesses, changes, next };
 }
@@ -399,7 +404,7 @@ async function recomputeLifts(db: LiftCycleDB, now: string) {
   await db.lifts.bulkPut(replayed);
 }
 
-export async function updateProfile(db: LiftCycleDB, patch: Partial<Pick<StoredProfile, 'goals' | 'daysPerWeek' | 'healthFlag' | 'bodyweight'>>, now: string): Promise<StoredProfile | null> {
+export async function updateProfile(db: LiftCycleDB, patch: Partial<Pick<StoredProfile, 'goals' | 'daysPerWeek' | 'healthFlag' | 'bodyweight' | 'priorities'>>, now: string): Promise<StoredProfile | null> {
   const p = await getProfile(db);
   if (!p) return null;
   const next = { ...p, ...patch, goals: patch.goals ? normaliseGoals(patch.goals) : p.goals, updatedAt: now };
@@ -489,4 +494,17 @@ export async function restoreEquipmentSwap(db: LiftCycleDB, fromId: string, now:
     await db.mesocycles.put({ ...meso, sessions, substitutions, equipmentSnapshot: eq, updatedAt: now });
   });
   return restored;
+}
+
+/**
+ * Weaknesses in imported history (volume per muscle, balance, strength ratios, stalls), run before
+ * the first cycle exists, and the muscles they suggest prioritising. Lift states come from the same
+ * replay a real import uses, so the safety rules apply.
+ */
+export function weaknessesFromImport(imp: IronLedgerImport, goals: Partial<Goals>): { weaknesses: Weakness[]; priorities: MuscleGroup[] } {
+  if (!imp.meso) return { weaknesses: [], priorities: [] };
+  const empty = { profile: null, mesocycles: [], logs: [], lifts: [], reviews: [] };
+  const { result } = mergeSnapshots(empty, { ...empty, mesocycles: [imp.meso], logs: imp.logs, lifts: imp.lifts });
+  const weaknesses = detectWeaknesses({ meso: imp.meso, logs: imp.logs, liftStates: result.lifts, goals: normaliseGoals(goals), novice: false });
+  return { weaknesses, priorities: suggestedPriorities(weaknesses) };
 }

@@ -16,6 +16,8 @@ export interface NextCycleInput {
   maxTargets?: number;
   /** Absent = commercial gym. */
   equipment?: EquipmentProfile;
+  /** Muscles the user wants to bring up; turns on the volume balancer (see volume.ts). */
+  priorities?: MuscleGroup[];
 }
 
 /** Best accessory for a muscle that the equipment allows and the program does not already have. */
@@ -82,6 +84,7 @@ export function planNextCycle(input: NextCycleInput): NextCycleResult {
     liftStates,
     now: input.now,
     equipment: input.equipment,
+    priorities: input.priorities,
   });
 
   const baseline = gen(adj);

@@ -71,6 +71,8 @@ export interface Profile {
   createdAt: string; // ISO date
   /** Absent = commercial-gym defaults (DEFAULT_EQUIPMENT). */
   equipment?: EquipmentProfile;
+  /** Muscles the user wants to bring up (onboarding / Settings). Absent = none chosen. */
+  priorities?: MuscleGroup[];
 }
 
 export interface LoggedSet {
@@ -143,6 +145,8 @@ export interface Mesocycle {
   /** Template exercises replaced for the equipment (from -> to), and ones with no possible substitute. */
   substitutions?: Record<string, string>;
   dropped?: string[];
+  /** Muscles the user chose to bring up when this cycle was generated. */
+  priorities?: MuscleGroup[];
   /** Set on cycles created by an importer (e.g. 'iron-ledger'): imported history, not a real plan. */
   source?: string;
   createdAt: string;

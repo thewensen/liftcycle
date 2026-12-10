@@ -33,6 +33,24 @@ export function weeklyVolume(meso: Mesocycle, logs: LoggedSession[]): Record<Mus
   return totals;
 }
 
+/**
+ * Muscles worth prioritising from detected weaknesses. Muscle-level evidence first (low volume,
+ * imbalance), then lagging strength ratios, then stalls (a stalled lift says less about the muscle),
+ * each by priority. Ratios and stalls name the lift's primary muscle.
+ */
+export function suggestedPriorities(ws: Weakness[], max = 3): MuscleGroup[] {
+  const tier = (w: Weakness) => (w.type === 'volume' || w.type === 'balance' ? 0 : w.type === 'ratio' ? 1 : 2);
+  const out: MuscleGroup[] = [];
+  for (const w of [...ws].sort((a, b) => tier(a) - tier(b) || b.priority - a.priority)) {
+    let g: MuscleGroup | null = null;
+    if (w.type === 'volume' || w.type === 'balance') g = w.target as MuscleGroup;
+    else if (w.type === 'ratio' || w.type === 'stall') g = getExercise(w.target).muscles[0].group;
+    if (g && (ALL_GROUPS as string[]).includes(g) && !out.includes(g)) out.push(g);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
 export interface DetectInput {
   meso: Mesocycle;
   logs: LoggedSession[];

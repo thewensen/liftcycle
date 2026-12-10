@@ -9,3 +9,4 @@ export * from './weakness';
 export * from './nextCycle';
 export * from './equipment';
 export * from './rationale';
+export * from './volume';

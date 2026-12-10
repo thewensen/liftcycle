@@ -329,3 +329,10 @@ Incline Bench Press (barbell, `h_push`, compound: strictly capped), Cable Crosso
 - **Onboarding step 8, "Your plan explained".** Goals → split (day focus), weekly volume vs band, how progression works (strict cap, reps first when the step is too big), and when the deload falls.
 - **Reps while held.** When extra reps are added, the target shows as one number ("3 × 16") with the note "+3 reps while the weight holds", not a widened range.
 
+## Addendum: weakness-first plans (Dec 2026)
+
+- **First cycle uses history.** With imported history, weakness detection (volume per muscle, imbalance, strength ratios, stalls) runs before the first cycle. Muscle-level evidence ranks above ratios, and ratios above stalls. The top three muscles pre-select the priority picker.
+- **Priority muscles.** Onboarding (starting-point step) and Settings → Training ask "What do you want to bring up?" (up to 3; history suggestions are marked with a dot). Priorities feed both the first cycle and every next cycle.
+- **Volume balancer.** In week 1 no muscle the user wants to grow sits below the band floor, and each priority starts at or above floor + 2 and at least level with every other muscle (up to the band top). The volume ramp builds up from there. Sets come from accessories of muscles that are ahead, and the weekly total stays within 1.15x of the template plan (hard cap 1.3x). Very short plans (2 days) can hit the hard cap before every floor is met.
+- **Explained.** The weekly-volume card marks priority muscles ("Priority" badge; "Priority: +N sets vs maintenance (floor)"), notes "½ set = muscle worked secondarily", and toggles between week 1 and the peak week.
+

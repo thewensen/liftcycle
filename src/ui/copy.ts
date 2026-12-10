@@ -36,6 +36,8 @@ const RULES: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^\+(\d+) set\(s\) targeting a weakness$/, (m) => `${m[1] === '1' ? 'One set' : `${m[1]} sets`} added because this muscle was below target.`],
   [/^Capped: max load jump per session$/, () => 'Weight capped: it never jumps more than 5% (upper body) or 7.5% (lower body) in one session.'],
   [/^Held: reps maxed and the next jump is over the safety cap$/, () => "You've outgrown this weight. Smaller dumbbells or plates (e.g. microplates) let you keep progressing."],
+  [/^\+(\d+) set\(s\) to bring a muscle up to its target$/, (m) => `${m[1] === '1' ? 'One set' : `${m[1]} sets`} added so a muscle you want to grow starts at its target.`],
+  [/^Fewer sets: these muscles are already ahead$/, () => 'A set fewer here: these muscles already get plenty, so the time goes to the ones behind.'],
   [/^Capped: calibration load sanity limit$/, () => 'Weight capped while we learn your level.'],
   [/^From e1RM ([\d.]+) kg: (\d+) reps @ RIR (\d+)$/, (m) => `Your estimated max is ${Number(m[1])} kg. ${m[2]} reps with ${m[3]} left is about this weight, rounded to what your kit allows.`],
   [/^Linear progression: add weight when all reps are made$/, () => 'Add weight each session while you make all your reps.'],

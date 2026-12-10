@@ -9,13 +9,13 @@ import { DEFAULT_SETTINGS, DRAFT_KEY, getMeta, LiftCycleDB, readSnapshot, setMet
 import { BackupError, logsToCsv, mergeSnapshots, parseBackup, SCHEMA_VERSION, toBackup } from './backup';
 import type { Snapshot } from './backup';
 import {
-  acceptReview, equipmentSwaps, restoreEquipmentSwap, applyIronLedger, previewIronLedgerAgainst, readIronLedger, baselineLifts, completeSession, deleteLog, draftReview, findPRs, finishDraft, lastLoads, prescribeCycle,
+  acceptReview, weaknessesFromImport, equipmentSwaps, restoreEquipmentSwap, applyIronLedger, previewIronLedgerAgainst, readIronLedger, baselineLifts, completeSession, deleteLog, draftReview, findPRs, finishDraft, lastLoads, prescribeCycle,
   restoreLog, setsTarget, weeklySetsByMuscle, getActiveMeso, getEquipment, getLogs, getProfile,
   getSettings, impossibleInActive, nextPlannedSession, onboard, prescribeSession, prescribeSwap, saveSettings, swapForCycle,
   updateEquipment,
 } from './app';
-import { canDo, DEFAULT_EQUIPMENT, getExercise, HOME_DEFAULT, initLiftState, substitute } from '../engine';
-import type { EquipmentProfile, LoggedSession, LoggedSet } from '../engine';
+import { ALL_GROUPS, blendParams, canDo, DEFAULT_EQUIPMENT, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, HARD_CAP_FACTOR, HOME_DEFAULT, initLiftState, normaliseGoals, PRIORITY_BONUS, substitute, weeklySets, weekVolume } from '../engine';
+import type { EquipmentProfile, LoggedSession, LoggedSet, MuscleGroup } from '../engine';
 
 let n = 0;
 const freshDb = () => new LiftCycleDB(`test-${++n}`);
@@ -891,5 +891,72 @@ describe('FitRPG import conflicts: older exports never overwrite newer data', ()
     const counts = await importText(db, exportOf('2026-04-01T00:00:00.000Z', null, squat(100, [3, 3])), day(2));
     expect(counts.skippedOlder).toBe(1);
     expect((await db.logs.get(ID))!.sets.map((s) => s.reps)).toEqual([6, 6]);
+  });
+});
+
+describe('weakness-first first cycle', () => {
+  // Six weeks of FitRPG history: plenty of back, legs and shoulders; little chest, triceps and calves.
+  const laggingHistory = () => {
+    const docs: Record<string, unknown> = {};
+    for (let w = 0; w < 6; w++) {
+      // Loads climb ~2.5% a week so nothing reads as a stall; only volume differs.
+      const s = (exercise: string, load: number, n: number, reps = 10) => Array.from({ length: n }, (_, i) => ({ exercise, set: i + 1, load_kg: Math.round(load * (1 + 0.025 * w) * 2) / 2, reps, rir: 2 }));
+      const d = (k: number) => new Date(Date.UTC(2026, 9, 5 + w * 7 + k)).toISOString().slice(0, 10);
+      docs[`sessions/${d(0)}_Pull`] = { date: d(0), session: 'Pull', sets: [...s('Bent over row', 80, 4, 8), ...s('Lat pulldown', 60, 4), ...s('Seated cable row', 55, 4), ...s('Dumbbell curl', 14, 4), ...s('Face pull', 25, 4)] };
+      docs[`sessions/${d(1)}_Legs`] = { date: d(1), session: 'Legs', sets: [...s('Barbell squat', 100, 4, 6), ...s('Romanian deadlift', 90, 4, 8), ...s('Leg press', 160, 4), ...s('Leg curl', 45, 4), ...s('Leg extension', 50, 4), ...s('Hip thrust', 100, 4), ...s('Standing calf raise', 60, 2)] };
+      docs[`sessions/${d(3)}_Upper`] = { date: d(3), session: 'Upper', sets: [...s('Overhead press', 50, 4, 6), ...s('Lateral raise', 10, 4), ...s('Bench press', 70, 3, 6), ...s('Triceps pushdown', 25, 2), ...s('Lat pulldown', 60, 4), ...s('Hammer curl', 14, 3)] };
+      docs[`sessions/${d(4)}_Lower`] = { date: d(4), session: 'Lower', sets: [...s('Deadlift', 140, 3, 5), ...s('Barbell squat', 90, 3, 8), ...s('Leg curl', 45, 4), ...s('Hip thrust', 100, 4)] };
+    }
+    return JSON.stringify({ app: 'Iron Ledger', exported: '2026-11-20T00:00:00.000Z', docs });
+  };
+  const GOALS = { hyp: 0.6, str: 0.4 };
+  const onboardWith = async (priorities: MuscleGroup[], days = 4) => {
+    const db = freshDb();
+    await onboard(db, { experienceMonths: 24, goals: GOALS, daysPerWeek: days, healthFlag: false, baselines: {}, now: day(0), mesoId: 'm1', priorities });
+    return (await getActiveMeso(db))!;
+  };
+
+  it('detects chest, triceps and calves as lagging in imported history', () => {
+    const imp = readIronLedger(laggingHistory(), day(0));
+    const { priorities, weaknesses } = weaknessesFromImport(imp, GOALS);
+    expect(weaknesses.length).toBeGreaterThan(0);
+    expect([...priorities].sort()).toEqual(['calves', 'chest', 'triceps']);
+  });
+
+  it('the first cycle gives lagging muscles at least as much as the others, none below the floor', async () => {
+    const { priorities } = weaknessesFromImport(readIronLedger(laggingHistory(), day(0)), GOALS);
+    const meso = await onboardWith(priorities);
+    const v = weekVolume(meso, 1);
+    const [floor] = blendParams(normaliseGoals(GOALS)).setsBand;
+    const others = ALL_GROUPS.filter((g) => !priorities.includes(g));
+    for (const p of priorities) {
+      expect(v[p], p).toBeGreaterThanOrEqual(floor + PRIORITY_BONUS);
+      for (const o of others) expect(v[p], `${p} vs ${o}`).toBeGreaterThanOrEqual(v[o]);
+    }
+    for (const g of ALL_GROUPS) expect(v[g], g).toBeGreaterThanOrEqual(floor); // ramp from the floor, not below
+    expect(meso.priorities).toEqual(priorities);
+  });
+
+  it('user priorities override the detected weaknesses', async () => {
+    const meso = await onboardWith(['biceps']);
+    const v = weekVolume(meso, 1);
+    expect(meso.priorities).toEqual(['biceps']);
+    for (const g of ALL_GROUPS) if (g !== 'biceps') expect(v.biceps, `biceps vs ${g}`).toBeGreaterThanOrEqual(Math.min(v[g], blendParams(normaliseGoals(GOALS)).setsBand[1]));
+    // Priorities also weight the next cycle.
+    const db = freshDb();
+    await onboard(db, { experienceMonths: 24, goals: GOALS, daysPerWeek: 4, healthFlag: false, baselines: {}, now: day(0), mesoId: 'm1', priorities: ['biceps'] });
+    await runCycle(db, 1);
+    const review = (await draftReview(db, { now: day(60), nextId: 'm2' }))!;
+    expect(review.next.priorities).toEqual(['biceps']);
+    expect(weekVolume(review.next, 1).biceps).toBeGreaterThanOrEqual(blendParams(normaliseGoals(GOALS)).setsBand[0] + PRIORITY_BONUS);
+  });
+
+  it('the total weekly set count stays within a sane cap', async () => {
+    for (const days of [3, 4, 5, 6]) {
+      const plain = generateMesocycle({ id: 'x', index: 1, goals: normaliseGoals(GOALS), daysPerWeek: days, liftTracks: {}, defaultTrack: 'main', adjustments: EMPTY_ADJUSTMENTS, liftStates: [], now: day(0) });
+      const meso = await onboardWith(['chest', 'triceps', 'calves'], days);
+      expect(weeklySets(meso), `${days} days`).toBeLessThanOrEqual(Math.round(weeklySets(plain) * HARD_CAP_FACTOR));
+      for (const s of meso.sessions.filter((x) => x.week === 1)) expect(s.exercises.reduce((a, e) => a + e.sets, 0), `${days} days, day ${s.day}`).toBeLessThanOrEqual(26);
+    }
   });
 });

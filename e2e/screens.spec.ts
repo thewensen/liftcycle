@@ -58,6 +58,9 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByTestId('il-preview')).toBeVisible();
     await expect(page.getByText(/exercises matched/)).toBeVisible();
     await expect(page.getByText(/not matched/)).toHaveCount(0); // every fixture exercise now maps
+    // Weaknesses found in the history pre-select the priority muscles.
+    await expect(page.getByTestId('priority-picker')).toBeVisible();
+    await expect(page.getByTestId('priority-picker').locator('[aria-pressed="true"]').first()).toBeVisible();
     await shot(page, '06b-onboarding-import', theme);
     await page.getByRole('radio', { name: /I know a recent set/ }).click();
     await btn(page, 'Build my plan').click();
@@ -66,7 +69,11 @@ for (const theme of ['light', 'dark'] as const) {
     await btn(page, 'Why this plan?').click();
     await expect(page.getByTestId('plan-explained')).toBeVisible();
     await expect(page.getByTestId('weekly-volume')).toBeVisible();
+    await expect(page.getByTestId('weekly-volume').getByText('Priority', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('½ set = muscle worked secondarily', { exact: false }).first()).toBeVisible();
     await shot(page, '08-onboarding-explained', theme);
+    await page.getByTestId('weekly-volume').getByRole('button', { name: /^Peak/ }).click();
+    await expect(page.getByText(/Hard sets planned in week [2-9]/)).toBeVisible();
     await btn(page, 'Start training').click();
 
     // Today
