@@ -16,7 +16,7 @@ export const SETS_CAP_FACTOR = 1.15;
 export const HARD_CAP_FACTOR = 1.3;
 /** Extra sets a priority muscle starts with above the band floor. */
 export const PRIORITY_BONUS = 2;
-const MAX_SETS = { main: 5, deadlift: 3, accessory: 6 };
+export const MAX_SETS = { main: 5, deadlift: 3, accessory: 6 };
 
 /** Hard sets per tracked muscle in one week of a cycle (primary 1, secondary 0.5). */
 export function weekVolume(meso: Pick<Mesocycle, 'sessions'>, week = 1): Record<MuscleGroup, number> {
@@ -67,18 +67,31 @@ export function balanceVolume(input: GenerateInput, build: (i: GenerateInput) =>
     if (toAdd.length && pass < 4) { adjustments = { ...adjustments, added: [...adjustments.added, ...toAdd] }; continue; }
 
     const occ: Record<string, number> = {};
-    const sets0: Record<string, number> = {};
-    for (const s of week1) for (const e of s.exercises) { occ[e.exerciseId] = (occ[e.exerciseId] ?? 0) + 1; sets0[e.exerciseId] ??= e.sets; }
+    // A balance change applies to every session of the exercise, in every week (the volume ramp adds a
+    // set later on), so limits are checked against its highest and lowest planned session.
+    const hi0: Record<string, number> = {};
+    const lo0: Record<string, number> = {};
+    for (const s of week1) for (const e of s.exercises) occ[e.exerciseId] = (occ[e.exerciseId] ?? 0) + 1;
+    for (const s of meso.sessions) {
+      if (s.deload) continue;
+      for (const e of s.exercises) {
+        hi0[e.exerciseId] = Math.max(hi0[e.exerciseId] ?? 0, e.sets);
+        lo0[e.exerciseId] = Math.min(lo0[e.exerciseId] ?? Infinity, e.sets);
+      }
+    }
     const V = weekVolume(meso);
     let total = weekSets(meso);
     const bal: Record<string, number> = {};
-    const setsOf = (id: string) => sets0[id] + (bal[id] ?? 0);
+    const setsOf = (id: string) => hi0[id] + (bal[id] ?? 0); // highest session: compare with the max
+    const lowOf = (id: string) => lo0[id] + (bal[id] ?? 0); // lowest session: compare with the 2-set floor
     const step = (id: string, d: number) => {
       bal[id] = (bal[id] ?? 0) + d;
       total += d * occ[id];
       for (const m of getExercise(id).muscles) if (m.group in V) V[m.group] += d * occ[id] * m.weight;
     };
     const atTarget = (g: MuscleGroup) => V[g] >= target[g] - 1e-9;
+    const feedsPrio = (id: string) => getExercise(id).muscles.some((m) => m.weight >= 1 && isPrio(m.group));
+    const topVol = (id: string) => Math.max(...getExercise(id).muscles.filter((m) => m.group in V).map((m) => V[m.group]));
     const spill = (id: string, g: MuscleGroup) => getExercise(id).muscles
       .reduce((a, m) => a + (m.group !== g && m.group in V && !isPrio(m.group) && atTarget(m.group) ? m.weight : 0), 0);
     // Take one set from an accessory whose muscles are all ahead of target and that does not feed a
@@ -86,7 +99,7 @@ export function balanceVolume(input: GenerateInput, build: (i: GenerateInput) =>
     const trimOne = (g?: MuscleGroup): boolean => {
       const surplus = (id: string) => Math.min(...getExercise(id).muscles.filter((m) => m.group in V)
         .map((m) => V[m.group] - occ[id] * m.weight - target[m.group]));
-      const c = ids.filter((id) => !getExercise(id).main && setsOf(id) > 2 && surplus(id) >= 0
+      const c = ids.filter((id) => !getExercise(id).main && lowOf(id) > 2 && surplus(id) >= 0
         && !getExercise(id).muscles.some((m) => m.weight >= 1 && (isPrio(m.group) || m.group === g)))
         .sort((a, b) => surplus(b) - surplus(a) || (a < b ? -1 : 1));
       if (!c.length) return false;
@@ -139,7 +152,7 @@ export function balanceVolume(input: GenerateInput, build: (i: GenerateInput) =>
     // 3. Non-priority muscles above the top of the band give sets back (their accessories only).
     for (let i = 0; i < 100; i++) {
       const over = ALL_GROUPS.filter((g) => !isPrio(g) && V[g] > bandTop + 1e-9);
-      const id = ids.filter((x) => !getExercise(x).main && setsOf(x) > 2
+      const id = ids.filter((x) => !getExercise(x).main && lowOf(x) > 2
         && getExercise(x).muscles.some((m) => m.weight >= 1 && over.includes(m.group))
         && !getExercise(x).muscles.some((m) => m.weight >= 1 && isPrio(m.group))
         && getExercise(x).muscles.every((m) => !(m.group in V) || V[m.group] - occ[x] * m.weight >= target[m.group] - 1e-9)).sort()[0];
@@ -150,7 +163,16 @@ export function balanceVolume(input: GenerateInput, build: (i: GenerateInput) =>
     // 4. Keep the total sane.
     while (total > cap && trimOne()) { /* trimmed one set */ }
 
+    // 5. Hard cap, guaranteed: trim any accessory (most-trained muscle first, priorities last); if that
+    // is not enough (e.g. exercises added in a later pass), fall back to the unbalanced template.
+    while (total > hardCap) {
+      const id = ids.filter((x) => !getExercise(x).main && lowOf(x) > 2)
+        .sort((a, b) => (feedsPrio(a) ? 1 : 0) - (feedsPrio(b) ? 1 : 0) || topVol(b) - topVol(a) || (a < b ? -1 : 1))[0];
+      if (!id) break;
+      step(id, -1);
+    }
     for (const id of Object.keys(bal)) if (bal[id] === 0) delete bal[id];
-    return build({ ...input, adjustments, balance: bal });
+    const out = build({ ...input, adjustments, balance: bal });
+    return weekSets(out) <= hardCap ? out : build({ ...input, balance: {} });
   }
 }
