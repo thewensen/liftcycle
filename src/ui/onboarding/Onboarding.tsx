@@ -8,6 +8,7 @@ import { applyIronLedger, baselineLifts, onboard, readIronLedger, saveSettings }
 import { ImportError, recentBest } from '../../data/importers/ironLedger';
 import type { IronLedgerImport } from '../../data/importers/ironLedger';
 import { IronLedgerPreview } from '../IronLedgerPreview';
+import { PlanExplained } from '../PlanExplained';
 import { db } from '../../data/instance';
 import { Button, Card, Chip, Notice, OptionGroup, Segmented, Stepper } from '../components';
 import { DISCLAIMER, HEALTH_QUESTIONS, MODEL_PLAIN, RED_FLAG, goalBlend } from '../copy';
@@ -29,7 +30,7 @@ const EXPERIENCE = [
   { value: 24, title: '1–3 years' },
   { value: 48, title: '3+ years' },
 ];
-const TITLES = ['Welcome', 'Before you start', 'Goals', 'Equipment', 'About you', 'Starting point', 'Your plan'];
+const TITLES = ['Welcome', 'Before you start', 'Goals', 'Equipment', 'About you', 'Starting point', 'Your plan', 'Your plan explained'];
 type BaselineMode = 'known' | 'test' | 'learn' | 'import';
 interface Lift { load: number; reps: number; skip: boolean }
 
@@ -76,6 +77,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
       const meso = await onboard(db, {
         experienceMonths: months ?? 0, goals: goals!, daysPerWeek: days, bodyweight: bw ?? undefined, healthFlag,
         baselines, now: new Date().toISOString(), mesoId: uid(), equipment: eq,
+        preferred: mode === 'import' && il ? il.preview.mapped.map((m) => m.id) : undefined,
       });
       await saveSettings(db, { sessionMinutes: minutes });
       if (mode === 'import' && il) await applyIronLedger(db, il, new Date(Date.now() + 1).toISOString());
@@ -95,10 +97,11 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     months !== null,
     mode !== null && (mode !== 'import' || (il?.preview.sessions ?? 0) > 0),
     plan.status === 'done',
+    true,
   ][step];
 
-  const next = () => (step === 6 ? onDone() : setStep(step + 1));
-  const footerLabel = step === 0 ? 'Get started' : step === 5 ? 'Build my plan' : step === 6 ? 'Start training' : 'Continue';
+  const next = () => (step === 7 ? onDone() : setStep(step + 1));
+  const footerLabel = step === 0 ? 'Get started' : step === 5 ? 'Build my plan' : step === 6 ? 'Why this plan?' : step === 7 ? 'Start training' : 'Continue';
 
   return (
     <main className="app with-footer">
@@ -106,8 +109,8 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         <div className="row" style={{ marginBottom: 12 }}>
           {step < 6 || plan.status === 'error' ? <button type="button" className="btn icon" aria-label="Back" onClick={() => setStep(step - 1)}><ArrowLeft aria-hidden /></button> : <span style={{ width: 44 }} />}
           <div className="grow">
-            <p className="eyebrow">Step {step + 1} of 7 · {TITLES[step]}</p>
-            <div className="progress mt8" role="progressbar" aria-valuemin={1} aria-valuemax={7} aria-valuenow={step + 1} aria-label="Setup progress"><i style={{ width: `${((step + 1) / 7) * 100}%` }} /></div>
+            <p className="eyebrow">Step {step + 1} of 8 · {TITLES[step]}</p>
+            <div className="progress mt8" role="progressbar" aria-valuemin={1} aria-valuemax={8} aria-valuenow={step + 1} aria-label="Setup progress"><i style={{ width: `${((step + 1) / 8) * 100}%` }} /></div>
           </div>
         </div>
       )}
@@ -274,6 +277,8 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           )}
         </section>
       )}
+
+      {step === 7 && plan.meso && <PlanExplained meso={plan.meso} />}
 
       <div className="footer"><div className="inner">
         <Button variant="primary" block disabled={!canContinue} onClick={next}>{footerLabel}</Button>

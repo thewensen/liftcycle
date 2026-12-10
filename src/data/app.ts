@@ -1,10 +1,10 @@
 // Application services: glue between the pure engine and IndexedDB.
 import {
   ALL_GROUPS, blendParams, canDo, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
-  normaliseEquipment, normaliseGoals, planNextCycle, prescribe, substitute, swapPlanned, updateLiftState,
+  missingFor, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, substitute, swapPlanned, updateLiftState,
 } from '../engine';
 import type {
-  CycleChange, EquipmentProfile, Goals, LiftState, MuscleGroup, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
+  CycleChange, Equipment, EquipmentProfile, Goals, LiftState, MuscleGroup, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
   Track, Weakness,
 } from '../engine';
 import { getEquipment, mergeSnapshots, replayLiftStates } from './backup';
@@ -52,6 +52,8 @@ export interface OnboardInput {
   mesoId: string;
   /** Absent = commercial gym defaults. */
   equipment?: EquipmentProfile;
+  /** Exercises from imported history, most-used first: the plan uses the user's usual variants. */
+  preferred?: string[];
 }
 
 const tracksOf = (lifts: LiftState[]) =>
@@ -75,7 +77,7 @@ export async function onboard(db: LiftCycleDB, input: OnboardInput): Promise<Mes
   const lifts = baselineLifts(equipment).map((id) => initLiftState(id, track, input.baselines[id] ?? null, input.now, equipment));
   const meso = generateMesocycle({
     id: input.mesoId, index: 1, goals, daysPerWeek: input.daysPerWeek, liftTracks: tracksOf(lifts),
-    defaultTrack: track, adjustments: EMPTY_ADJUSTMENTS, liftStates: lifts, now: input.now, equipment,
+    defaultTrack: track, adjustments: EMPTY_ADJUSTMENTS, liftStates: lifts, now: input.now, equipment, preferred: input.preferred,
   });
   await db.transaction('rw', [db.kv, db.mesocycles, db.lifts], async () => {
     await db.kv.put({ key: 'profile', value: profile });
@@ -441,4 +443,54 @@ export async function applyIronLedger(db: LiftCycleDB, imp: IronLedgerImport, no
   const { result, summary } = mergeSnapshots(local, { profile: null, mesocycles: [meso], logs, lifts, reviews: [] });
   await writeSnapshot(db, result);
   return summary;
+}
+
+// ---- Equipment substitutions: explain and restore ----
+
+export interface EquipmentSwap { from: string; to: string; missing: Equipment[] }
+
+/** Exercises in the active cycle replaced because the equipment lacked something. */
+export async function equipmentSwaps(db: LiftCycleDB): Promise<EquipmentSwap[]> {
+  const meso = await getActiveMeso(db);
+  if (!meso?.substitutions) return [];
+  const eq = await loadEquipment(db);
+  return Object.entries(meso.substitutions).map(([from, to]) => ({ from, to, missing: missingFor(from, eq) }));
+}
+
+/**
+ * "I have this": add the missing equipment to the profile, then put back every substituted exercise
+ * the equipment now allows in the active cycle's remaining sessions.
+ */
+export async function restoreEquipmentSwap(db: LiftCycleDB, fromId: string, now: string): Promise<string[]> {
+  const profile = await getProfile(db);
+  const meso = await getActiveMeso(db);
+  if (!profile || !meso) return [];
+  const eq0 = getEquipment(profile);
+  const eq = normaliseEquipment({ ...eq0, available: [...new Set([...eq0.available, ...missingFor(fromId, eq0)])] });
+  const done = new Set((await getLogs(db, meso.id)).map((l) => l.plannedSessionId));
+  const acc = blendParams(normaliseGoals(meso.goals)).accReps;
+  const restored: string[] = [];
+  const substitutions = { ...meso.substitutions };
+  for (const from of Object.keys(meso.substitutions ?? {})) {
+    if (!canDo(from, eq)) continue;
+    restored.push(from);
+    delete substitutions[from];
+  }
+  const tag = (from: string) => `Equipment swap: replaces ${getExercise(from).name}`;
+  const sessions = meso.sessions.map((s) => {
+    if (done.has(s.id)) return s;
+    const exercises = s.exercises.map((pe) => {
+      const from = restored.find((f) => pe.reasons.includes(tag(f)));
+      if (!from) return pe;
+      const reasons = pe.reasons.filter((r) => r !== tag(from));
+      if (getExercise(from).main) return { ...swapPlanned(pe, from), reasons };
+      return { ...pe, exerciseId: from, scheme: 'dp' as const, repMin: acc[0], repMax: acc[1], reasons };
+    });
+    return { ...s, exercises };
+  });
+  await db.transaction('rw', [db.kv, db.mesocycles], async () => {
+    await db.kv.put({ key: 'profile', value: { ...profile, equipment: eq, updatedAt: now } });
+    await db.mesocycles.put({ ...meso, sessions, substitutions, equipmentSnapshot: eq, updatedAt: now });
+  });
+  return restored;
 }

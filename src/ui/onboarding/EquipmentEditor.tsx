@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Building2, House, ListChecks } from 'lucide-react';
 import { ALL_EQUIPMENT, bodyweightOnly, DEFAULT_EQUIPMENT, HOME_DEFAULT, platesFor } from '../../engine';
 import type { Equipment, EquipmentProfile, GymType } from '../../engine';
-import { Badge, Card, Notice, OptionGroup, Segmented, Stepper, Toggle } from '../components';
+import { Badge, Button, Card, Notice, OptionGroup, Segmented, Stepper, Toggle } from '../components';
 import { EQUIPMENT_LABEL } from '../copy';
 
 /** Validation message for the weight steps, or null. */
@@ -23,13 +23,20 @@ export function EquipmentEditor({ value, onChange }: { value: EquipmentProfile; 
   const set = (patch: Partial<EquipmentProfile>) => onChange({ ...value, ...patch });
   const toggle = (e: Equipment) => set({ available: has(e) ? value.available.filter((x) => x !== e) : [...value.available, e] });
   const err = equipmentError(value);
+  const excluded = ALL_EQUIPMENT.filter((e) => e !== 'bodyweight' && !has(e));
   const small = smallestPlate(value);
   const jump = value.microplates ? 0.5 : small * 2;
 
   function pickGym(g: GymType) {
+    // A preset brings its own dumbbell list: keep the uneven-list editor in sync with it.
+    const next = g === 'commercial' ? DEFAULT_EQUIPMENT : g === 'home' ? HOME_DEFAULT : value;
+    setUnevenText(next.dumbbells.custom?.join(', ') ?? '');
+    setShowUneven(!!next.dumbbells.custom?.length);
     if (g === 'commercial') onChange({ ...DEFAULT_EQUIPMENT });
     else if (g === 'home') onChange({ ...HOME_DEFAULT });
-    else onChange({ ...value, gymType: 'custom', available: ['bodyweight'] });
+    // Custom starts from what is ticked now. It used to reset to bodyweight only, which silently dropped
+    // dumbbells and machines for anyone who picked "Custom" to fine-tune a commercial or home setup.
+    else onChange({ ...value, gymType: 'custom', available: [...value.available] });
   }
 
   return (
@@ -40,14 +47,24 @@ export function EquipmentEditor({ value, onChange }: { value: EquipmentProfile; 
         { value: 'custom', title: 'Custom list', desc: 'Pick each item yourself', icon: <ListChecks aria-hidden /> },
       ]} />
 
-      {value.gymType !== 'commercial' && (
-        <Card className="stack">
+      {/* Every preset opens the full, editable checklist so nothing is excluded without the user seeing it. */}
+      {(
+        <Card className="stack" data-testid="equipment-checklist">
           <h3>Your equipment</h3>
+          <p className="muted small">{value.gymType === 'home' ? 'We ticked what most home gyms have. Check the rest: do you have machines or a cable station?' : 'Pre-filled for this choice. Untick anything you don\'t have.'}</p>
           <div className="grid2">
             {ALL_EQUIPMENT.map((e) => (
               <Toggle key={e} pressed={has(e) || e === 'bodyweight'} disabled={e === 'bodyweight'} onClick={() => toggle(e)}>{EQUIPMENT_LABEL[e]}</Toggle>
             ))}
           </div>
+          {excluded.length > 0 && (
+            <Notice tone="info" title={`Not included: ${excluded.map((e) => EQUIPMENT_LABEL[e]).join(', ')}`}>
+              We won't plan exercises that need these.
+              <div className="row mt8" style={{ flexWrap: 'wrap', gap: 8 }}>
+                {excluded.map((e) => <Button key={e} size="sm" onClick={() => toggle(e)}>I have {EQUIPMENT_LABEL[e].toLowerCase()}</Button>)}
+              </div>
+            </Notice>
+          )}
           {bodyweightOnly(value) && (
             <Notice tone="warn" title="Bodyweight plan">With bodyweight and bands only, we'll build a bodyweight plan. Strength tracking is limited.</Notice>
           )}

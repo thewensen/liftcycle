@@ -1,3 +1,4 @@
+import { ALL_GROUPS } from '../../engine';
 import type { MuscleGroup } from '../../engine';
 
 const NAME: Record<MuscleGroup, string> = {
@@ -12,7 +13,7 @@ export function VolumeBars({ data, target }: { data: Record<MuscleGroup, number>
   const pct = (v: number) => `${Math.min(100, (v / max) * 100)}%`;
   return (
     <div className="stack" role="list">
-      {(Object.keys(NAME) as MuscleGroup[]).map((g) => {
+      {ALL_GROUPS.map((g) => { /* tracked muscles only: core has no weekly target */
         const v = data[g];
         const low = v < target[0];
         return (

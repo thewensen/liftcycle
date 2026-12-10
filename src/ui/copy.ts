@@ -45,6 +45,7 @@ const RULES: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^Deload: half the sets, lighter load$/, () => 'Easy week: half the sets and a bit lighter so you recover.'],
   [/^Lighter day \(low readiness\).*$/, () => 'Light day: one set fewer, and stop a rep earlier.'],
   [/^Equipment swap: replaces (.+)$/, (m) => `Swapped in for ${m[1]} to suit your equipment.`],
+  [/^Your usual variant of (.+)$/, (m) => `Your usual way to do ${m[1].toLowerCase()}, from your history.`],
 ];
 
 /** Rewrite an engine reason into a plain sentence. Unknown reasons pass through. */
@@ -58,7 +59,7 @@ export function explain(reason: string): string {
 
 /** One-line "why" for a prescription: the most specific reason. */
 export function whyLine(p: Prescription): string {
-  const order = [/^Held:/, /smallest jump|adding reps|heaviest weight/, /Pain/, /Deload/, /Lighter day/, /Capped/, /targeting a weakness/, /Equipment swap|Swapped/, /From e1RM/, /Double progression|Linear|Calibration/];
+  const order = [/^Held:/, /smallest jump|adding reps|heaviest weight/, /Pain/, /Deload/, /Lighter day/, /Capped/, /targeting a weakness/, /Equipment swap|Swapped|Your usual/, /From e1RM/, /Double progression|Linear|Calibration/];
   for (const re of order) {
     const r = p.reasons.find((x) => re.test(x));
     if (r) return explain(r);
@@ -67,13 +68,24 @@ export function whyLine(p: Prescription): string {
 }
 
 /** "3 × 8" or "3 × 8–12" (double progression shows the range). */
-export function setsReps(p: Pick<Prescription, 'sets' | 'reps' | 'repMin' | 'repMax' | 'scheme'>): string {
-  return `${p.sets} × ${p.scheme === 'dp' && p.repMax > p.repMin ? `${p.repMin}–${p.repMax}` : p.reps}`;
+/** Target reps as shown: a range for normal double progression, one number while extra reps are added. */
+export function repsText(p: Pick<Prescription, 'reps' | 'repMin' | 'repMax' | 'scheme' | 'extraReps'>): string {
+  if (p.scheme === 'dp' && p.extraReps) return String(p.repMax);
+  return p.scheme === 'dp' && p.repMax > p.repMin ? `${p.repMin}–${p.repMax}` : String(p.reps);
+}
+
+export function setsReps(p: Pick<Prescription, 'sets' | 'reps' | 'repMin' | 'repMax' | 'scheme' | 'extraReps'>): string {
+  return `${p.sets} × ${repsText(p)}`;
+}
+
+/** Short note shown with a held lift's target ("+3 reps while the weight holds"). */
+export function extraRepsNote(p: Pick<Prescription, 'extraReps'>): string | null {
+  return p.extraReps ? `+${p.extraReps} rep${p.extraReps > 1 ? 's' : ''} while the weight holds` : null;
 }
 
 export const EQUIPMENT_LABEL: Record<Equipment, string> = {
   barbell: 'Barbell + plates', rack: 'Squat rack / stands', flat_bench: 'Flat bench', adj_bench: 'Adjustable bench',
-  dumbbell: 'Dumbbells', cable: 'Cable / pulley', machine: 'Machines', pullup_bar: 'Pull-up bar', band: 'Resistance bands',
+  dumbbell: 'Dumbbells', cable: 'Cable / pulley station', machine: 'Machines (leg press, leg curl, pec deck)', pullup_bar: 'Pull-up bar', band: 'Resistance bands',
   bodyweight: 'Bodyweight',
 };
 

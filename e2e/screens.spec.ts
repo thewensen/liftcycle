@@ -36,8 +36,17 @@ for (const theme of ['light', 'dark'] as const) {
     await shot(page, '03-onboarding-goals', theme);
     await btn(page, 'Continue').click();
     await shot(page, '04-onboarding-equipment', theme);
+    await expect(page.getByTestId('equipment-checklist')).toBeVisible(); // every preset shows the checklist
     await page.getByRole('radio', { name: /Home gym/ }).click();
+    // Home gym: what's excluded is visible and can be added in one tap.
+    await expect(page.getByText(/Not included: .*Machines/)).toBeVisible();
     await shot(page, '04b-onboarding-equipment-home', theme);
+    await page.getByRole('button', { name: /^I have machines/ }).click();
+    await expect(page.getByTestId('equipment-checklist').getByRole('button', { name: /^Machines/ })).toHaveAttribute('aria-pressed', 'true');
+    // Custom keeps the current ticks instead of resetting to bodyweight only.
+    await page.getByRole('radio', { name: /Custom list/ }).click();
+    await expect(page.getByTestId('equipment-checklist').getByRole('button', { name: 'Dumbbells', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('equipment-checklist').getByRole('button', { name: /^Machines/ })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('radio', { name: /Commercial gym/ }).click();
     await btn(page, 'Continue').click();
     await page.getByRole('radio', { name: /1–3 years/ }).click();
@@ -54,6 +63,10 @@ for (const theme of ['light', 'dark'] as const) {
     await btn(page, 'Build my plan').click();
     await expect(page.getByRole('heading', { name: 'Your plan is ready' })).toBeVisible();
     await shot(page, '07-onboarding-plan', theme);
+    await btn(page, 'Why this plan?').click();
+    await expect(page.getByTestId('plan-explained')).toBeVisible();
+    await expect(page.getByTestId('weekly-volume')).toBeVisible();
+    await shot(page, '08-onboarding-explained', theme);
     await btn(page, 'Start training').click();
 
     // Today
@@ -139,6 +152,8 @@ for (const theme of ['light', 'dark'] as const) {
     await shot(page, '13-today-outgrown-hint', theme, false);
     await page.goto('./#/cycle');
     await expect(page.getByRole('heading', { name: 'Your cycle' })).toBeVisible();
+    await expect(page.getByTestId('weekly-volume')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit equipment' })).toBeVisible();
     await shot(page, '30-cycle', theme);
     await page.goto('./#/progress');
     await expect(page.getByRole('heading', { name: 'Progress' })).toBeVisible();

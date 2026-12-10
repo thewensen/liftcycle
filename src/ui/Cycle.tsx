@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { CalendarX, Feather, Info } from 'lucide-react';
+import { CalendarX, Feather, Info, Wrench } from 'lucide-react';
 import { getExercise } from '../engine';
 import type { EquipmentProfile, LiftState, LoggedSession, Mesocycle, Prescription } from '../engine';
-import { getActiveMeso, getLogs, lastLoads, loadEquipment, nextPlannedSession, prescribeCycle, swapForCycle } from '../data/app';
+import { equipmentSwaps, getActiveMeso, getLogs, lastLoads, loadEquipment, nextPlannedSession, prescribeCycle, restoreEquipmentSwap, swapForCycle } from '../data/app';
+import type { EquipmentSwap } from '../data/app';
+import { WeeklyVolume } from './PlanExplained';
 import { db } from '../data/instance';
-import { Badge, Button, Card, EmptyState, Notice, Sheet, Skeleton, useToast } from './components';
-import { LOAD_TYPE_LABEL, MODEL_PLAIN, goalBlend, phaseName, setsReps, whyLine } from './copy';
+import { Badge, Button, Card, EmptyState, Notice, openEquipmentSettings, Sheet, Skeleton, useToast } from './components';
+import { EQUIPMENT_LABEL, LOAD_TYPE_LABEL, MODEL_PLAIN, goalBlend, phaseName, extraRepsNote, setsReps, whyLine } from './copy';
 import { SwapSheet } from './session/SwapSheet';
 import { fmtShort, useUnits } from './util';
 
@@ -25,6 +27,7 @@ export function Cycle({ onReview }: { onReview: () => void }) {
   const [detail, setDetail] = useState<string | null>(null);
   const [swap, setSwap] = useState<string | null>(null);
   const [endEarly, setEndEarly] = useState(false);
+  const [eqSwaps, setEqSwaps] = useState<EquipmentSwap[]>([]);
 
   async function load() {
     setState('loading');
@@ -33,6 +36,7 @@ export function Cycle({ onReview }: { onReview: () => void }) {
       setMeso(m);
       setHistory((await db.mesocycles.toArray()).filter((x) => x.status !== 'active').sort((a, b) => b.index - a.index));
       setEq(await loadEquipment(db));
+      setEqSwaps(await equipmentSwaps(db));
       setLifts(Object.fromEntries((await db.lifts.toArray()).map((l) => [l.exerciseId, l])));
       if (m) {
         const l = await getLogs(db, m.id);
@@ -96,6 +100,26 @@ export function Cycle({ onReview }: { onReview: () => void }) {
         </div>
       </Card>
 
+      {eqSwaps.filter((s) => s.missing.length > 0).map((s) => (
+        <div className="mt12" key={s.from} data-testid="equipment-swap">
+          <Notice tone="info" title={`${getExercise(s.from).name} swapped for ${getExercise(s.to).name}`}
+            action={<Button size="sm" onClick={async () => {
+              const restored = await restoreEquipmentSwap(db, s.from, new Date().toISOString());
+              toast({ message: `Restored ${restored.map((id) => getExercise(id).name).join(', ')}. Equipment updated.` });
+              await load();
+            }}>I have this: restore</Button>}>
+            <b>Needs: {s.missing.map((m) => EQUIPMENT_LABEL[m].toLowerCase()).join(' and ')}.</b> Swapped because your equipment doesn't include it. Have it? Restore the original.
+          </Notice>
+        </div>
+      ))}
+
+      <div className="row between mt12">
+        <span className="muted small">Plan built for your equipment.</span>
+        <button type="button" className="link" onClick={() => openEquipmentSettings()}><Wrench size={18} aria-hidden />Edit equipment</button>
+      </div>
+
+      <div className="mt12"><WeeklyVolume meso={meso} /></div>
+
       {!next && <div className="mt12"><Notice tone="go" title={`Cycle ${meso.index} complete`} action={<Button variant="primary" onClick={onReview}>See your review</Button>}>Your review builds a better next cycle.</Notice></div>}
       {deloadWeek && next && (
         <div className="mt12"><Notice tone="light" title={`Deload in week ${deloadWeek}`}>Fewer sets and lighter weights for a week so you recover and come back stronger. Then your end-of-cycle review.</Notice></div>
@@ -131,7 +155,7 @@ export function Cycle({ onReview }: { onReview: () => void }) {
                 const diff = prev !== undefined && p.load > 0 ? Math.round((p.load - prev) * 100) / 100 : null;
                 return (
                   <button type="button" key={p.exerciseId} className="ex" onClick={() => setDetail(p.exerciseId)} aria-label={`${getExercise(p.exerciseId).name}: details`}>
-                    <div><b>{getExercise(p.exerciseId).name}</b><p className="why">{whyLine(p)}</p></div>
+                    <div><b>{getExercise(p.exerciseId).name}</b><p className="why">{whyLine(p)}{extraRepsNote(p) ? ` (${extraRepsNote(p)})` : ''}</p></div>
                     <div className="num">
                       <b>{setsReps(p)}</b><br />
                       <span className="muted">{p.load > 0 ? `${future ? 'about ' : ''}${u.fmt(p.load)}` : 'bodyweight'}</span><br />

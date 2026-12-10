@@ -9,12 +9,12 @@ import { DEFAULT_SETTINGS, DRAFT_KEY, getMeta, LiftCycleDB, readSnapshot, setMet
 import { BackupError, logsToCsv, mergeSnapshots, parseBackup, SCHEMA_VERSION, toBackup } from './backup';
 import type { Snapshot } from './backup';
 import {
-  acceptReview, applyIronLedger, readIronLedger, baselineLifts, completeSession, deleteLog, draftReview, findPRs, finishDraft, lastLoads, prescribeCycle,
+  acceptReview, equipmentSwaps, restoreEquipmentSwap, applyIronLedger, readIronLedger, baselineLifts, completeSession, deleteLog, draftReview, findPRs, finishDraft, lastLoads, prescribeCycle,
   restoreLog, setsTarget, weeklySetsByMuscle, getActiveMeso, getEquipment, getLogs, getProfile,
   getSettings, impossibleInActive, nextPlannedSession, onboard, prescribeSession, prescribeSwap, saveSettings, swapForCycle,
   updateEquipment,
 } from './app';
-import { canDo, DEFAULT_EQUIPMENT, getExercise, HOME_DEFAULT } from '../engine';
+import { canDo, DEFAULT_EQUIPMENT, getExercise, HOME_DEFAULT, initLiftState, substitute } from '../engine';
 import type { EquipmentProfile, LoggedSession, LoggedSet } from '../engine';
 
 let n = 0;
@@ -682,5 +682,127 @@ describe('re-importing FitRPG history after new exercises were added', () => {
     const again = await applyIronLedger(db, readIronLedger(ironLedgerFixture, day(3)), day(3));
     expect(again.added).toBe(0);
     expect(setsIn((await readSnapshot(db)).logs)).toBe(setsIn(after.logs));
+  });
+});
+
+describe('plan fixes (live Cycle tab report)', () => {
+  const KEEP = ['leg_press', 'leg_ext', 'leg_curl', 'calf_raise', 'curl', 'lateral_raise', 'incline_db'];
+  const onboardWith = async (equipment: EquipmentProfile, baselines: Record<string, { load: number; reps: number; rir?: number } | null> = {}) => {
+    const db = freshDb();
+    await onboard(db, { experienceMonths: 24, goals: { hyp: 0.6, str: 0.4 }, daysPerWeek: 4, healthFlag: false, baselines, now: day(0), mesoId: 'm1', equipment });
+    return db;
+  };
+  const planned = async (db: LiftCycleDB) => new Set((await getActiveMeso(db))!.sessions.flatMap((s) => s.exercises.map((e) => e.exerciseId)));
+
+  it('bug 1: commercial-gym and imported-history profiles keep the original exercises', async () => {
+    const plain = await onboardWith({ ...DEFAULT_EQUIPMENT });
+    const imp = readIronLedger(ironLedgerFixture, day(0));
+    const viaImport = await onboardWith({ ...DEFAULT_EQUIPMENT }, recentBest(imp, baselineLifts(DEFAULT_EQUIPMENT)));
+    await applyIronLedger(viaImport, imp, '2027-01-01T00:00:00.001Z');
+    for (const db of [plain, viaImport]) {
+      const ids = await planned(db);
+      for (const id of KEEP) expect(ids.has(id), id).toBe(true);
+      expect((await getActiveMeso(db))!.substitutions).toEqual({});
+      expect((await getProfile(db))!.equipment!.available).toEqual(expect.arrayContaining(['dumbbell', 'machine', 'cable']));
+    }
+  });
+
+  it('bug 1: substitutions are explained, and "I have this" restores them and updates the equipment', async () => {
+    const lacking = { ...DEFAULT_EQUIPMENT, gymType: 'custom' as const, available: DEFAULT_EQUIPMENT.available.filter((e) => !['dumbbell', 'machine', 'band'].includes(e)) };
+    const db = await onboardWith(lacking);
+    const swaps = await equipmentSwaps(db);
+    expect(swaps.find((s) => s.from === 'leg_press')).toMatchObject({ missing: ['machine'] });
+    expect(swaps.find((s) => s.from === 'curl')).toMatchObject({ missing: ['dumbbell'] });
+    const restored = await restoreEquipmentSwap(db, 'leg_press', day(1));
+    expect(restored).toEqual(expect.arrayContaining(['leg_press', 'leg_ext', 'leg_curl', 'calf_raise']));
+    expect((await getProfile(db))!.equipment!.available).toContain('machine');
+    const ids = await planned(db);
+    for (const id of ['leg_press', 'leg_ext', 'leg_curl', 'calf_raise']) expect(ids.has(id), id).toBe(true);
+    expect(ids.has('curl')).toBe(false); // dumbbells still missing: still swapped and still explained
+    expect((await equipmentSwaps(db)).map((s) => s.from)).toContain('curl');
+    // Restored accessories get accessory reps, not the substitute's main-lift reps.
+    const lp = (await getActiveMeso(db))!.sessions.flatMap((s) => s.exercises).find((e) => e.exerciseId === 'leg_press')!;
+    expect(lp.scheme).toBe('dp');
+    expect(lp.reasons.some((r) => r.startsWith('Equipment swap'))).toBe(false);
+  });
+
+  it('bug 2: barbell loads are never below the empty bar on the no-baseline / calibration path', async () => {
+    const imp = readIronLedger(ironLedgerFixture, day(0));
+    for (const eq of [{ ...DEFAULT_EQUIPMENT }, { ...DEFAULT_EQUIPMENT, barWeight: 15 }]) {
+      const fresh = await onboardWith(eq);
+      const withImport = await onboardWith(eq, recentBest(imp, baselineLifts(eq)));
+      await applyIronLedger(withImport, imp, '2027-01-01T00:00:00.001Z');
+      for (const db of [fresh, withImport]) {
+        const meso = (await getActiveMeso(db))!;
+        const rx = Object.values(await prescribeCycle(db, meso, day(1))).flat();
+        for (const p of rx.filter((x) => getExercise(x.exerciseId).loadType === 'barbell')) {
+          expect(p.load, `${p.exerciseId} with a ${eq.barWeight} kg bar`).toBeGreaterThanOrEqual(eq.barWeight);
+        }
+      }
+    }
+  });
+
+  it('bug 4: a swap never carries the load of a different exercise', async () => {
+    const db = await setup(24);
+    const now = day(1);
+    await db.lifts.put({ ...initLiftState('leg_press', 'main', { load: 200, reps: 10, rir: 2 }, now), updatedAt: now });
+    const squat = (await db.lifts.get('squat'))!;
+    const pe = { exerciseId: 'leg_press', scheme: 'dp' as const, sets: 3, repMin: 8, repMax: 13, targetRir: 2, reasons: [] };
+    const rx = await prescribeSwap(db, pe, 'squat', { now });
+    expect(rx.load).toBeLessThan(200 * 0.5);
+    expect(rx.load).toBeLessThanOrEqual(Math.max(squat.workingLoad, squat.e1rm ?? 0) * 1.075 + 1e-9);
+    // Equipment substitution at plan time uses the substitute's own lift state too.
+    const lacking = { ...DEFAULT_EQUIPMENT, available: DEFAULT_EQUIPMENT.available.filter((e) => e !== 'machine') };
+    const db2 = await onboardWith(lacking, { squat: { load: 80, reps: 5, rir: 2 } });
+    await db2.lifts.put({ ...initLiftState('leg_press', 'main', { load: 200, reps: 10, rir: 2 }, day(0)), updatedAt: day(0) });
+    const meso = (await getActiveMeso(db2))!;
+    expect(meso.substitutions!.leg_press).toBeDefined();
+    const all = Object.values(await prescribeCycle(db2, meso, day(1))).flat();
+    for (const p of all.filter((x) => x.exerciseId === meso.substitutions!.leg_press)) expect(p.load).toBeLessThan(120);
+  });
+});
+
+describe('equipment variants and the user\'s usual exercises (bug 1 follow-up)', () => {
+  const onboardWith = async (equipment: EquipmentProfile, preferred?: string[]) => {
+    const db = freshDb();
+    await onboard(db, { experienceMonths: 24, goals: { hyp: 0.6, str: 0.4 }, daysPerWeek: 4, healthFlag: false, baselines: {}, now: day(0), mesoId: 'm1', equipment, preferred });
+    return db;
+  };
+  const ids = async (db: LiftCycleDB) => new Set((await getActiveMeso(db))!.sessions.flatMap((s) => s.exercises.map((e) => e.exerciseId)));
+
+  it('lateral raise with cables only becomes cable lateral raise (same movement first)', async () => {
+    const cablesOnly = { ...HOME_DEFAULT, gymType: 'custom' as const, available: ['barbell', 'rack', 'flat_bench', 'cable', 'pullup_bar', 'bodyweight'] as EquipmentProfile['available'] };
+    expect(substitute('lateral_raise', cablesOnly)).toBe('cable_lateral');
+    expect(substitute('curl', cablesOnly)).toBe('cable_curl');
+    expect(substitute('leg_curl', cablesOnly)).toBe('cable_leg_curl');
+    expect(substitute('leg_ext', cablesOnly)).toBe('cable_leg_ext');
+    const db = await onboardWith(cablesOnly);
+    const plan = await ids(db);
+    expect(plan.has('cable_lateral')).toBe(true);
+    expect(plan.has('face_pull') && !plan.has('cable_lateral')).toBe(false);
+    expect((await getActiveMeso(db))!.substitutions!.lateral_raise).toBe('cable_lateral');
+    // The note names what is missing.
+    expect((await equipmentSwaps(db)).find((s) => s.from === 'lateral_raise')!.missing).toEqual(['dumbbell']);
+  });
+
+  it('imported cable lateral raise history keeps that variant, even with dumbbells available', async () => {
+    const imp = readIronLedger(ironLedgerFixture, day(0));
+    expect(imp.preview.mapped.find((m) => m.name === 'Cable lateral raise')!.id).toBe('cable_lateral');
+    const db = await onboardWith({ ...DEFAULT_EQUIPMENT }, imp.preview.mapped.map((m) => m.id));
+    const plan = await ids(db);
+    expect(plan.has('cable_lateral')).toBe(true);
+    expect(plan.has('lateral_raise')).toBe(false);
+    const pe = (await getActiveMeso(db))!.sessions.flatMap((s) => s.exercises).find((e) => e.exerciseId === 'cable_lateral')!;
+    expect(pe.reasons).toContain('Your usual variant of Lateral Raise');
+    expect((await getActiveMeso(db))!.substitutions).toEqual({}); // not an equipment swap
+  });
+
+  it('a manual home-gym profile with machines and cables gets no swaps', async () => {
+    const manual = { ...HOME_DEFAULT, available: [...HOME_DEFAULT.available, 'adj_bench', 'cable', 'machine', 'pullup_bar'] as EquipmentProfile['available'] };
+    const db = await onboardWith(manual);
+    expect((await getProfile(db))!.equipment!.available).toEqual(expect.arrayContaining(['dumbbell', 'machine', 'cable']));
+    expect((await getActiveMeso(db))!.substitutions).toEqual({});
+    const plan = await ids(db);
+    for (const id of ['leg_press', 'leg_ext', 'leg_curl', 'calf_raise', 'curl', 'incline_db', 'lateral_raise']) expect(plan.has(id), id).toBe(true);
   });
 });
