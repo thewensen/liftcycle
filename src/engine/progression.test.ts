@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  autoregulate, CALIBRATION_LOAD_CAP, checkOverride, initLiftState, isCalibrating, isStalled, MAX_EXTRA_REPS, OUTGROWN_REASON, prescribe, progressedLoad, shouldGraduate, takesSmallestStep,
+  autoregulate, CALIBRATION_LOAD_CAP, checkOverride, initLiftState, isCalibrating, isStalled, MAX_EXTRA_REPS, OUTGROWN_REASON, prescribe, progressedLoad, shouldGraduate, takesSmallestStep, accessoryStep, accessoryStepLimit,
   shouldReactiveDeload, updateLiftState,
 } from './progression';
 import { DEFAULT_EQUIPMENT, HOME_DEFAULT, platesFor } from './equipment';
@@ -510,6 +510,27 @@ describe('equipment-aware progression', () => {
       const db = maxed('db_bench', 8);
       const plan = { ...dpPlan, exerciseId: 'db_bench' };
       expect(updateLiftState(db, prescribe(plan, db), topSets('db_bench', prescribe(plan, db)), ctx).workingLoad).toBe(8);
+    });
+
+    it('accessory step limit: max(25% of the load, 2.5 kg); bigger steps hold with the hint', () => {
+      expect(accessoryStepLimit(4)).toBe(2.5);
+      expect(accessoryStepLimit(20)).toBe(5);
+      // Custom dumbbells [5, 10, 20]: a 10 kg curl's next step is 20 kg (+100%), so it holds.
+      const sparse = { ...DEFAULT_EQUIPMENT, dumbbells: { step: 5, max: 20, custom: [5, 10, 20] } };
+      const c0 = maxed('curl', 10);
+      const crx = prescribe(dpPlan, c0, {}, sparse);
+      expect(crx.reasons).toContain(OUTGROWN_REASON);
+      expect(updateLiftState(c0, crx, topSets('curl', crx), ctx, sparse).workingLoad).toBe(10);
+      // 5 kg -> 6 kg (+1 kg) and 12.5 -> 15 kg (+2.5 kg) are within the limit.
+      expect(accessoryStep(getExercise('curl'), DEFAULT_EQUIPMENT, 5)).toBe(6);
+      expect(accessoryStep(getExercise('lateral_raise'), DEFAULT_EQUIPMENT, 12.5)).toBe(15);
+      // A light calf raise on a 10 kg stack step: 10 -> 20 kg is over the limit, so it holds.
+      const bigStack = { ...DEFAULT_EQUIPMENT, stackStep: 10 };
+      const plan = { ...dpPlan, exerciseId: 'calf_raise' };
+      const k0 = maxed('calf_raise', 10);
+      const krx = prescribe(plan, k0, {}, bigStack);
+      expect(krx.reasons).toContain(OUTGROWN_REASON);
+      expect(updateLiftState(k0, krx, topSets('calf_raise', krx), ctx, bigStack).workingLoad).toBe(10);
     });
 
     it('a pain flag or a deload blocks the accessory jump', () => {
