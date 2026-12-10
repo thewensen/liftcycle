@@ -85,6 +85,11 @@ export function initLiftState(
   };
 }
 
+/** The user entered or confirmed a starting set for this lift (onboarding or imported history). */
+export function hasBaseline(state: LiftState): boolean {
+  return !!state.origin?.baseline;
+}
+
 /** Fewer than 3 e1RM data points: estimates are still settling. */
 export function isCalibrating(state: LiftState): boolean {
   return state.e1rmHistory.length < 3;
@@ -117,7 +122,10 @@ export function prescribe(
     const working = snapLoad(ex, eq, state.workingLoad, 'floor');
     const cap = snapLoad(ex, eq, working * (1 + loadJumpCap(ex.lower)), 'floor');
     const calCap = snapLoad(ex, eq, working * CALIBRATION_LOAD_CAP, 'floor');
-    if (!isCalibrating(state) && load > cap) {
+    // Strict cap applies while calibrating too, unless the lift has no baseline at all: then the first
+    // estimates come only from the user's own logged sets and the looser calibration limit is used.
+    const strict = !isCalibrating(state) || hasBaseline(state);
+    if (strict && load > cap) {
       load = cap;
       reasons.push('Capped: max load jump per session');
       if (cap <= working + EPS && isLoadable(ex)) {
@@ -130,7 +138,7 @@ export function prescribe(
         }
         if (reps >= plan.repMax) reasons.push(OUTGROWN_REASON);
       }
-    } else if (isCalibrating(state) && load > calCap) {
+    } else if (!strict && load > calCap) {
       load = calCap;
       reasons.push('Capped: calibration load sanity limit');
     }

@@ -485,6 +485,20 @@ describe('merge replay with what was actually done (PR #2 review)', () => {
     expect(local.find((l) => l.exerciseId === 'db_bench')!.e1rmHistory.length + local.find((l) => l.exerciseId === 'db_bench')!.outcomes.length).toBeGreaterThan(0);
   });
 
+  it('a chained same-day swap (A -> B -> C) is saved and replayed as A -> C', async () => {
+    const { a, b, meso } = await pair();
+    const s1 = meso.sessions[0];
+    const from = s1.exercises.find((e) => e.exerciseId === 'bench')!;
+    const swapped = { ...s1, exercises: s1.exercises.map((e) => (e === from ? { ...e, exerciseId: 'incline_db' } : e)) };
+    const rx = await prescribeSession(a, s1, { now: day(1) });
+    rx[s1.exercises.indexOf(from)] = await prescribeSwap(a, from, 'incline_db', { now: day(1) });
+    const draft = { mesoId: meso.id, session: swapped, prescriptions: rx, readiness: 3, swapsToday: { bench: 'incline_db' } };
+    await finishDraft(a, draft, { id: 'x1', sets: asPrescribed(rx), now: day(1) });
+    expect((await a.logs.get('x1'))!.swaps).toEqual({ bench: 'incline_db' });
+    expect(await merged(a, b)).toEqual(sort((await readSnapshot(a)).lifts));
+    expect((await a.lifts.get('incline_db'))!.outcomes.length + (await a.lifts.get('incline_db'))!.e1rmHistory.length).toBeGreaterThan(0);
+  });
+
   it('a deload chosen on Today is saved on the log and replayed on merge', async () => {
     const { a, b, meso } = await pair();
     const s1 = { ...meso.sessions[0], deload: true };
@@ -563,6 +577,31 @@ describe('import from FitRPG / Iron Ledger (app services)', () => {
     // Re-importing adds nothing.
     expect((await applyIronLedger(db, readIronLedger(ironLedgerFixture, day(2)), day(2))).added).toBe(0);
     expect((await readSnapshot(db)).logs).toHaveLength(after.logs.length);
+  });
+
+  it('keeps the earlier origin: LiftCycle from March, imported history April to June', async () => {
+    const db = freshDb();
+    const march = '2026-03-02T08:00:00.000Z';
+    await onboard(db, {
+      experienceMonths: 24, goals: { hyp: 1 }, daysPerWeek: 3, healthFlag: false,
+      baselines: { squat: { load: 80, reps: 5, rir: 2 } }, now: march, mesoId: 'm1',
+    });
+    const meso = (await getActiveMeso(db))!;
+    const s1 = meso.sessions[0];
+    const rx = await prescribeSession(db, s1, { now: '2026-03-04T08:00:00.000Z' });
+    await completeSession(db, { id: 'mar1', meso, session: s1, prescriptions: rx, sets: fixedSets(rx.map((p) => p.exerciseId), 80, 5), now: '2026-03-04T08:00:00.000Z' });
+    const docs: Record<string, unknown> = {};
+    for (const [i, d] of ['2026-04-06', '2026-05-04', '2026-06-01'].entries()) {
+      docs[`sessions/${d}_LowerA`] = { date: d, session: 'Lower A', sets: [1, 2, 3].map((n) => ({ exercise: 'Barbell squat', set: n, load_kg: 85 + i * 2.5, reps: 5, rir: 2 })) };
+    }
+    const imp = readIronLedger(JSON.stringify({ app: 'Iron Ledger', exported: '2026-06-02T00:00:00.000Z', docs }), '2026-06-03T00:00:00.000Z');
+    await applyIronLedger(db, imp, '2026-06-03T00:00:00.000Z');
+    const squat = (await db.lifts.get('squat'))!;
+    expect(squat.origin!.at).toBe(march); // the March baseline survives
+    expect(squat.origin!.baseline).toEqual({ load: 80, reps: 5, rir: 2 });
+    expect((await db.logs.get('mar1'))).toBeTruthy(); // the March session survives
+    // Replay covers March and the imported April-June sessions.
+    expect(squat.e1rmHistory.map((h) => h.date.slice(0, 7))).toEqual(expect.arrayContaining(['2026-03', '2026-04', '2026-05', '2026-06']));
   });
 
   it('onboarding path: baselines from recent history, then history replayed', async () => {

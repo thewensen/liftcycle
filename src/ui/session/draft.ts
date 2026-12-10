@@ -59,3 +59,21 @@ export function normaliseDraft(d: Draft): Draft {
 export function exerciseDone(d: Draft, id: string): boolean {
   return d.stopped?.includes(id) || d.entries.filter((e) => e.exerciseId === id).every((e) => e.done);
 }
+
+/** Planned id an exercise came from, following earlier swaps in this session (A -> B -> C keys on A). */
+export function rootOf(d: Pick<Draft, 'swapsToday' | 'swapsCycle'>, id: string): string {
+  const all = { ...d.swapsCycle, ...d.swapsToday };
+  return Object.keys(all).find((k) => all[k] === id) ?? id;
+}
+
+/** Record a swap of `root` to `toId` in one scope only, so the log holds the final mapping (A -> C). */
+export function withSwap(d: Pick<Draft, 'swapsToday' | 'swapsCycle'>, root: string, toId: string, scope: 'today' | 'cycle'): Pick<Draft, 'swapsToday' | 'swapsCycle'> {
+  const today = { ...d.swapsToday };
+  const cycle = { ...d.swapsCycle };
+  delete today[root];
+  delete cycle[root];
+  if (toId === root) return { swapsToday: today, swapsCycle: cycle }; // swapped back to the plan
+  if (scope === 'today') today[root] = toId;
+  else cycle[root] = toId;
+  return { swapsToday: today, swapsCycle: cycle };
+}

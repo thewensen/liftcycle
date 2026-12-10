@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  autoregulate, checkOverride, initLiftState, isStalled, MAX_EXTRA_REPS, OUTGROWN_REASON, prescribe, progressedLoad, shouldGraduate,
+  autoregulate, CALIBRATION_LOAD_CAP, checkOverride, initLiftState, isCalibrating, isStalled, MAX_EXTRA_REPS, OUTGROWN_REASON, prescribe, progressedLoad, shouldGraduate,
   shouldReactiveDeload, updateLiftState,
 } from './progression';
 import { DEFAULT_EQUIPMENT, HOME_DEFAULT, platesFor } from './equipment';
@@ -57,7 +57,8 @@ describe('calibration safety', () => {
     expect(s.workingLoad).toBe(s0.workingLoad);
   });
   it('applies a load sanity cap in prescribe while calibrating', () => {
-    const s: LiftState = { ...base(), e1rm: 1300 };
+    // No baseline: the looser calibration limit applies (with a baseline the strict cap does).
+    const s: LiftState = { ...base(), origin: { track: 'main', baseline: null, at: NOW }, e1rm: 1300 };
     const p = prescribe(dupPlan, s);
     expect(p.load).toBe(150); // 100 * 1.5
     expect(p.reasons.join(' ')).toMatch(/calibration load sanity/);
@@ -84,7 +85,9 @@ describe('prescribe', () => {
   });
   it('does not cap load jumps while calibrating (no baseline)', () => {
     const s: LiftState = { ...initLiftState('bench', 'main', { load: 100, reps: 5 }, NOW), workingLoad: 70, outcomes: ['progress'] };
-    expect(prescribe(dupPlan, s).load).toBe(90);
+    expect(prescribe(dupPlan, { ...s, origin: { ...s.origin!, baseline: null } }).load).toBe(90);
+    // With the baseline kept, calibration is strict: at most +5% on the working load.
+    expect(prescribe(dupPlan, s).load).toBeLessThanOrEqual(70 * 1.05);
   });
   it('calibrates quickly from a light first session without a baseline', () => {
     const s0 = initLiftState('bench', 'main', null, NOW);
@@ -442,6 +445,32 @@ describe('equipment-aware progression', () => {
     expect(lp.load).toBe(60);
     expect(lp.reps).toBe(12);
     expect(lp.reasons).toContain('Your smallest jump is 5 kg; adding reps first.');
+  });
+
+  it('calibration with a baseline: baseline 60 kg plus a strong first session stays within the cap', () => {
+    const plan = { ...dupPlan, exerciseId: 'squat' };
+    let s = initLiftState('squat', 'main', { load: 60, reps: 5, rir: 2 }, NOW);
+    expect(isCalibrating(s)).toBe(true);
+    let prev = s.workingLoad;
+    for (let i = 0; i < 3; i++) {
+      const rx = prescribe(plan, s);
+      expect(rx.load).toBeLessThanOrEqual(prev * 1.075 + 1e-9);
+      // A very strong session: every set with 5 reps in the tank.
+      s = updateLiftState(s, rx, sets('squat', rx.load, [rx.reps + 4, rx.reps + 4, rx.reps + 4], 5), ctx);
+      prev = s.workingLoad;
+    }
+    const upper = initLiftState('bench', 'main', { load: 60, reps: 5, rir: 2 }, NOW);
+    const s1 = updateLiftState(upper, prescribe(dupPlan, upper), sets('bench', 60, [12, 12, 12], 5), ctx);
+    expect(prescribe(dupPlan, s1).load).toBeLessThanOrEqual(60 * 1.05 + 1e-9);
+  });
+
+  it('calibration without any baseline keeps the looser limit (estimates come from logged sets)', () => {
+    // First logged session estimated a much higher max than the light working load.
+    const s1: LiftState = { ...initLiftState('bench', 'main', null, NOW), workingLoad: 40, e1rm: 80, e1rmHistory: [{ date: NOW, value: 80 }] };
+    expect(isCalibrating(s1)).toBe(true);
+    const rx = prescribe(dupPlan, s1);
+    expect(rx.load).toBeGreaterThan(40 * 1.05);
+    expect(rx.load).toBeLessThanOrEqual(40 * CALIBRATION_LOAD_CAP + 1e-9);
   });
 
   it('re-snaps old loads to new equipment and snaps deloads', () => {

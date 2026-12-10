@@ -148,7 +148,6 @@ export interface IronLedgerImport {
 
 const num = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : typeof x === 'string' && x.trim() !== '' && Number.isFinite(+x) ? +x : null);
 const isDate = (x: unknown): x is string => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x);
-const slug = (s: string) => s.replace(/[^A-Za-z0-9]+/g, '');
 
 /** RIR from the set: `rir` if present, else from RPE (RIR = 10 - RPE), clamped 0..5. */
 function rirOf(s: ILSet): number | undefined {
@@ -220,7 +219,8 @@ export function convertIronLedger(file: IronLedgerFile, now: string): IronLedger
   const sessions: PlannedSession[] = [];
   const logs: LoggedSession[] = [];
   for (const w of workouts) {
-    const id = `il-${w.date}_${slug(w.name)}`;
+    // The full source path is unique per doc ("Push A" and "Push-A" on one day are different docs).
+    const id = `il:${w.path}`;
     const ids = [...new Set(w.sets.map((s) => s.exerciseId))];
     const exercises: PlannedExercise[] = ids.map((exId) => {
       const xs = w.sets.filter((s) => s.exerciseId === exId);

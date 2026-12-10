@@ -413,8 +413,14 @@ export function readIronLedger(text: string, now: string): IronLedgerImport {
 export async function applyIronLedger(db: LiftCycleDB, imp: IronLedgerImport, now: string): Promise<MergeSummary> {
   if (!imp.meso) return { added: 0, updated: 0, unchanged: 0, archivedPlans: 0 };
   const local = await readSnapshot(db);
-  // Imported lift origins start earlier than any local baseline, so they win and replay covers both.
-  const lifts = imp.lifts.map((l) => ({ ...l, updatedAt: now }));
+  // Per lift keep whichever origin is earlier (local baseline or imported first workout); replay then
+  // runs every log, local and imported, from that origin. Local sessions before the import survive.
+  const byId = new Map(local.lifts.map((l) => [l.exerciseId, l]));
+  const lifts = imp.lifts.map((l) => {
+    const mine = byId.get(l.exerciseId);
+    const keepLocal = mine?.origin && mine.origin.at <= l.origin!.at;
+    return { ...(keepLocal ? mine : l), updatedAt: now };
+  });
   const { result, summary } = mergeSnapshots(local, { profile: null, mesocycles: [imp.meso], logs: imp.logs, lifts, reviews: [] });
   await writeSnapshot(db, result);
   return summary;

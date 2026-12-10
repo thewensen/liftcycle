@@ -30,9 +30,12 @@ export function plateLayout(perSide: number[]) {
   return { W, H, plates, sleeveEnd: Math.min(W - 4, Math.max(x + 24, 260)) };
 }
 
+/** "Empty bar · 20 kg", with the lifter's actual bar weight. */
+export const emptyBarText = (barKg: number) => `Empty bar · ${Number(barKg.toFixed(2)).toLocaleString('en-AU')} kg`;
+
 export function plateText(eq: EquipmentProfile, load: number): string {
   const r = plateBreakdown(eq, load);
-  return r.perSide.length ? `${r.perSide.join(' + ')} per side` : 'Empty bar';
+  return r.perSide.length ? `${r.perSide.join(' + ')} per side` : emptyBarText(eq.barWeight);
 }
 
 /** Spec 1.4 plate maths: bar drawn to scale per side plus text; dumbbells and stacks in words. */
@@ -61,18 +64,18 @@ export function PlateMath({ exerciseId, load, eq }: { exerciseId: string; load: 
   return (
     <Card className="mt12">
       <div className="row between"><h3>Load each side</h3><span className="muted num">{u.fmt(eq.barWeight)} bar</span></div>
-      <PlateBar perSide={r.perSide} />
-      <p className="num" style={{ fontWeight: 650 }}>{r.perSide.length ? <>{r.perSide.join(' + ')} <span className="muted">per side</span></> : 'Empty bar'}</p>
+      <PlateBar perSide={r.perSide} bar={eq.barWeight} />
+      <p className="num" style={{ fontWeight: 650 }}>{r.perSide.length ? <>{r.perSide.join(' + ')} <span className="muted">per side</span></> : emptyBarText(eq.barWeight)}</p>
       {!r.exact && <p className="muted mt8">Your plates can't make {u.fmt(load)} exactly. Nearest you can load: {u.fmt(r.achieved)}.</p>}
     </Card>
   );
 }
 
-function PlateBar({ perSide }: { perSide: number[] }) {
+function PlateBar({ perSide, bar }: { perSide: number[]; bar: number }) {
   const { W, H, plates, sleeveEnd } = plateLayout(perSide);
   const mid = H / 2;
   return (
-    <svg className="plates" viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={perSide.length ? `Each side: ${perSide.join(', ')} kg` : 'Empty bar'}>
+    <svg className="plates" viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={perSide.length ? `Each side: ${perSide.join(', ')} kg` : emptyBarText(bar)}>
       <rect x={8} y={mid - 6} width={48} height={12} rx={2} fill="var(--text-2)" />
       <rect x={52} y={mid - 20} width={8} height={40} rx={2} fill="var(--text-2)" />
       <rect x={60} y={mid - 5} width={sleeveEnd - 60} height={10} rx={2} fill="var(--line)" />

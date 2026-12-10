@@ -109,6 +109,17 @@ describe('Iron Ledger importer: conversion', () => {
     expect(b.front_squat).toBeNull();
   });
 
+  it('log ids come from the full doc path, so similar session names on one day never collide', () => {
+    const two = convertIronLedger({ app: 'Iron Ledger', exported: NOW, docs: {
+      'sessions/2026-04-01_PushA': { date: '2026-04-01', session: 'Push A', sets: [{ exercise: 'Bench press', load_kg: 60, reps: 8 }] },
+      'sessions/2026-04-01_Push-A': { date: '2026-04-01', session: 'Push-A', sets: [{ exercise: 'Overhead press', load_kg: 40, reps: 8 }] },
+    } }, NOW);
+    expect(two.logs).toHaveLength(2);
+    expect(new Set(two.logs.map((l) => l.id)).size).toBe(2);
+    expect(new Set(two.meso!.sessions.map((x) => x.id)).size).toBe(2);
+    expect(two.logs.map((l) => l.id).sort()).toEqual(['il:sessions/2026-04-01_Push-A', 'il:sessions/2026-04-01_PushA']);
+  });
+
   it('handles an export with no workouts', () => {
     const none = convertIronLedger({ app: 'Iron Ledger', exported: NOW, docs: { 'runs/x': {} } }, NOW);
     expect(none.preview.sessions).toBe(0);

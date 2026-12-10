@@ -13,7 +13,7 @@ import { explain } from '../copy';
 import { uid, useUnits } from '../util';
 import { Dock } from './Dock';
 import type { DockValue } from './Dock';
-import { entriesFor, exerciseDone } from './draft';
+import { entriesFor, exerciseDone, rootOf, withSwap } from './draft';
 import type { Draft } from './draft';
 import { PlateMath, plateText } from './PlateMath';
 import { RestTimer } from './RestTimer';
@@ -27,22 +27,6 @@ type SheetState =
   | { kind: 'over'; idx: number; pct: number; pain: boolean }
   | { kind: 'blocked'; idx: number; message: string }
   | { kind: 'pain' } | { kind: 'swap' } | { kind: 'finish'; missing: number } | { kind: 'stale'; message: string } | null;
-
-/** Planned id an exercise came from, following earlier swaps in this session (A -> B -> C keys on A). */
-function rootOf(d: Draft, id: string): string {
-  const all = { ...d.swapsCycle, ...d.swapsToday };
-  return Object.keys(all).find((k) => all[k] === id) ?? id;
-}
-
-function withSwap(d: Draft, root: string, toId: string, scope: SwapScope): Pick<Draft, 'swapsToday' | 'swapsCycle'> {
-  const today = { ...d.swapsToday };
-  const cycle = { ...d.swapsCycle };
-  delete today[root];
-  delete cycle[root];
-  if (scope === 'today') today[root] = toId;
-  else cycle[root] = toId;
-  return { swapsToday: today, swapsCycle: cycle };
-}
 
 const restFor = (id: string, s: Settings) => (getExercise(id).main ? s.restDefaults.main : s.restDefaults.accessory);
 const restText = (id: string) => (getExercise(id).main ? 'rest 2–3 min' : 'rest 60–90 s');
@@ -82,7 +66,6 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
   // Elapsed time display, and the dock height for toast placement.
   useEffect(() => {
     const iv = setInterval(() => setTick((t) => t + 1), 30000);
-    document.documentElement.style.setProperty('--dock-h', '240px');
     return () => { clearInterval(iv); document.documentElement.style.removeProperty('--dock-h'); };
   }, []);
 
@@ -116,6 +99,11 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
     setDock({ load: e.load, reps: e.reps, rir: e.rir });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, cur, draft.entries[active ?? 0]?.target]);
+
+  // Height of whichever bar is pinned at the bottom (rest timer or dock): toasts sit just above it.
+  useEffect(() => {
+    document.documentElement.style.setProperty('--dock-h', resting ? '112px' : '240px');
+  }, [resting]);
 
   const update = (fn: (d: Draft) => Draft) => setDraft((d) => fn(d));
 
@@ -187,7 +175,8 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
     const planned = draft.session.exercises.find((x) => x.exerciseId === fromId) ?? { ...p, reasons: [] };
     const now = new Date().toISOString();
     const next = await prescribeSwap(db, planned, toId, { deload: draft.session.deload, lightDay: draft.lightDay, now });
-    if (scope === 'cycle') await swapForCycle(db, fromId, toId, now);
+    // The cycle holds the original planned exercise: after A -> B today, "B -> C for the cycle" means A -> C.
+    if (scope === 'cycle') await swapForCycle(db, rootOf(draft, fromId), toId, now);
     update((d) => ({
       ...d,
       session: { ...d.session, exercises: d.session.exercises.map((x) => (x.exerciseId === fromId ? swapPlanned(x, toId) : x)) },
