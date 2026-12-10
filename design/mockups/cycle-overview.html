@@ -1,0 +1,50 @@
+<!doctype html><html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cycle Overview</title><link rel="stylesheet" href="tokens.css">
+<style>
+.hero{background:var(--accent);color:var(--accent-ink);border-radius:var(--r-lg);padding:20px;margin-top:8px}
+.hero .muted{color:inherit;opacity:.85}
+.weeks{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:16px}
+.wk{min-height:64px;border-radius:12px;border:1.5px solid rgba(255,255,255,.35);background:transparent;color:inherit;font:700 15px var(--font);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer}
+.wk small{font-size:11px;font-weight:600;opacity:.85}.wk.past{background:rgba(255,255,255,.18);border-color:transparent}
+.wk[aria-pressed="true"]{background:var(--accent-ink);color:var(--accent)}
+.wk.dl{border-style:dashed}
+.day{display:block;padding:0}.day summary{list-style:none;display:flex;align-items:center;gap:12px;padding:16px;min-height:64px;cursor:pointer}
+.day summary::-webkit-details-marker{display:none}
+.dot{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font:700 14px var(--font);background:var(--surface-2);color:var(--text-2);flex:none}
+.dot.ok{background:var(--go);color:#fff}
+.ex{display:flex;justify-content:space-between;gap:8px;padding:12px 16px;border-top:1px solid var(--line)}
+.why{font-size:14px;color:var(--text-2);margin:4px 0 0}
+.ex>.num{flex:none;white-space:nowrap;min-width:84px}
+.chg{color:var(--go);font-weight:650}
+</style></head><body>
+<script src="icons.js"></script>
+<main class="app">
+ <p class="eyebrow">Cycle 2 · Hypertrophy 60 / Strength 40</p>
+ <h1>Your cycle</h1>
+ <section class="hero">
+  <div style="display:flex;justify-content:space-between;align-items:end"><div><div class="muted" style="font-size:14px;font-weight:600">Week 4 of 6</div><h2 style="font-size:24px">Building week</h2></div><div class="num" style="font-weight:700">9 / 18 sessions</div></div>
+  <div class="weeks num" role="group" aria-label="Weeks">
+   <button class="wk past" aria-pressed="false">1<small>✓</small></button><button class="wk past" aria-pressed="false">2<small>✓</small></button><button class="wk past" aria-pressed="false">3<small>✓</small></button>
+   <button class="wk" aria-pressed="true">4<small>now</small></button><button class="wk" aria-pressed="false">5<small>peak</small></button><button class="wk dl" aria-pressed="false">6<small>deload</small></button></div>
+ </section>
+ <div class="card" style="margin-top:12px;display:flex;gap:12px;align-items:flex-start;background:var(--light-soft);border-color:transparent">
+  <svg class="ico" style="color:var(--light);flex:none"><use href="#i-feather"/></svg>
+  <div><b>Deload in week 6</b><p class="why" style="color:var(--text)">Fewer sets and lighter weights for a week so you recover and come back stronger. Then your end-of-cycle review.</p></div></div>
+
+ <h3 style="margin:20px 0 8px" id="wkTitle">Week 4 plan</h3>
+ <div class="stack">
+  <details class="card day"><summary><span class="dot ok">✓</span><div style="flex:1"><b>Day 1 · Upper</b><div class="muted">Mon · 5 exercises · 52 min</div></div></summary></details>
+  <details class="card day" open><summary><span class="dot">2</span><div style="flex:1"><b>Day 2 · Lower</b><div class="muted">Next up · 4 exercises · ~45 min</div></div></summary>
+   <div class="ex"><div><b>Back Squat</b><p class="why">e1RM 115 kg × 75% for 8 reps, 2 left in the tank.</p></div><div class="num" style="text-align:right"><b>4 × 8</b><br><span class="muted">85 kg</span><br><span class="chg">+2.5</span></div></div>
+   <div class="ex"><div><b>Romanian Deadlift</b><p class="why">Hit the top of 8–12 last week, so the weight goes up.</p></div><div class="num" style="text-align:right"><b>3 × 8–12</b><br><span class="muted">70 kg</span><br><span class="chg">+5</span></div></div>
+   <div class="ex"><div><b>Leg Curl</b><p class="why">Hamstrings were under target; one set added this cycle.</p></div><div class="num" style="text-align:right"><b>4 × 10–15</b><br><span class="muted">40 kg</span></div></div>
+   <div class="ex"><div><b>Calf Raise</b><p class="why">Same as last week: reps not yet at 15.</p></div><div class="num" style="text-align:right"><b>3 × 10–15</b><br><span class="muted">60 kg</span></div></div>
+  </details>
+  <details class="card day"><summary><span class="dot">3</span><div style="flex:1"><b>Day 3 · Full body</b><div class="muted">5 exercises · ~50 min</div></div></summary></details>
+ </div>
+</main>
+<nav class="tabbar" aria-label="Main"><div class="inner"><a class="tab" href="#" ><svg class="ico"><use href="#i-today"/></svg>Today</a><a class="tab" href="cycle-overview.html" aria-current="page"><svg class="ico"><use href="#i-cycle"/></svg>Cycle</a><a class="tab" href="progress.html" ><svg class="ico"><use href="#i-progress"/></svg>Progress</a><a class="tab" href="#"><svg class="ico"><use href="#i-settings"/></svg>Settings</a></div></nav>
+<script>
+const wk=[...document.querySelectorAll('.wk')],labels=['','Week 1 plan','Week 2 plan','Week 3 plan','Week 4 plan','Week 5 plan (peak)','Week 6 plan (deload: 2 sets each, −10%)'];
+wk.forEach((b,i)=>b.onclick=()=>{wk.forEach(x=>x.setAttribute('aria-pressed',x===b));document.getElementById('wkTitle').textContent=labels[i+1]});
+</script></body></html>

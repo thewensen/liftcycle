@@ -1,0 +1,57 @@
+<!doctype html><html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Progress</title><link rel="stylesheet" href="tokens.css">
+<style>
+.seg{display:flex;background:var(--surface-2);border-radius:12px;padding:4px;gap:4px;overflow-x:auto}
+.seg button{flex:1;min-height:44px;border:0;border-radius:9px;background:transparent;font:600 15px var(--font);color:var(--text-2);cursor:pointer;white-space:nowrap;padding:0 10px}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--text);box-shadow:var(--shadow)}
+.big{font:800 36px var(--font);letter-spacing:-.02em}
+.vol{display:grid;grid-template-columns:92px 1fr 44px;align-items:center;gap:10px;min-height:36px;font-size:15px}
+.track{position:relative;height:12px;background:var(--surface-2);border-radius:99px}
+.track .band{position:absolute;top:0;bottom:0;background:var(--go-soft);border-radius:99px}
+.track .fill{position:absolute;left:0;top:3px;height:6px;border-radius:99px;background:var(--accent)}
+.track .fill.lo{background:var(--warn)}
+svg text{fill:var(--text-2);font:12px var(--font)}
+</style></head><body>
+<script src="icons.js"></script>
+<main class="app">
+ <h1>Progress</h1>
+ <div class="seg" role="group" aria-label="Lift" id="lifts"><button aria-pressed="true">Squat</button><button aria-pressed="false">Bench</button><button aria-pressed="false">Deadlift</button><button aria-pressed="false">OHP</button><button aria-pressed="false">Row</button></div>
+ <section class="card" style="margin-top:12px">
+  <p class="eyebrow">Estimated max (e1RM)</p>
+  <div style="display:flex;align-items:baseline;gap:10px"><span class="big num" id="cur">115 kg</span><span class="badge go num">+12.5 kg · 8 wks</span></div>
+  <svg viewBox="0 0 340 160" width="100%" role="img" aria-label="Squat e1RM rose from 102.5 to 115 kg over 8 weeks">
+   <line x1="30" x2="335" y1="20" y2="20" stroke="var(--line)"/><line x1="30" x2="335" y1="70" y2="70" stroke="var(--line)"/><line x1="30" x2="335" y1="120" y2="120" stroke="var(--line)"/>
+   <text x="0" y="24">120</text><text x="0" y="74">110</text><text x="0" y="124">100</text>
+   <rect x="250" y="10" width="40" height="120" fill="var(--light-soft)" rx="4"/><text x="254" y="146">deload</text>
+   <polyline id="pl" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" points="35,108 75,100 115,92 155,85 195,72 235,62 270,66 310,45"/>
+   <circle cx="310" cy="45" r="5" fill="var(--accent)" stroke="var(--surface)" stroke-width="2"/>
+   <text x="30" y="158">Oct</text><text x="300" y="158">Dec</text></svg>
+  <p class="muted" style="margin:0">Estimated from your logged sets and reps left. It's not a tested max.</p>
+ </section>
+
+ <section class="card stack" style="margin-top:12px">
+  <div style="display:flex;justify-content:space-between"><h3>Weekly sets per muscle</h3><span class="muted">This week</span></div>
+  <div class="vol num"><span>Chest</span><div class="track"><i class="band" style="left:40%;width:30%"></i><i class="fill" style="width:60%"></i></div><b>12</b></div>
+  <div class="vol num"><span>Back</span><div class="track"><i class="band" style="left:40%;width:30%"></i><i class="fill" style="width:65%"></i></div><b>13</b></div>
+  <div class="vol num"><span>Shoulders</span><div class="track"><i class="band" style="left:35%;width:30%"></i><i class="fill" style="width:50%"></i></div><b>10</b></div>
+  <div class="vol num"><span>Quads</span><div class="track"><i class="band" style="left:40%;width:30%"></i><i class="fill" style="width:55%"></i></div><b>11</b></div>
+  <div class="vol num"><span>Hamstrings</span><div class="track"><i class="band" style="left:40%;width:30%"></i><i class="fill lo" style="width:30%"></i></div><b>6</b></div>
+  <div class="vol num"><span>Glutes</span><div class="track"><i class="band" style="left:35%;width:30%"></i><i class="fill" style="width:45%"></i></div><b>9</b></div>
+  <p class="muted" style="margin:0"><span style="display:inline-block;width:20px;height:10px;border-radius:99px;background:var(--go-soft);vertical-align:middle"></span> target range for your goals · <b style="color:var(--warn)">Hamstrings below target</b></p>
+ </section>
+
+ <section class="card" style="margin-top:12px">
+  <h3>Balance</h3><p class="muted" style="margin:2px 0 0">Sets this cycle vs your target, by muscle.</p>
+  <svg viewBox="-150 -125 300 250" width="100%" role="img" aria-label="Balance radar: hamstrings and calves below target, others on target">
+   <g fill="none" stroke="var(--line)"><polygon points="0,-100 64,-77 98,-17 87,50 34,94 -34,94 -87,50 -98,-17 -64,-77"/><polygon points="0,-50 32,-38 49,-9 43,25 17,47 -17,47 -43,25 -49,-9 -32,-38"/></g>
+   <polygon points="0,-100 64,-77 98,-17 87,50 34,94 -34,94 -87,50 -98,-17 -64,-77" fill="none" stroke="var(--go)" stroke-dasharray="4 4" stroke-width="2"/>
+   <polygon points="0,-95 61,-73 88,-15 78,45 15,42 -20,55 -83,48 -103,-18 -58,-70" fill="var(--accent)" fill-opacity=".18" stroke="var(--accent)" stroke-width="2.5"/>
+   <text x="-14" y="-106">Chest</text><text x="66" y="-82">Back</text><text x="102" y="-14">Shldrs</text><text x="90" y="62">Biceps</text><text x="30" y="112">Triceps</text><text x="-64" y="112">Quads</text><text x="-148" y="62">Hams</text><text x="-148" y="-14">Glutes</text><text x="-104" y="-82">Calves</text>
+  </svg>
+ </section>
+</main>
+<nav class="tabbar" aria-label="Main"><div class="inner"><a class="tab" href="#" ><svg class="ico"><use href="#i-today"/></svg>Today</a><a class="tab" href="cycle-overview.html" ><svg class="ico"><use href="#i-cycle"/></svg>Cycle</a><a class="tab" href="progress.html" aria-current="page"><svg class="ico"><use href="#i-progress"/></svg>Progress</a><a class="tab" href="#"><svg class="ico"><use href="#i-settings"/></svg>Settings</a></div></nav>
+<script>
+const v={Squat:'115 kg',Bench:'90 kg',Deadlift:'140 kg',OHP:'55 kg',Row:'80 kg'};const bs=[...document.querySelectorAll('#lifts button')];
+bs.forEach(b=>b.onclick=()=>{bs.forEach(x=>x.setAttribute('aria-pressed',x===b));document.getElementById('cur').textContent=v[b.textContent]});
+</script></body></html>

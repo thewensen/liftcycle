@@ -1,0 +1,99 @@
+<!doctype html><html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Active Session</title><link rel="stylesheet" href="tokens.css">
+<style>
+.app{padding-bottom:200px}
+.hdr{display:flex;align-items:center;gap:8px}.hdr .btn{min-height:44px;width:44px;padding:0;background:transparent}
+.exnav{display:flex;gap:6px;overflow-x:auto;margin:12px -16px 0;padding:0 16px 4px}
+.exnav button{flex:none;min-height:44px;padding:0 14px;border-radius:999px;border:1.5px solid var(--line);background:var(--surface);color:var(--text-2);font:600 14px var(--font)}
+.exnav button[aria-current]{border-color:var(--text);color:var(--text)}.exnav .dn{color:var(--go);border-color:var(--go-soft);background:var(--go-soft)}
+.target{display:flex;gap:16px;margin:8px 0 0}.target div{flex:1}.target small{display:block;color:var(--text-2);font-size:13px;font-weight:600}
+.target b{font-size:22px}
+.plates{display:flex;align-items:center;gap:3px;height:56px;padding:0 4px}
+.bar{height:8px;width:40px;background:var(--text-2);border-radius:2px}
+.p{border-radius:3px;width:12px}.p20{height:52px;background:#2F5BEA}.p10{height:44px;background:#0E8A55}.p5{height:34px;background:#E3E6EC;border:1px solid #9aa}.p25{height:28px;background:#C2283A}.p125{height:22px;background:#9AA3B2}
+.sets{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+.set{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 12px;border-radius:14px;background:var(--surface-2);font-size:17px}
+.set .n{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font:700 14px var(--font);background:var(--surface);color:var(--text-2)}
+.set.done .n{background:var(--go);color:#fff}.set.cur{outline:2px solid var(--accent);background:var(--accent-soft)}
+.set .meta{margin-left:auto;color:var(--text-2);font-size:14px}
+.dock{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -8px 24px rgba(0,0,0,.08);padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+.dock .inner{max-width:430px;margin:0 auto}
+.steppers{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.step{display:flex;align-items:center;background:var(--surface-2);border-radius:16px;height:64px}
+.step button{width:56px;height:64px;border:0;background:none;color:var(--text);display:grid;place-items:center;cursor:pointer;border-radius:16px}
+.step .v{flex:1;text-align:center;line-height:1.05}.step .v b{font-size:26px;font-weight:750}.step .v small{display:block;font-size:12px;color:var(--text-2);font-weight:600}
+.rir{display:flex;gap:6px;margin:10px 0}.rir span{font:600 13px var(--font);color:var(--text-2);align-self:center;width:48px;line-height:1.1}
+.rir button{flex:1;min-height:48px;border-radius:12px;border:1.5px solid var(--line);background:var(--surface);font:700 17px var(--font);color:var(--text);cursor:pointer}
+.rir button[aria-pressed="true"]{background:var(--text);color:var(--surface);border-color:var(--text)}
+.donebtn{height:64px;font-size:19px;border-radius:18px}
+.timer{position:fixed;inset:auto 0 0 0;background:var(--text);color:var(--bg);padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:none}
+.timer.on{display:block}.timer .inner{max-width:430px;margin:0 auto;display:flex;align-items:center;gap:12px}
+.timer .t{font:800 44px var(--font);font-variant-numeric:tabular-nums;flex:1}
+.timer .btn{min-height:52px;background:rgba(127,127,127,.25);color:inherit}
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center}.sheet.on{display:flex}
+.sheet .pane{background:var(--surface);width:100%;max-width:430px;border-radius:24px 24px 0 0;padding:16px 16px 24px}
+.alt{display:flex;align-items:center;gap:12px;min-height:64px;padding:8px 4px;border-bottom:1px solid var(--line)}
+.alt:last-child{border:0}.alt .btn{min-height:44px;margin-left:auto}
+.lightbar{display:flex;gap:10px;align-items:flex-start;padding:12px;border-radius:14px;background:var(--light-soft);color:var(--text);margin-top:12px}
+.lightbar svg{color:var(--light);flex:none}
+</style></head><body>
+<script src="icons.js"></script>
+<main class="app">
+ <div class="hdr"><button class="btn" aria-label="Pause and leave"><svg class="ico"><use href="#i-back"/></svg></button>
+  <div style="flex:1"><p class="eyebrow">Week 4 · Day 2 · 18 min</p></div>
+  <span class="badge light"><svg class="ico" style="width:16px;height:16px"><use href="#i-feather"/></svg>Light day</span></div>
+ <nav class="exnav" aria-label="Exercises"><button class="dn">✓ Squat</button><button aria-current="step">Bench Press</button><button>Barbell Row</button><button>Leg Curl</button><button>Lateral Raise</button></nav>
+
+ <div class="lightbar"><svg class="ico"><use href="#i-feather"/></svg><div><b>Light day: one set fewer, stop a rep earlier.</b><br><span class="muted">Your readiness was low, so today keeps the habit without digging a hole. Progress continues next session.</span></div></div>
+
+ <section class="card" style="margin-top:12px">
+  <div style="display:flex;align-items:start;gap:8px"><div style="flex:1"><h2>Bench Press</h2><p class="muted" style="margin:2px 0 0">Set 2 of 3 · rest 2–3 min</p></div>
+   <button class="btn" style="min-height:44px;padding:0 12px;font-size:15px" id="swapBtn"><svg class="ico" style="width:20px"><use href="#i-swap"/></svg>Swap</button></div>
+  <div class="target num"><div><small>Target</small><b>72.5 kg</b></div><div><small>Reps</small><b>6</b></div><div><small>Effort</small><b>3 left</b></div></div>
+  <details style="margin-top:8px"><summary style="min-height:44px;display:flex;align-items:center;gap:6px;color:var(--accent);font-weight:600;cursor:pointer"><svg class="ico" style="width:18px"><use href="#i-info"/></svg>Why 72.5 kg?</summary>
+   <p class="muted" style="margin:0">Your estimated max is 90 kg. 6 reps with 2 in the tank is about 80% of that (72 kg), rounded to what your plates allow. Light day keeps the weight but drops a set and leaves an extra rep in the tank.</p></details>
+ </section>
+
+ <section class="card" style="margin-top:12px"><div style="display:flex;justify-content:space-between;align-items:center"><h3>Load each side</h3><span class="muted num">20 kg bar</span></div>
+  <div class="plates" aria-label="Each side: 20, 5, 1.25 kg"><div class="bar"></div><div class="p p20"></div><div class="p p5"></div><div class="p p125"></div></div>
+  <p class="num" style="margin:0;font-weight:650">20 + 5 + 1.25 <span class="muted">per side</span></p></section>
+
+ <section style="margin-top:16px"><h3 style="margin-bottom:8px">Sets</h3><div class="sets num" id="sets">
+  <div class="set done"><span class="n">✓</span><b>72.5 kg × 6</b><span class="meta">3 left</span></div>
+  <div class="set cur"><span class="n">2</span><b>72.5 kg × 6</b><span class="meta">now</span></div>
+  <div class="set"><span class="n">3</span>72.5 kg × 6</div></div></section>
+ <p class="muted" style="margin-top:12px">Something hurt? <a href="#" style="color:var(--danger);font-weight:600">Flag pain</a>. This lift won't get heavier until it feels fine.</p>
+</main>
+
+<div class="dock" id="dock"><div class="inner">
+ <div class="steppers num">
+  <div class="step"><button aria-label="Decrease weight by 2.5 kg" data-t="w" data-d="-2.5"><svg class="ico"><use href="#i-minus"/></svg></button><div class="v" aria-live="polite"><b id="w">72.5</b><small>kg</small></div><button aria-label="Increase weight by 2.5 kg" data-t="w" data-d="2.5"><svg class="ico"><use href="#i-plus"/></svg></button></div>
+  <div class="step"><button aria-label="One fewer rep" data-t="r" data-d="-1"><svg class="ico"><use href="#i-minus"/></svg></button><div class="v" aria-live="polite"><b id="r">6</b><small>reps</small></div><button aria-label="One more rep" data-t="r" data-d="1"><svg class="ico"><use href="#i-plus"/></svg></button></div>
+ </div>
+ <div class="rir" role="group" aria-label="Reps left in the tank"><span>Reps left</span><button>0</button><button>1</button><button>2</button><button aria-pressed="true">3</button><button>4+</button></div>
+ <button class="btn primary block donebtn" id="done"><svg class="ico"><use href="#i-check"/></svg>Log set 2</button>
+</div></div>
+
+<div class="timer" id="timer" role="timer" aria-live="off"><div class="inner"><div><small style="opacity:.7;font-weight:600">Rest</small><div class="t" id="tt">2:30</div></div>
+ <button class="btn" id="m30">−30s</button><button class="btn" id="p30">+30s</button><button class="btn" id="skip">Skip</button></div></div>
+
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sh"><div class="pane">
+ <h2 id="sh">Swap Bench Press</h2><p class="muted">Same muscles, and works with your equipment. Today only, or for the rest of the cycle.</p>
+ <div class="alt"><div><b>Dumbbell Bench Press</b><br><span class="muted num">Dumbbells · start 30 kg each</span></div><button class="btn primary">Use</button></div>
+ <div class="alt"><div><b>Close-Grip Bench</b><br><span class="muted num">Barbell · start 65 kg</span></div><button class="btn">Use</button></div>
+ <div class="alt"><div><b>Push-up</b><br><span class="muted">Bodyweight · 3 × 8–15</span></div><button class="btn">Use</button></div>
+ <p class="muted" style="font-size:13px">Hidden: Machine Chest Press (no machines in your equipment).</p>
+ <button class="btn block" id="close" style="margin-top:8px">Cancel</button></div></div>
+
+<script>
+let w=72.5,r=6,set=2,secs=150,iv;
+document.querySelectorAll('.step button').forEach(b=>b.onclick=()=>{if(b.dataset.t==='w'){w=Math.max(20,w+ +b.dataset.d);document.getElementById('w').textContent=w}else{r=Math.max(0,r+ +b.dataset.d);document.getElementById('r').textContent=r}});
+const rb=[...document.querySelectorAll('.rir button')];rb.forEach(b=>b.onclick=()=>rb.forEach(x=>x.setAttribute('aria-pressed',x===b)));
+const T=document.getElementById('timer'),tt=document.getElementById('tt'),fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+function startRest(){secs=150;tt.textContent=fmt(secs);T.classList.add('on');document.getElementById('dock').style.display='none';clearInterval(iv);iv=setInterval(()=>{secs--;tt.textContent=fmt(Math.max(0,secs));if(secs<=0)endRest()},1000)}
+function endRest(){clearInterval(iv);T.classList.remove('on');document.getElementById('dock').style.display=''}
+document.getElementById('done').onclick=()=>{const rows=document.querySelectorAll('.set');const cur=rows[set-1];cur.className='set done';cur.innerHTML=`<span class="n">✓</span><b>${w} kg × ${r}</b><span class="meta">${rb.find(x=>x.getAttribute('aria-pressed')==='true').textContent} left</span>`;
+ set++;if(rows[set-1]){rows[set-1].className='set cur';document.getElementById('done').lastChild.textContent='Log set '+set}startRest()};
+document.getElementById('skip').onclick=endRest;document.getElementById('p30').onclick=()=>{secs+=30};document.getElementById('m30').onclick=()=>{secs=Math.max(0,secs-30)};
+const S=document.getElementById('sheet');document.getElementById('swapBtn').onclick=()=>S.classList.add('on');document.getElementById('close').onclick=()=>S.classList.remove('on');
+</script></body></html>
