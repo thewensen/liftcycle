@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { blendParams, chooseModel, initialTrack, normaliseGoals, weaknessWeight } from './goals';
-import { buildDays, EMPTY_ADJUSTMENTS, generateMesocycle, nextBlockPhase, swapPlanned, TEMPLATES, weeklySets } from './cycle';
+import { buildDays, EMPTY_ADJUSTMENTS, generateMesocycle, nextBlockPhase, planDays, swapPlanned, TEMPLATES, weeklySets } from './cycle';
 import { canDo, DEFAULT_EQUIPMENT, HOME_DEFAULT } from './equipment';
 import { getExercise } from './exercises';
 import type { Equipment, Goals } from './types';
@@ -199,5 +199,17 @@ describe('swapPlanned', () => {
     expect(swapPlanned(pe, 'db_bench')).toMatchObject({ exerciseId: 'db_bench', scheme: 'dp', sets: 3, repMin: 6 });
     expect(swapPlanned(pe, 'cg_bench').scheme).toBe('dup');
     expect(swapPlanned(pe, 'db_bench').reasons).toEqual(['Swapped in for Bench Press']);
+  });
+});
+
+describe('added exercises and usual variants', () => {
+  it('an added exercise is not turned into a variant that is already planned', () => {
+    // History prefers Calf Raise; an added DB Calf Raise must stay (not collapse into the planned Calf Raise).
+    // The balancer adds Calf Raise, then DB Calf Raise for more calf volume.
+    const { days } = planDays(3, { ...EMPTY_ADJUSTMENTS, added: ['calf_raise', 'db_calf_raise'] }, undefined, ['calf_raise']);
+    expect(days.flat()).toContain('calf_raise');
+    expect(days.flat()).toContain('db_calf_raise');
+    // Alone, an added exercise still becomes the user's usual variant.
+    expect(planDays(3, { ...EMPTY_ADJUSTMENTS, added: ['db_calf_raise'] }, undefined, ['calf_raise']).days.flat()).toContain('calf_raise');
   });
 });

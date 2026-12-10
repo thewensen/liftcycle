@@ -162,6 +162,12 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByTestId('weekly-volume')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Edit equipment' })).toBeVisible();
     await shot(page, '30-cycle', theme);
+    // Rebuild plan: preview diff, then confirm.
+    await page.getByRole('button', { name: 'Rebuild plan' }).first().click();
+    await expect(page.getByTestId('rebuild-preview')).toBeVisible();
+    await shot(page, '31-cycle-rebuild-preview', theme, false);
+    await page.getByRole('dialog').getByRole('button', { name: /^Rebuild from week \d+$/ }).click();
+    await expect(page.getByText('Plan rebuilt from this week')).toBeVisible();
     await page.goto('./#/progress');
     await expect(page.getByRole('heading', { name: 'Progress' })).toBeVisible();
     await shot(page, '35-progress', theme);

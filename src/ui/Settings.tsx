@@ -4,12 +4,13 @@ import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { getExercise } from '../engine';
 import type { EquipmentProfile, Goals } from '../engine';
 import {
-  applyIronLedger, previewIronLedgerAgainst, getProfile, impossibleInActive, readIronLedger, saveSettings, updateEquipment, updateProfile,
+  applyIronLedger, isPlanStale, previewIronLedgerAgainst, getProfile, impossibleInActive, readIronLedger, saveSettings, updateEquipment, updateProfile,
 } from '../data/app';
 import { ImportError } from '../data/importers/ironLedger';
 import type { IronLedgerImport } from '../data/importers/ironLedger';
 import { IronLedgerPreview } from './IronLedgerPreview';
 import { PriorityPicker } from './PriorityPicker';
+import { RebuildSheet, StalePlanNotice } from './RebuildSheet';
 import { BackupError, getEquipment, logsToCsv, mergeSnapshots, parseBackup, toBackup } from '../data/backup';
 import type { BackupFile, MergeSummary, StoredProfile } from '../data/backup';
 import type { Settings as AppSettings } from '../data/db';
@@ -48,6 +49,9 @@ export function Settings({ settings, onChanged, onReview }: { settings: AppSetti
   const [profile, setProfile] = useState<StoredProfile | null>(null);
   const [lastBackup, setLastBackup] = useState<string | undefined>();
   const [goalSheet, setGoalSheet] = useState<Goals | null>(null);
+  const [rebuild, setRebuild] = useState(false);
+  const [stale, setStale] = useState(false);
+  useEffect(() => { isPlanStale(db).then(setStale); }, [page, rebuild]);
   useEffect(() => { try { sessionStorage.setItem('settingsPage', page); } catch { /* private mode */ } }, [page]);
   useEffect(() => { getProfile(db).then(setProfile); getMeta<string>(db, 'lastBackupAt').then(setLastBackup); }, [page]);
   const save = async (patch: Partial<AppSettings>) => { await saveSettings(db, patch); onChanged(); };
@@ -116,6 +120,9 @@ export function Settings({ settings, onChanged, onReview }: { settings: AppSetti
         <Row label="Goals, days and rest timer" value={goalBlend(profile.goals)} onClick={() => setPage('training')} />
         <Row label="Equipment and weights" value={eq.gymType === 'commercial' ? 'Commercial gym' : eq.gymType === 'home' ? 'Home gym' : 'Custom'} onClick={() => setPage('equipment')} />
       </ul></Card>
+      {stale && <StalePlanNotice onRebuild={() => setRebuild(true)} />}
+      <Button block className="mt12" onClick={() => setRebuild(true)}>Rebuild plan</Button>
+      {rebuild && <RebuildSheet onClose={() => setRebuild(false)} onDone={() => { setRebuild(false); onChanged(); }} />}
       <p className="eyebrow group-title">Display</p>
       <Card className="stack">
         <h3>Units</h3>

@@ -66,9 +66,10 @@ export function planDays(daysPerWeek: number, adj: Adjustments, eq: EquipmentPro
   const substitutions: Record<string, string> = {};
   const usual: Record<string, string> = {};
   const dropped = new Set<string>();
-  const place = (id: string, day: string[]) => {
-    // The user's own variant of this movement (e.g. cable lateral raise) wins when their kit allows it.
-    const mine = preferredVariant(id, eq, prefer, day);
+  const place = (id: string, day: string[], planned: string[] = day) => {
+    // The user's own variant of this movement (e.g. cable lateral raise) wins when their kit allows it,
+    // unless that variant is already in the plan (`planned`): an added exercise must stay an addition.
+    const mine = preferredVariant(id, eq, prefer, planned);
     if (mine) {
       if (mine !== id) usual[id] = mine;
       return mine;
@@ -93,7 +94,7 @@ export function planDays(daysPerWeek: number, adj: Adjustments, eq: EquipmentPro
   });
   for (const id of adj.added) {
     const target = days.reduce((best, d) => (d.length < best.length ? d : best), days[0]);
-    const used = place(id, target);
+    const used = place(id, target, days.flat());
     if (used === null || days.some((d) => d.includes(used))) continue;
     if (target.length < MAX_PER_DAY) target.push(used);
   }

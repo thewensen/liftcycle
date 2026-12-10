@@ -50,7 +50,7 @@ export function balanceVolume(input: GenerateInput, build: (i: GenerateInput) =>
   // Caps are measured against the plan as the template made it, before any balancing.
   const original = weekSets(build({ ...input, balance: {} }));
   const cap = Math.round(original * SETS_CAP_FACTOR);
-  const hardCap = Math.round(original * HARD_CAP_FACTOR);
+  const hardCap = Math.floor(original * HARD_CAP_FACTOR);
 
   // Up to a few passes: a pass that finds a muscle it cannot raise (its exercises are maxed) adds
   // another exercise for it and starts again.
@@ -173,6 +173,9 @@ export function balanceVolume(input: GenerateInput, build: (i: GenerateInput) =>
     }
     for (const id of Object.keys(bal)) if (bal[id] === 0) delete bal[id];
     const out = build({ ...input, adjustments, balance: bal });
-    return weekSets(out) <= hardCap ? out : build({ ...input, balance: {} });
+    const chosen = weekSets(out) <= hardCap ? out : build({ ...input, balance: {} });
+    // Exercises the balancer added are part of this plan only: the stored adjustments stay the user's /
+    // review's own, so the next generation (rebuild, next cycle) balances from scratch, not on top.
+    return { ...chosen, adjustments: input.adjustments };
   }
 }

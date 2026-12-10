@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { CalendarX, Feather, Info, Wrench } from 'lucide-react';
+import { CalendarX, Feather, Info, RefreshCw, Wrench } from 'lucide-react';
 import { getExercise } from '../engine';
 import type { EquipmentProfile, LiftState, LoggedSession, Mesocycle, Prescription } from '../engine';
-import { equipmentSwaps, getActiveMeso, getLogs, lastLoads, loadEquipment, nextPlannedSession, prescribeCycle, restoreEquipmentSwap, swapForCycle } from '../data/app';
+import { equipmentSwaps, isPlanStale, getActiveMeso, getLogs, lastLoads, loadEquipment, nextPlannedSession, prescribeCycle, restoreEquipmentSwap, swapForCycle } from '../data/app';
 import type { EquipmentSwap } from '../data/app';
 import { WeeklyVolume } from './PlanExplained';
+import { RebuildSheet, StalePlanNotice } from './RebuildSheet';
 import { db } from '../data/instance';
 import { Badge, Button, Card, EmptyState, Notice, openEquipmentSettings, Sheet, Skeleton, useToast } from './components';
 import { EQUIPMENT_LABEL, LOAD_TYPE_LABEL, MODEL_PLAIN, goalBlend, phaseName, extraRepsNote, setsReps, whyLine } from './copy';
@@ -28,6 +29,8 @@ export function Cycle({ onReview }: { onReview: () => void }) {
   const [swap, setSwap] = useState<string | null>(null);
   const [endEarly, setEndEarly] = useState(false);
   const [eqSwaps, setEqSwaps] = useState<EquipmentSwap[]>([]);
+  const [rebuild, setRebuild] = useState(false);
+  const [stale, setStale] = useState(false);
 
   async function load() {
     setState('loading');
@@ -37,6 +40,7 @@ export function Cycle({ onReview }: { onReview: () => void }) {
       setHistory((await db.mesocycles.toArray()).filter((x) => x.status !== 'active').sort((a, b) => b.index - a.index));
       setEq(await loadEquipment(db));
       setEqSwaps(await equipmentSwaps(db));
+      setStale(await isPlanStale(db));
       setLifts(Object.fromEntries((await db.lifts.toArray()).map((l) => [l.exerciseId, l])));
       if (m) {
         const l = await getLogs(db, m.id);
@@ -115,8 +119,13 @@ export function Cycle({ onReview }: { onReview: () => void }) {
 
       <div className="row between mt12">
         <span className="muted small">Plan built for your equipment.</span>
-        <button type="button" className="link" onClick={() => openEquipmentSettings()}><Wrench size={18} aria-hidden />Edit equipment</button>
+        <span className="row" style={{ gap: 4 }}>
+          <button type="button" className="link" onClick={() => setRebuild(true)}><RefreshCw size={18} aria-hidden />Rebuild plan</button>
+          <button type="button" className="link" onClick={() => openEquipmentSettings()}><Wrench size={18} aria-hidden />Edit equipment</button>
+        </span>
       </div>
+      {stale && <StalePlanNotice onRebuild={() => setRebuild(true)} />}
+      {rebuild && <RebuildSheet onClose={() => setRebuild(false)} onDone={() => { setRebuild(false); load(); }} />}
 
       <div className="mt12"><WeeklyVolume meso={meso} /></div>
 

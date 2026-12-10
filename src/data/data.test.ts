@@ -9,7 +9,7 @@ import { DEFAULT_SETTINGS, DRAFT_KEY, getMeta, LiftCycleDB, readSnapshot, setMet
 import { BackupError, logsToCsv, mergeSnapshots, parseBackup, SCHEMA_VERSION, toBackup } from './backup';
 import type { Snapshot } from './backup';
 import {
-  acceptReview, weaknessesFromImport, equipmentSwaps, restoreEquipmentSwap, applyIronLedger, previewIronLedgerAgainst, readIronLedger, baselineLifts, completeSession, deleteLog, draftReview, findPRs, finishDraft, lastLoads, prescribeCycle,
+  acceptReview, applyRebuild, isPlanStale, previewRebuild, updateProfile, weaknessesFromImport, equipmentSwaps, restoreEquipmentSwap, applyIronLedger, previewIronLedgerAgainst, readIronLedger, baselineLifts, completeSession, deleteLog, draftReview, findPRs, finishDraft, lastLoads, prescribeCycle,
   restoreLog, setsTarget, weeklySetsByMuscle, getActiveMeso, getEquipment, getLogs, getProfile,
   getSettings, impossibleInActive, nextPlannedSession, onboard, prescribeSession, prescribeSwap, saveSettings, swapForCycle,
   updateEquipment,
@@ -955,8 +955,89 @@ describe('weakness-first first cycle', () => {
     for (const days of [3, 4, 5, 6]) {
       const plain = generateMesocycle({ id: 'x', index: 1, goals: normaliseGoals(GOALS), daysPerWeek: days, liftTracks: {}, defaultTrack: 'main', adjustments: EMPTY_ADJUSTMENTS, liftStates: [], now: day(0) });
       const meso = await onboardWith(['chest', 'triceps', 'calves'], days);
-      expect(weeklySets(meso), `${days} days`).toBeLessThanOrEqual(Math.round(weeklySets(plain) * HARD_CAP_FACTOR));
+      expect(weeklySets(meso), `${days} days`).toBeLessThanOrEqual(Math.floor(weeklySets(plain) * HARD_CAP_FACTOR));
       for (const s of meso.sessions.filter((x) => x.week === 1)) expect(s.exercises.reduce((a, e) => a + e.sets, 0), `${days} days, day ${s.day}`).toBeLessThanOrEqual(26);
     }
+  });
+});
+
+describe('rebuild plan', () => {
+  const sort = <T extends { exerciseId: string }>(xs: T[]) => [...xs].sort((x, y) => (x.exerciseId < y.exerciseId ? -1 : 1));
+  const logTwo = async (db: LiftCycleDB) => {
+    for (const d of [1, 3]) {
+      const meso = (await getActiveMeso(db))!;
+      const s = nextPlannedSession(meso, await getLogs(db, meso.id))!;
+      const rx = await prescribeSession(db, s, { now: day(d) });
+      await completeSession(db, { id: `log-${d}`, meso, session: s, prescriptions: rx, sets: fixedSets(rx.map((p) => p.exerciseId), 60, 8), now: day(d) });
+    }
+  };
+  const rebuild = async (db: LiftCycleDB, now: string) => {
+    const r = await previewRebuild(db, now);
+    if (!r.ok) throw new Error(r.reason);
+    await applyRebuild(db, r.preview);
+    return r.preview;
+  };
+
+  it('keeps logged sessions, lift states and the place in the cycle; replaces only what is not done', async () => {
+    const db = await setup(24);
+    await logTwo(db);
+    const before = await readSnapshot(db);
+    const meso0 = (await getActiveMeso(db))!;
+    const next0 = nextPlannedSession(meso0, await getLogs(db, meso0.id))!;
+    await updateProfile(db, { priorities: ['biceps'] }, day(4));
+    expect(await isPlanStale(db)).toBe(true);
+    await rebuild(db, day(5));
+    expect(await isPlanStale(db)).toBe(false);
+    const after = await readSnapshot(db);
+    expect(after.logs).toEqual(before.logs);
+    expect(sort(after.lifts)).toEqual(sort(before.lifts));
+    const meso = (await getActiveMeso(db))!;
+    expect(meso.id).toBe(meso0.id);
+    for (const l of before.logs) expect(meso.sessions.some((s) => s.id === l.plannedSessionId)).toBe(true); // done sessions kept
+    expect(nextPlannedSession(meso, await getLogs(db, meso.id))!.week).toBe(next0.week); // same place
+    expect(meso.retired!.length).toBeGreaterThan(0);
+    expect(meso.rebuilds).toBe(1);
+  });
+
+  it('priorities change the volume after a rebuild', async () => {
+    const db = await setup(24);
+    await logTwo(db);
+    await updateProfile(db, { priorities: ['biceps', 'calves'] }, day(4));
+    const p = await rebuild(db, day(5));
+    expect(p.after.biceps).toBeGreaterThan(p.before.biceps);
+    expect(p.after.calves).toBeGreaterThan(p.before.calves);
+    expect((await getActiveMeso(db))!.priorities).toEqual(['biceps', 'calves']);
+  });
+
+  it('an in-progress session blocks the rebuild', async () => {
+    const db = await setup(24);
+    const meso = (await getActiveMeso(db))!;
+    const preview = await previewRebuild(db, day(1));
+    await setMeta(db, DRAFT_KEY, { mesoId: meso.id, session: meso.sessions[0], prescriptions: [], readiness: 3, entries: [] });
+    const blocked = await previewRebuild(db, day(1));
+    expect(blocked.ok).toBe(false);
+    if (!blocked.ok) expect(blocked.reason).toMatch(/in progress/);
+    expect(preview.ok).toBe(true);
+    if (preview.ok) expect((await applyRebuild(db, preview.preview)).ok).toBe(false); // re-checked on apply
+    expect((await getActiveMeso(db))!.rebuilds).toBeUndefined();
+  });
+
+  it('merge/replay still works across a rebuilt cycle (a log made elsewhere before the rebuild)', async () => {
+    const a = await setup(24);
+    await logTwo(a);
+    const b = freshDb();
+    await writeSnapshot(b, await readSnapshot(a));
+    // Device B logs the next session of the old plan; device A rebuilds meanwhile.
+    const mesoB = (await getActiveMeso(b))!;
+    const sB = nextPlannedSession(mesoB, await getLogs(b, mesoB.id))!;
+    const rx = await prescribeSession(b, sB, { now: day(6) });
+    await completeSession(b, { id: 'b1', meso: mesoB, session: sB, prescriptions: rx, sets: fixedSets(rx.map((p) => p.exerciseId), 62.5, 8), now: day(6) });
+    await updateProfile(a, { priorities: ['chest'] }, day(5));
+    await rebuild(a, day(5));
+    const { result } = mergeSnapshots(await readSnapshot(a), await readSnapshot(b));
+    // The rebuilt cycle wins, but B's log still replays through the retired session.
+    expect(result.mesocycles.find((m) => m.id === mesoB.id)!.rebuilds).toBe(1);
+    expect(result.logs.some((l) => l.id === 'b1')).toBe(true);
+    expect(sort(result.lifts)).toEqual(sort((await readSnapshot(b)).lifts));
   });
 });
