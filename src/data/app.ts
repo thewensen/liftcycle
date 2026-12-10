@@ -1,13 +1,13 @@
 // Application services: glue between the pure engine and IndexedDB.
 import {
-  canDo, detectWeaknesses, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
+  ALL_GROUPS, blendParams, canDo, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
   normaliseEquipment, normaliseGoals, planNextCycle, prescribe, substitute, swapPlanned, updateLiftState,
 } from '../engine';
 import type {
-  CycleChange, EquipmentProfile, Goals, LiftState, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
+  CycleChange, EquipmentProfile, Goals, LiftState, MuscleGroup, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
   Track, Weakness,
 } from '../engine';
-import { getEquipment } from './backup';
+import { getEquipment, replayLiftStates } from './backup';
 import type { Review, StoredProfile } from './backup';
 import { DEFAULT_SETTINGS, DRAFT_KEY, SETTINGS_KEY } from './db';
 import type { LiftCycleDB, Settings } from './db';
@@ -192,7 +192,11 @@ export interface ReviewDraft {
   next: Mesocycle;
 }
 
-export async function draftReview(db: LiftCycleDB, opts: { goals?: Goals; now: string; nextId: string }): Promise<ReviewDraft | null> {
+/**
+ * Draft the end-of-cycle review. `skip` lists weakness evidence lines the user switched off: those
+ * weaknesses are not acted on (their changes disappear) but are still reported.
+ */
+export async function draftReview(db: LiftCycleDB, opts: { goals?: Goals; now: string; nextId: string; skip?: string[] }): Promise<ReviewDraft | null> {
   const prev = await getActiveMeso(db);
   const profile = await getProfile(db);
   if (!prev || !profile) return null;
@@ -204,7 +208,8 @@ export async function draftReview(db: LiftCycleDB, opts: { goals?: Goals; now: s
   const weaknesses = detectWeaknesses({ meso: prev, logs, liftStates: lifts, goals, novice });
   const { meso: next, changes } = planNextCycle({
     prev, goals, daysPerWeek: profile.daysPerWeek, defaultTrack: initialTrack(profile.experienceMonths),
-    liftStates: lifts, weaknesses, id: opts.nextId, now: opts.now, equipment: getEquipment(profile),
+    liftStates: lifts, weaknesses: weaknesses.filter((w) => !opts.skip?.includes(w.evidence)), id: opts.nextId, now: opts.now,
+    equipment: getEquipment(profile),
   });
   return { prev, weaknesses, changes, next };
 }
@@ -271,4 +276,113 @@ export async function updateEquipment(db: LiftCycleDB, eq: EquipmentProfile, opt
     swapped[id] = to;
   }
   return swapped;
+}
+
+// ---- Read models for Today, Cycle, Progress and the session summary ----
+
+export async function getAllLogs(db: LiftCycleDB): Promise<LoggedSession[]> {
+  return (await db.logs.toArray()).sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+/** Prescriptions for every session of a cycle with today's lift states (future weeks are estimates). */
+export async function prescribeCycle(db: LiftCycleDB, meso: Mesocycle, now: string): Promise<Record<string, Prescription[]>> {
+  const eq = await loadEquipment(db);
+  const ids = [...new Set(meso.sessions.flatMap((s) => s.exercises.map((e) => e.exerciseId)))];
+  const states = await liftStatesFor(db, ids, now, eq);
+  return Object.fromEntries(meso.sessions.map((s) => [s.id, s.exercises.map((e) => prescribe(e, states.get(e.exerciseId)!, { deload: s.deload }, eq))]));
+}
+
+/** Heaviest working-set load last logged per exercise (for "+2.5" change markers). */
+export function lastLoads(logs: LoggedSession[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const l of [...logs].sort((a, b) => (a.date < b.date ? -1 : 1))) {
+    const top: Record<string, number> = {};
+    for (const s of l.sets) if (!s.warmup) top[s.exerciseId] = Math.max(top[s.exerciseId] ?? 0, s.load);
+    Object.assign(out, top);
+  }
+  return out;
+}
+
+/** Best e1RM of a set list (working sets, RIR assumed 2 when not given). */
+export function bestE1rm(sets: LoggedSet[]): number | null {
+  let best: number | null = null;
+  for (const s of sets) {
+    if (s.warmup || s.override) continue;
+    const e = estimate1RM(s.load, s.reps, s.rir ?? 2);
+    if (e !== null && (best === null || e > best)) best = e;
+  }
+  return best;
+}
+
+export interface PR { exerciseId: string; kind: 'e1rm' | 'load'; value: number; previous: number }
+
+/**
+ * New bests in `sets` versus earlier logs: estimated max and heaviest working load per exercise.
+ * Only exercises with earlier history count (a first session is a baseline, not a PR).
+ */
+export function findPRs(previous: LoggedSession[], sets: LoggedSet[]): PR[] {
+  const out: PR[] = [];
+  for (const id of [...new Set(sets.map((s) => s.exerciseId))]) {
+    const before = previous.flatMap((l) => l.sets).filter((s) => s.exerciseId === id && !s.warmup);
+    const now = sets.filter((s) => s.exerciseId === id && !s.warmup);
+    if (!before.length || !now.length) continue;
+    const e0 = bestE1rm(before);
+    const e1 = bestE1rm(now);
+    if (e0 !== null && e1 !== null && e1 > e0 + 1e-6) out.push({ exerciseId: id, kind: 'e1rm', value: e1, previous: e0 });
+    const l0 = Math.max(...before.map((s) => s.load));
+    const l1 = Math.max(...now.filter((s) => !s.override).map((s) => s.load), 0);
+    if (l1 > l0 && l1 > 0) out.push({ exerciseId: id, kind: 'load', value: l1, previous: l0 });
+  }
+  return out;
+}
+
+/**
+ * Hard sets per muscle per week over logs dated in [from, to): primary movers count 1, secondary
+ * 0.5; sets with more than 4 reps left and warm-ups do not count.
+ */
+export function weeklySetsByMuscle(logs: LoggedSession[], from: string, to: string): Record<MuscleGroup, number> {
+  const out = Object.fromEntries(ALL_GROUPS.map((g) => [g, 0])) as Record<MuscleGroup, number>;
+  const weeks = Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / (7 * 86400000)));
+  for (const l of logs) {
+    if (l.date < from || l.date >= to) continue;
+    for (const s of l.sets) {
+      if (s.warmup || (s.rir !== undefined && s.rir > 4)) continue;
+      for (const m of getExercise(s.exerciseId).muscles) out[m.group] += m.weight;
+    }
+  }
+  for (const g of ALL_GROUPS) out[g] = Math.round((out[g] / weeks) * 10) / 10;
+  return out;
+}
+
+/** Weekly hard-set target band per muscle for the goals. */
+export function setsTarget(goals: Goals): [number, number] {
+  return blendParams(normaliseGoals(goals)).setsBand;
+}
+
+/** Delete a logged session and recompute lift states from the remaining logs. Returns the log for undo. */
+export async function deleteLog(db: LiftCycleDB, id: string, now: string): Promise<LoggedSession | null> {
+  const log = await db.logs.get(id);
+  if (!log) return null;
+  await db.logs.delete(id);
+  await recomputeLifts(db, now);
+  return log;
+}
+
+export async function restoreLog(db: LiftCycleDB, log: LoggedSession, now: string): Promise<void> {
+  await db.logs.put(log);
+  await recomputeLifts(db, now);
+}
+
+async function recomputeLifts(db: LiftCycleDB, now: string) {
+  const [lifts, logs, mesos, profile] = await Promise.all([db.lifts.toArray(), db.logs.toArray(), db.mesocycles.toArray(), getProfile(db)]);
+  const replayed = replayLiftStates(lifts, logs, mesos, profile).map((l, i) => (l === lifts[i] ? l : { ...l, updatedAt: now }));
+  await db.lifts.bulkPut(replayed);
+}
+
+export async function updateProfile(db: LiftCycleDB, patch: Partial<Pick<StoredProfile, 'goals' | 'daysPerWeek' | 'healthFlag' | 'bodyweight'>>, now: string): Promise<StoredProfile | null> {
+  const p = await getProfile(db);
+  if (!p) return null;
+  const next = { ...p, ...patch, goals: patch.goals ? normaliseGoals(patch.goals) : p.goals, updatedAt: now };
+  await db.kv.put({ key: 'profile', value: next });
+  return next;
 }

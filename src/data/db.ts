@@ -13,10 +13,12 @@ export interface Settings {
   restDefaults: { main: number; accessory: number };
   /** Tone and vibration when the rest timer ends. */
   sound: boolean;
+  /** Preferred session length in minutes (asked at onboarding). */
+  sessionMinutes: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  units: 'kg', theme: 'system', restDefaults: { main: 150, accessory: 90 }, sound: true,
+  units: 'kg', theme: 'system', restDefaults: { main: 150, accessory: 90 }, sound: true, sessionMinutes: 60,
 };
 
 const STORES = {

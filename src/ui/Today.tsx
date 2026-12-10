@@ -1,30 +1,58 @@
 import { useEffect, useState } from 'react';
+import { AlertTriangle, CalendarCheck, Feather, Play, Trophy } from 'lucide-react';
 import { getExercise, isStalled, shouldReactiveDeload } from '../engine';
 import type { LoggedSession, Mesocycle, PlannedSession, Prescription } from '../engine';
-import { getActiveMeso, getLogs, nextPlannedSession, prescribeSession } from '../data/app';
+import {
+  DRAFT_KEY, getActiveMeso, getAllLogs, getLogs, getProfile, lastLoads, nextPlannedSession, prescribeSession,
+} from '../data/app';
+import type { StoredProfile } from '../data/backup';
+import { getMeta, setMeta } from '../data/db';
 import { db } from '../data/instance';
-import type { Draft } from './Session';
-import { kg } from './util';
+import { Badge, Button, Card, EmptyState, Notice, Sheet, Skeleton } from './components';
+import { setsReps } from './copy';
+import { newDraft } from './session/draft';
+import type { Draft } from './session/draft';
+import { daysAgo, useUnits } from './util';
 
-const MODEL_LABEL = { lp: 'Beginner linear progression', dup: 'Undulating (heavy and moderate days)', block: 'Strength block' };
+const FACES = [
+  { v: 1, label: 'Rough' }, { v: 2, label: 'Low' }, { v: 3, label: 'OK' }, { v: 4, label: 'Good' }, { v: 5, label: 'Great' },
+];
+const NUDGE_KEY = 'backupNudgeUntil';
 
-export function Today({ onStart, onReview }: { onStart: (d: Draft) => void; onReview: () => void }) {
+/** Minutes estimate: about 2.5 min per working set plus 5 min warm-up. */
+const minutesFor = (rx: Prescription[]) => Math.round((5 + rx.reduce((a, p) => a + p.sets, 0) * 2.5) / 5) * 5;
+
+/** Today (spec 3.2). */
+export function Today({ draft, onStart, onReview, onChanged }: {
+  draft: Draft | null; onStart: (d: Draft) => void; onReview: () => void; onChanged: () => void;
+}) {
+  const u = useUnits();
   const [meso, setMeso] = useState<Mesocycle | null>(null);
+  const [profile, setProfile] = useState<StoredProfile | null>(null);
   const [logs, setLogs] = useState<LoggedSession[]>([]);
+  const [last, setLast] = useState<Record<string, number>>({});
+  const [lastDate, setLastDate] = useState<string | null>(null);
   const [rx, setRx] = useState<Prescription[]>([]);
-  const [readiness, setReadiness] = useState(3);
+  const [readiness, setReadiness] = useState<number | null>(null);
   const [deloadNow, setDeloadNow] = useState(false);
   const [suggestion, setSuggestion] = useState<string | null>(null);
+  const [nudge, setNudge] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   const session: PlannedSession | null = meso ? nextPlannedSession(meso, logs) : null;
   const effective = session ? { ...session, deload: session.deload || deloadNow } : null;
-  const lightDay = readiness <= 2 && !effective?.deload;
+  const lightDay = readiness !== null && readiness <= 2 && !effective?.deload;
 
-  useEffect(() => {
-    (async () => {
-      const m = await getActiveMeso(db);
+  async function load() {
+    setError(false);
+    try {
+      const [m, p, all] = await Promise.all([getActiveMeso(db), getProfile(db), getAllLogs(db)]);
       setMeso(m);
+      setProfile(p);
+      setLast(lastLoads(all));
+      setLastDate(all.length ? all[all.length - 1].date : null);
       if (m) {
         const l = await getLogs(db, m.id);
         setLogs(l);
@@ -34,63 +62,174 @@ export function Today({ onStart, onReview }: { onStart: (d: Draft) => void; onRe
         const r = shouldReactiveDeload({ stalledLifts: stalled, recentReadiness: recent, painFlaggedExercises: lifts.filter((s) => s.painFlag).length });
         setSuggestion(m.model !== 'lp' ? r.reason : null);
       }
-      setLoaded(true);
-    })();
-  }, []);
+      const lastBackup = await getMeta<string>(db, 'lastBackupAt');
+      const until = await getMeta<string>(db, NUDGE_KEY);
+      const stale = !lastBackup || Date.now() - Date.parse(lastBackup) > 14 * 86400000;
+      setNudge(stale && all.length > 0 && (!until || Date.parse(until) < Date.now()));
+    } catch {
+      setError(true);
+    }
+    setLoaded(true);
+  }
+  useEffect(() => { load(); }, []);
 
   useEffect(() => {
     if (!effective) return;
-    prescribeSession(db, effective, { lightDay, now: new Date().toISOString() }).then(setRx);
+    prescribeSession(db, effective, { lightDay, now: new Date().toISOString() }).then(setRx).catch(() => setError(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.id, deloadNow, lightDay]);
 
-  if (!loaded) return <main className="screen"><p className="muted">Loading…</p></main>;
-  if (!meso) return <main className="screen"><p>No active plan.</p></main>;
+  async function discard() {
+    await db.kv.delete(DRAFT_KEY);
+    setConfirmDiscard(false);
+    onChanged();
+  }
+
+  async function dismissNudge() {
+    await setMeta(db, NUDGE_KEY, new Date(Date.now() + 7 * 86400000).toISOString());
+    setNudge(false);
+  }
+
+  if (error) {
+    return (
+      <main className="app">
+        <h1>Today</h1>
+        <Notice tone="danger" title="Couldn't load your plan." action={<Button onClick={load}>Try again</Button>}>Your data is safe on this device.</Notice>
+      </main>
+    );
+  }
+  if (!loaded) return <main className="app"><Skeleton /></main>;
+  if (!meso) {
+    return (
+      <main className="app">
+        <EmptyState icon={<CalendarCheck aria-hidden />} title="No active plan" help="Start a new cycle to get today's session."
+          action={<Button variant="primary" onClick={onReview}>Start a new cycle</Button>} />
+      </main>
+    );
+  }
 
   const doneCount = new Set(logs.map((l) => l.plannedSessionId)).size;
+  const healthRow = profile?.healthFlag && (
+    <div className="row mt12 warn-text" role="note"><AlertTriangle size={18} aria-hidden /><span className="small">Health check flagged: your plan stays conservative. Clear it in Settings.</span></div>
+  );
+  const backupCard = nudge && (
+    <div className="mt12"><Notice tone="info" title="Back up your training" action={<div className="row"><a className="btn sm primary" href="#/settings">Back up now</a><Button size="sm" variant="ghost" onClick={dismissNudge}>Not now</Button></div>}>
+      Your data lives only on this phone. A backup file keeps it safe.
+    </Notice></div>
+  );
+
+  // Resume an in-progress session
+  if (draft) {
+    const done = draft.entries.filter((e) => e.done).length;
+    return (
+      <main className="app">
+        <p className="eyebrow">Week {draft.session.week} · Day {draft.session.day}</p>
+        <h1>Today</h1>
+        <Card hero>
+          <p className="eyebrow">Session in progress</p>
+          <h2 className="num" style={{ fontSize: 24, margin: '4px 0 12px' }}>{done} of {draft.entries.length} sets</h2>
+          <div className="progress" aria-hidden><i style={{ width: `${(done / Math.max(1, draft.entries.length)) * 100}%` }} /></div>
+          <div className="row mt16">
+            <button type="button" className="btn lg grow" style={{ background: 'var(--accent-ink)', color: 'var(--accent)' }} onClick={() => onStart(draft)}><Play aria-hidden />Resume</button>
+          </div>
+        </Card>
+        <Button variant="ghost" block className="mt12" onClick={() => setConfirmDiscard(true)}>Discard session</Button>
+        {healthRow}
+        {confirmDiscard && (
+          <Sheet title="Discard this session?" onClose={() => setConfirmDiscard(false)} actions={<Button variant="danger" block onClick={discard}>Discard</Button>}>
+            <p className="muted">The sets you've logged today won't be saved.</p>
+          </Sheet>
+        )}
+      </main>
+    );
+  }
+
+  // Cycle complete
+  if (!session) {
+    return (
+      <main className="app">
+        <p className="eyebrow">Cycle {meso.index}</p>
+        <h1>Today</h1>
+        <Card hero>
+          <Trophy size={32} aria-hidden />
+          <h2 style={{ fontSize: 24, margin: '8px 0 4px' }}>Cycle {meso.index} done. Nice work.</h2>
+          <p className="muted">See how it went and get a better next cycle.</p>
+          <button type="button" className="btn lg block mt16" style={{ background: 'var(--accent-ink)', color: 'var(--accent)' }} onClick={onReview}>See your review</button>
+        </Card>
+        {backupCard}
+        {healthRow}
+      </main>
+    );
+  }
+
+  const name = (() => {
+    const ids = effective!.exercises.map((e) => getExercise(e.exerciseId));
+    const lower = ids.filter((e) => e.lower).length;
+    return lower === ids.length ? 'Lower body' : lower === 0 ? 'Upper body' : 'Full body';
+  })();
 
   return (
-    <main className="screen">
-      <p className="eyebrow">Cycle {meso.index} · {MODEL_LABEL[meso.model]}{meso.blockPhase ? ` (${meso.blockPhase})` : ''}</p>
-      <div className="progress" aria-label={`${doneCount} of ${meso.sessions.length} sessions done`}>
-        <div style={{ width: `${(doneCount / meso.sessions.length) * 100}%` }} />
+    <main className="app" style={{ paddingBottom: 190 }}>
+      <p className="eyebrow num">Week {session.week} · Day {session.day}</p>
+      <div className="row between">
+        <h1>{name}</h1>
+        {effective!.deload && <Badge tone="light" icon={<Feather size={16} aria-hidden />}>Deload</Badge>}
+        {lightDay && <Badge tone="light" icon={<Feather size={16} aria-hidden />}>Light day</Badge>}
       </div>
-      <p className="muted">{doneCount} of {meso.sessions.length} sessions done</p>
+      <p className="muted num">{rx.length} exercises · about {minutesFor(rx)} min · {doneCount} of {meso.sessions.length} sessions done</p>
+      {lastDate && <p className="muted">Last trained {daysAgo(lastDate)}. {Date.now() - Date.parse(lastDate) > 5 * 86400000 ? 'Pick up where you left off.' : ''}</p>}
+      {healthRow}
 
-      {!session ? (
-        <section className="card">
-          <h1>Cycle complete</h1>
-          <p>Nice work. Review how it went and get your next cycle.</p>
-          <button className="primary" onClick={onReview}>Review cycle</button>
-        </section>
-      ) : (
-        <section>
-          <h1>Week {session.week}, day {session.day}{effective?.deload ? ' · Deload' : ''}</h1>
-          {suggestion && !session.deload && (
-            <div className="card warn">
-              <p>Consider a lighter week: {suggestion.toLowerCase()}.</p>
-              <label className="check"><input type="checkbox" checked={deloadNow} onChange={(e) => setDeloadNow(e.target.checked)} /><span>Make this a deload session</span></label>
-            </div>
-          )}
-          <label className="field">
-            <span>How do you feel today? <b>{readiness}/5</b></span>
-            <input type="range" min={1} max={5} value={readiness} onChange={(e) => setReadiness(Number(e.target.value))} />
-          </label>
-          {lightDay && <p className="card">Low readiness: today is a lighter day (one set fewer, a little further from failure).</p>}
-          <ul className="list">
-            {rx.map((p) => (
-              <li key={p.exerciseId}>
-                <b>{getExercise(p.exerciseId).name}</b>
-                <span>{p.sets} × {p.scheme === 'dp' ? `${p.repMin}–${p.repMax}` : p.reps} @ {kg(p.load)} · RIR {p.targetRir}</span>
-              </li>
-            ))}
-          </ul>
-          <button className="primary" disabled={!rx.length} onClick={() => onStart({ mesoId: meso.id, session: effective!, prescriptions: rx, readiness, entries: [] })}>
-            Start session
-          </button>
-          <button className="link" onClick={onReview}>End this cycle early and review</button>
-        </section>
+      {effective!.deload && (
+        <div className="mt12"><Notice tone="light" title="Deload week: half the sets, a bit lighter.">An easy week so you recover and come back stronger.</Notice></div>
       )}
+      {suggestion && !session.deload && (
+        <div className="mt12">
+          <Notice tone="warn" title="Consider an easier session" action={
+            <label className="check"><input type="checkbox" checked={deloadNow} onChange={(e) => setDeloadNow(e.target.checked)} /><span>Make this a deload session</span></label>
+          }>{suggestion}.</Notice>
+        </div>
+      )}
+
+      <Card className="mt12">
+        <h3>How are you feeling?</h3>
+        <div className="faces mt12" role="group" aria-label="Readiness">
+          {FACES.map((f) => (
+            <button type="button" key={f.v} aria-pressed={readiness === f.v} onClick={() => setReadiness(readiness === f.v ? null : f.v)}>
+              <b className="num">{f.v}</b>{f.label}
+            </button>
+          ))}
+        </div>
+        {lightDay && <div className="mt12"><Notice tone="light" title="Light day">We'll drop a set and leave an extra rep in the tank.</Notice></div>}
+      </Card>
+
+      <Card className="mt12">
+        <h3>Exercises</h3>
+        <div>
+          {rx.map((p) => {
+            const ex = getExercise(p.exerciseId);
+            const prev = last[p.exerciseId];
+            const diff = prev !== undefined && p.load > 0 ? Math.round((p.load - prev) * 100) / 100 : 0;
+            return (
+              <div key={p.exerciseId} className="ex-row">
+                <div><b>{ex.name}</b><div className="muted num">{setsReps(p)}</div></div>
+                <div className="r num">
+                  {p.load > 0 ? <b>{u.fmt(p.load)}</b> : <span className="muted">Bodyweight</span>}
+                  {diff > 0 && <div className="go-text small">+{u.num(diff)}</div>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+      {backupCard}
+
+      <div className="footer above-tabs"><div className="inner">
+        <Button variant="primary" size="lg" block disabled={!rx.length} icon={<Play aria-hidden />}
+          onClick={() => onStart(newDraft({ mesoId: meso.id, session: effective!, prescriptions: rx, readiness: readiness ?? 3, lightDay }, new Date().toISOString()))}>
+          Start session
+        </Button>
+      </div></div>
     </main>
   );
 }

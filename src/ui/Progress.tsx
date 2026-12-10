@@ -1,42 +1,163 @@
 import { useEffect, useState } from 'react';
-import { getExercise } from '../engine';
-import type { LiftState } from '../engine';
+import { LineChart as LineIcon, Trash2 } from 'lucide-react';
+import { estimate1RM, getExercise, isStalled, MAIN_LIFTS } from '../engine';
+import type { LiftState, LoggedSession, Mesocycle } from '../engine';
+import { bestE1rm, deleteLog, getActiveMeso, getAllLogs, getProfile, restoreLog, setsTarget, weeklySetsByMuscle } from '../data/app';
+import type { StoredProfile } from '../data/backup';
 import { db } from '../data/instance';
-import { kg } from './util';
+import { LineChart } from './charts/LineChart';
+import { Radar } from './charts/Radar';
+import { VolumeBars, muscleName } from './charts/VolumeBars';
+import { Badge, Button, Card, EmptyState, Notice, Segmented, Sheet, Skeleton, useToast } from './components';
+import { fmtShort, useUnits } from './util';
 
-export function Progress() {
+const SHORT: Record<string, string> = { squat: 'Squat', bench: 'Bench', deadlift: 'Deadlift', ohp: 'OHP', row: 'Row' };
+const DAY = 86400000;
+
+/** Progress (spec 3.6, mockup progress.html). */
+export function Progress({ onGoToday }: { onGoToday: () => void }) {
+  const u = useUnits();
+  const toast = useToast();
   const [lifts, setLifts] = useState<LiftState[] | null>(null);
-  useEffect(() => { db.lifts.toArray().then(setLifts); }, []);
-  if (!lifts) return <main className="screen"><p className="muted">Loading…</p></main>;
-  const main = lifts.filter((l) => getExercise(l.exerciseId).main);
-  const acc = lifts.filter((l) => !getExercise(l.exerciseId).main);
+  const [logs, setLogs] = useState<LoggedSession[]>([]);
+  const [mesos, setMesos] = useState<Mesocycle[]>([]);
+  const [profile, setProfile] = useState<StoredProfile | null>(null);
+  const [active, setActive] = useState<Mesocycle | null>(null);
+  const [lift, setLift] = useState<string | null>(null);
+  const [range, setRange] = useState<'week' | 'avg4'>('week');
+  const [tables, setTables] = useState<Record<string, boolean>>({});
+  const [open, setOpen] = useState<LoggedSession | null>(null);
+
+  async function load() {
+    const [l, g, m, p, a] = await Promise.all([db.lifts.toArray(), getAllLogs(db), db.mesocycles.toArray(), getProfile(db), getActiveMeso(db)]);
+    setLifts(l); setLogs(g); setMesos(m); setProfile(p); setActive(a);
+  }
+  useEffect(() => { load(); }, []);
+
+  if (!lifts) return <main className="app"><h1>Progress</h1><Skeleton blocks={[48, 220, 260]} /></main>;
+  if (!logs.length) {
+    return <main className="app"><h1>Progress</h1><EmptyState icon={<LineIcon aria-hidden />} title="Log your first session to see progress here" action={<Button variant="primary" onClick={onGoToday}>Go to Today</Button>} /></main>;
+  }
+
+  const trained = lifts.filter((l) => l.e1rmHistory.length > 0 && (getExercise(l.exerciseId).main || (MAIN_LIFTS as readonly string[]).includes(l.exerciseId)));
+  const cur = trained.find((l) => l.exerciseId === lift) ?? trained[0];
+  const toggle = (k: string) => setTables({ ...tables, [k]: !tables[k] });
+
+  // e1RM series with the source set for each point
+  const points = (cur?.e1rmHistory ?? []).map((h) => {
+    const log = logs.find((l) => l.date === h.date);
+    const sets = log?.sets.filter((s) => s.exerciseId === cur!.exerciseId && !s.warmup) ?? [];
+    const best = sets.reduce<(typeof sets)[number] | null>((b, s) => ((estimate1RM(s.load, s.reps, s.rir ?? 2) ?? 0) > (b ? estimate1RM(b.load, b.reps, b.rir ?? 2) ?? 0 : 0) ? s : b), null);
+    return { date: h.date, value: Math.round(h.value * 2) / 2, note: best ? `from ${u.num(best.load)} × ${best.reps}${best.rir !== undefined ? `, ${best.rir} left` : ''}` : undefined };
+  });
+  const sessionsById = new Map(mesos.flatMap((m) => m.sessions.map((s) => [s.id, s])));
+  const bands = logs.filter((l) => sessionsById.get(l.plannedSessionId)?.deload).map((l) => [l.date, new Date(Date.parse(l.date) + DAY).toISOString()] as [string, string]);
+  const change = points.length > 1 ? points[points.length - 1].value - points[0].value : 0;
+  const weeksSpan = points.length > 1 ? Math.max(1, Math.round((Date.parse(points[points.length - 1].date) - Date.parse(points[0].date)) / (7 * DAY))) : 0;
+  const rough = cur?.track === 'novice';
+  const stalled = cur && isStalled(cur, cur.track === 'novice' ? 'lp' : 'dup');
+
+  // Anchor to the latest session so a break from training doesn't blank the chart.
+  const endMs = Date.parse(logs[logs.length - 1].date) + DAY;
+  const end = new Date(endMs).toISOString();
+  const vol = weeklySetsByMuscle(logs, new Date(endMs - (range === 'week' ? 7 : 28) * DAY).toISOString(), end);
+  const goals = profile?.goals ?? { hyp: 1, str: 0, fit: 0, fat: 0 };
+  const target = setsTarget(goals);
+
+  // Retention for lean-out goals
+  const retention = goals.fat > 0 && active ? Object.entries(active.startE1rm).map(([id, start]) => (lifts.find((l) => l.exerciseId === id)?.e1rm ?? start) / start) : [];
+  const kept = retention.length ? Math.round((retention.reduce((a, b) => a + b, 0) / retention.length) * 100) : null;
+
+  // PRs: best estimated max per exercise
+  const prs = [...new Set(logs.flatMap((l) => l.sets.map((s) => s.exerciseId)))].map((id) => {
+    let best = 0; let date = '';
+    for (const l of logs) { const e = bestE1rm(l.sets.filter((s) => s.exerciseId === id)); if (e && e > best) { best = e; date = l.date; } }
+    return { id, best, date };
+  }).filter((p) => p.best > 0).sort((a, b) => b.best - a.best).slice(0, 8);
+
+  async function remove(l: LoggedSession) {
+    setOpen(null);
+    const gone = await deleteLog(db, l.id, new Date().toISOString());
+    await load();
+    toast({ message: 'Session deleted', undo: async () => { if (gone) { await restoreLog(db, gone, new Date().toISOString()); load(); } } });
+  }
+
   return (
-    <main className="screen">
+    <main className="app">
       <h1>Progress</h1>
-      <h2>Main lifts</h2>
-      <table className="table">
-        <thead><tr><th>Lift</th><th>Est. 1RM</th><th>Last load</th><th>Track</th></tr></thead>
-        <tbody>
-          {main.map((l) => (
-            <tr key={l.exerciseId}>
-              <td>{getExercise(l.exerciseId).name}{l.painFlag ? ' (pain)' : ''}</td>
-              <td>{l.e1rm ? `${kg(Math.round(l.e1rm * 2) / 2)}${l.track === 'novice' ? ' (rough)' : ''}` : '–'}</td>
-              <td>{kg(l.workingLoad)}</td>
-              <td>{l.track === 'novice' ? 'Beginner' : 'Main'}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {acc.length > 0 && (
+      {kept !== null && <div className="mt8"><Notice tone={kept >= 95 ? 'go' : 'warn'} title={`Strength kept: ${kept}%`}>Compared with the start of this cycle.</Notice></div>}
+
+      {trained.length > 0 && cur ? (
         <>
-          <h2>Accessories</h2>
-          <table className="table">
-            <thead><tr><th>Exercise</th><th>Working load</th></tr></thead>
-            <tbody>{acc.map((l) => <tr key={l.exerciseId}><td>{getExercise(l.exerciseId).name}</td><td>{kg(l.workingLoad)}</td></tr>)}</tbody>
-          </table>
+          <div className="mt12"><Segmented scroll label="Lift" value={cur.exerciseId} onChange={setLift}
+            options={trained.map((l) => ({ value: l.exerciseId, label: SHORT[l.exerciseId] ?? getExercise(l.exerciseId).name }))} /></div>
+          <Card className="mt12">
+            <p className="eyebrow">Estimated max</p>
+            <div className="row" style={{ alignItems: 'baseline', gap: 10 }}>
+              <span className="display num">{u.fmt(points[points.length - 1].value)}</span>
+              {change !== 0 && <Badge tone={change > 0 ? 'go' : 'warn'}>{change > 0 ? '+' : ''}{u.fmt(change)} · {weeksSpan} wk{weeksSpan === 1 ? '' : 's'}</Badge>}
+              {rough && <Badge>rough</Badge>}
+            </div>
+            {tables.e1rm ? (
+              <table className="data-table num mt8"><thead><tr><th>Date</th><th>Estimated max</th></tr></thead>
+                <tbody>{points.map((p) => <tr key={p.date}><td>{fmtShort(p.date)}</td><td>{u.fmt(p.value)}</td></tr>)}</tbody></table>
+            ) : (
+              <LineChart points={points} bands={bands} rough={rough} fmt={u.fmt}
+                label={`${getExercise(cur.exerciseId).name} estimated max ${points.length > 1 ? `went from ${u.fmt(points[0].value)} to ${u.fmt(points[points.length - 1].value)}` : `is ${u.fmt(points[0].value)}`}`} />
+            )}
+            {points.length < 3 && <p className="muted small">A trend needs about 3 sessions.</p>}
+            <p className="muted mt8">Estimated from your sets. It's not a tested max.</p>
+            <button type="button" className="link" onClick={() => toggle('e1rm')}>{tables.e1rm ? 'Show as chart' : 'Show as table'}</button>
+          </Card>
+          {stalled && <div className="mt12"><Notice tone="warn" title={`${SHORT[cur.exerciseId] ?? getExercise(cur.exerciseId).name} hasn't moved in a few weeks.`}>Your review will suggest a fix.</Notice></div>}
         </>
+      ) : <p className="muted mt12">Your estimated max appears once a main lift has a few sessions.</p>}
+
+      <Card className="mt12 stack">
+        <div className="row between"><h3>Weekly sets per muscle</h3></div>
+        <Segmented label="Period" value={range} onChange={setRange} options={[{ value: 'week', label: 'Latest week' }, { value: 'avg4', label: 'Last 4 weeks avg' }]} />
+        <VolumeBars data={vol} target={target} />
+        <p className="muted small">Green band: {target[0]}–{target[1]} sets a week for your goals.</p>
+      </Card>
+
+      <Card className="mt12">
+        <h3>Balance</h3>
+        {tables.radar ? (
+          <ul className="list mt8">{Object.entries(vol).map(([g, v]) => <li key={g} className="row between" style={{ minHeight: 40 }}><span>{muscleName(g as never)}</span><span className="num">{Math.round((v / target[0]) * 100)}% of target</span></li>)}</ul>
+        ) : <Radar data={vol} target={target[0]} />}
+        <button type="button" className="link" onClick={() => toggle('radar')}>{tables.radar ? 'Show as chart' : 'Show as list'}</button>
+      </Card>
+
+      {prs.length > 0 && (
+        <section className="mt24">
+          <h3>Best estimated max</h3>
+          <Card flush className="mt8"><ul className="list">{prs.map((p) => (
+            <li key={p.id} className="list-row"><span className="grow">{getExercise(p.id).name}</span><span className="num"><b>{u.fmt(Math.round(p.best * 2) / 2)}</b> <span className="muted small">{fmtShort(p.date)}</span></span></li>
+          ))}</ul></Card>
+        </section>
       )}
-      <p className="muted">Estimated 1RM is calculated from your logged sets and reps in reserve. It is not a tested max.</p>
+
+      <section className="mt24">
+        <h3>History</h3>
+        <Card flush className="mt8"><ul className="list">{[...logs].reverse().slice(0, 30).map((l) => {
+          const s = sessionsById.get(l.plannedSessionId);
+          return (
+            <li key={l.id}><button type="button" className="list-row" onClick={() => setOpen(l)}>
+              <span className="grow">{fmtShort(l.date)}{s ? ` · Week ${s.week} day ${s.day}` : ''}</span>
+              <span className="val num">{l.sets.length} sets</span>
+            </button></li>
+          );
+        })}</ul></Card>
+      </section>
+
+      {open && (
+        <Sheet title={`Session ${fmtShort(open.date)}`} onClose={() => setOpen(null)}
+          actions={<Button variant="danger-soft" block icon={<Trash2 size={20} aria-hidden />} onClick={() => remove(open)}>Delete session</Button>}>
+          <ul className="list">{open.sets.map((s, i) => (
+            <li key={i} className="row between num" style={{ minHeight: 40 }}><span>{getExercise(s.exerciseId).name}</span><span className="muted">{s.load > 0 ? `${u.fmt(s.load)} × ${s.reps}` : `${s.reps} reps`}{s.rir !== undefined ? ` · ${s.rir} left` : ''}</span></li>
+          ))}</ul>
+        </Sheet>
+      )}
     </main>
   );
 }

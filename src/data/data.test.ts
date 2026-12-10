@@ -7,7 +7,8 @@ import { DEFAULT_SETTINGS, DRAFT_KEY, getMeta, LiftCycleDB, readSnapshot, setMet
 import { BackupError, logsToCsv, mergeSnapshots, parseBackup, SCHEMA_VERSION, toBackup } from './backup';
 import type { Snapshot } from './backup';
 import {
-  acceptReview, baselineLifts, completeSession, draftReview, finishDraft, getActiveMeso, getEquipment, getLogs, getProfile,
+  acceptReview, baselineLifts, completeSession, deleteLog, draftReview, findPRs, finishDraft, lastLoads, prescribeCycle,
+  restoreLog, setsTarget, weeklySetsByMuscle, getActiveMeso, getEquipment, getLogs, getProfile,
   getSettings, impossibleInActive, nextPlannedSession, onboard, prescribeSession, prescribeSwap, saveSettings, swapForCycle,
   updateEquipment,
 } from './app';
@@ -388,5 +389,67 @@ describe('equipment in the app', () => {
     expect(rx.exerciseId).toBe('db_bench');
     expect(rx.scheme).toBe('dp');
     expect(rx.sets).toBe(pe.sets - 1);
+  });
+});
+
+describe('read models', () => {
+  const L = (id: string, date: string, sets: LoggedSet[]) => ({ id, mesoId: 'm', plannedSessionId: id, date, updatedAt: date, sets });
+
+  it('findPRs reports new best estimated max and load, not first sessions', () => {
+    const prev = [L('a', day(1), [{ exerciseId: 'squat', load: 100, reps: 5, rir: 2 }])];
+    const prs = findPRs(prev, [{ exerciseId: 'squat', load: 102.5, reps: 5, rir: 2 }, { exerciseId: 'bench', load: 80, reps: 5 }]);
+    expect(prs.map((p) => [p.exerciseId, p.kind])).toEqual([['squat', 'e1rm'], ['squat', 'load']]);
+    expect(findPRs(prev, [{ exerciseId: 'squat', load: 100, reps: 4, rir: 2 }])).toEqual([]);
+    expect(findPRs(prev, [{ exerciseId: 'squat', load: 150, reps: 5, override: true }])).toEqual([]);
+  });
+
+  it('weeklySetsByMuscle counts primary 1, secondary 0.5, skips easy and warm-up sets', () => {
+    const logs = [
+      L('a', day(1), [{ exerciseId: 'bench', load: 60, reps: 8, rir: 2 }, { exerciseId: 'bench', load: 20, reps: 10, warmup: true }, { exerciseId: 'curl', load: 10, reps: 10, rir: 6 }]),
+      L('b', day(20), [{ exerciseId: 'bench', load: 60, reps: 8 }]),
+    ];
+    const v = weeklySetsByMuscle(logs, day(0), day(7));
+    expect(v.chest).toBe(1);
+    expect(v.triceps).toBe(0.5);
+    expect(v.biceps).toBe(0);
+    expect(setsTarget({ hyp: 1, str: 0, fit: 0, fat: 0 })).toEqual([10, 20]);
+  });
+
+  it('lastLoads keeps the heaviest working load of the latest session per exercise', () => {
+    expect(lastLoads([L('b', day(2), [{ exerciseId: 'squat', load: 60, reps: 5 }]), L('a', day(1), [{ exerciseId: 'squat', load: 80, reps: 5 }])])).toEqual({ squat: 60 });
+  });
+
+  it('deleteLog recomputes lift state and restoreLog undoes it', async () => {
+    const db = await setup(24);
+    const before = (await db.lifts.get('squat'))!;
+    const meso = (await getActiveMeso(db))!;
+    const s1 = meso.sessions[0];
+    const rx = await prescribeSession(db, s1, { now: day(1) });
+    await completeSession(db, { id: 'd1', meso, session: s1, prescriptions: rx, sets: fixedSets(rx.map((p) => p.exerciseId), 60, 7), now: day(1) });
+    const after = (await db.lifts.get('squat'))!;
+    expect(after.e1rmHistory.length).toBe(before.e1rmHistory.length + 1);
+    const removed = (await deleteLog(db, 'd1', day(2)))!;
+    expect(await db.logs.count()).toBe(0);
+    expect((await db.lifts.get('squat'))!.e1rmHistory).toEqual(before.e1rmHistory);
+    await restoreLog(db, removed, day(3));
+    expect((await db.lifts.get('squat'))!.e1rmHistory).toEqual(after.e1rmHistory);
+  });
+
+  it('prescribeCycle covers every session', async () => {
+    const db = await setup(24);
+    const meso = (await getActiveMeso(db))!;
+    const all = await prescribeCycle(db, meso, day(1));
+    expect(Object.keys(all)).toHaveLength(meso.sessions.length);
+  });
+
+  it('draftReview can skip a weakness the user switched off', async () => {
+    const db = await setup(24);
+    await runCycle(db, 1);
+    const full = (await draftReview(db, { now: day(60), nextId: 'm2' }))!;
+    const acted = full.changes.find((c) => c.kind === 'add_sets' || c.kind === 'add_exercise')!;
+    expect(acted).toBeDefined();
+    const fewer = (await draftReview(db, { now: day(60), nextId: 'm2', skip: [acted.reason] }))!;
+    expect(fewer.changes.some((c) => c.reason === acted.reason)).toBe(false);
+    expect(fewer.weaknesses).toEqual(full.weaknesses);
   });
 });
