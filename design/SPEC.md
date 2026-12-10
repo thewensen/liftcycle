@@ -336,3 +336,12 @@ Incline Bench Press (barbell, `h_push`, compound: strictly capped), Cable Crosso
 - **Volume balancer.** In week 1 no muscle the user wants to grow sits below the band floor, and each priority starts at or above floor + 2 and at least level with every other muscle (up to the band top). The volume ramp builds up from there. Sets come from accessories of muscles that are ahead, and the weekly total stays within 1.15x of the template plan (hard cap 1.3x). Very short plans (2 days) can hit the hard cap before every floor is met.
 - **Explained.** The weekly-volume card marks priority muscles ("Priority" badge; "Priority: +N sets vs maintenance (floor)"), notes "½ set = muscle worked secondarily", and toggles between week 1 and the peak week.
 
+## Addendum: Rebuild plan (Dec 2026)
+
+- **Entry points:** Settings ("Rebuild plan" button under Training), the Cycle tab ("Rebuild plan" link next to "Edit equipment"), and after changing goals, days, equipment or priority muscles a notice "Your settings changed. Rebuild your plan?" (Settings and Cycle) until the plan is rebuilt.
+- **What it does:** it regenerates the active cycle with the current goals, days, equipment and priority muscles. With no priorities set, it uses weaknesses detected from all logs, imported history included. Logged sessions, estimated maxes and working weights are kept; only sessions not yet done are replaced.
+- **Position (decision):** the user keeps their place. The rebuild starts in the current week, so progression stays continuous and the deload still falls at the end of the cycle. A "fresh cycle from week 1" would repeat the easiest weeks and push the deload out; anyone who wants a fresh start can end the cycle and run the review.
+- **Preview:** weekly sets per muscle before → after for a whole week (the current one, or the next if this week is part done), plus exercises added and removed. Then confirm.
+- **Blocked** while a session is in progress (its sets would otherwise be saved against a plan that changed under them). The check repeats on confirm.
+- **Sync:** replaced sessions are kept on the cycle as `retired`, so a session logged on another device before the rebuild still replays after a merge.
+

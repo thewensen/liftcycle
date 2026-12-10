@@ -21,7 +21,7 @@ describe('volume balancer sweep: caps always hold', () => {
             const base = { id: 'm', index: 1, goals: normaliseGoals(goals), daysPerWeek: days, liftTracks: {}, defaultTrack: 'main' as const, adjustments: EMPTY_ADJUSTMENTS, liftStates: [], now: '2027-01-01', equipment };
             const template = generateMesocycle(base);
             const meso = generateMesocycle({ ...base, priorities });
-            expect(weekSets(meso)).toBeLessThanOrEqual(Math.round(weekSets(template) * HARD_CAP_FACTOR));
+            expect(weekSets(meso)).toBeLessThanOrEqual(Math.floor(weekSets(template) * HARD_CAP_FACTOR));
             for (const s of meso.sessions) for (const e of s.exercises) {
               expect(e.sets, `${e.exerciseId} w${s.week}d${s.day}`).toBeLessThanOrEqual(maxFor(e.exerciseId));
               if (!s.deload) expect(e.sets, `${e.exerciseId} w${s.week}d${s.day}`).toBeGreaterThanOrEqual(2);
@@ -31,4 +31,14 @@ describe('volume balancer sweep: caps always hold', () => {
       }
     }
   }
+});
+
+describe('volume balancer is idempotent across regenerations', () => {
+  it('does not store its own additions in the cycle adjustments', () => {
+    const base = { id: 'm', index: 1, goals: normaliseGoals({ hyp: 1 }), daysPerWeek: 3, liftTracks: {}, defaultTrack: 'main' as const, adjustments: EMPTY_ADJUSTMENTS, liftStates: [], now: '2027-01-01' };
+    const a = generateMesocycle({ ...base, priorities: ['calves'] });
+    expect(a.adjustments).toEqual(EMPTY_ADJUSTMENTS);
+    const b = generateMesocycle({ ...base, adjustments: a.adjustments, priorities: ['calves'] });
+    expect(b.sessions).toEqual(a.sessions);
+  });
 });

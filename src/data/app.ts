@@ -1,7 +1,7 @@
 // Application services: glue between the pure engine and IndexedDB.
 import {
   ALL_GROUPS, blendParams, canDo, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
-  missingFor, suggestedPriorities, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, substitute, swapPlanned, updateLiftState,
+  missingFor, suggestedPriorities, weekVolume, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, substitute, swapPlanned, updateLiftState,
 } from '../engine';
 import type {
   CycleChange, Equipment, EquipmentProfile, Goals, LiftState, MuscleGroup, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
@@ -292,6 +292,7 @@ export async function updateEquipment(db: LiftCycleDB, eq: EquipmentProfile, opt
   if (!profile) return {};
   const equipment = normaliseEquipment(eq);
   await db.kv.put({ key: 'profile', value: { ...profile, equipment, updatedAt: opts.now } });
+  await markPlanStale(db);
   const swapped: Record<string, string> = {};
   if (!opts.swapActive) return swapped;
   for (const id of await impossibleInActive(db, equipment)) {
@@ -409,6 +410,7 @@ export async function updateProfile(db: LiftCycleDB, patch: Partial<Pick<StoredP
   if (!p) return null;
   const next = { ...p, ...patch, goals: patch.goals ? normaliseGoals(patch.goals) : p.goals, updatedAt: now };
   await db.kv.put({ key: 'profile', value: next });
+  if (patch.goals || patch.daysPerWeek !== undefined || patch.priorities) await markPlanStale(db);
   return next;
 }
 
@@ -507,4 +509,109 @@ export function weaknessesFromImport(imp: IronLedgerImport, goals: Partial<Goals
   const { result } = mergeSnapshots(empty, { ...empty, mesocycles: [imp.meso], logs: imp.logs, lifts: imp.lifts });
   const weaknesses = detectWeaknesses({ meso: imp.meso, logs: imp.logs, liftStates: result.lifts, goals: normaliseGoals(goals), novice: false });
   return { weaknesses, priorities: suggestedPriorities(weaknesses) };
+}
+
+// ---- Rebuild plan ----
+
+export const PLAN_STALE_KEY = 'planStale';
+
+/** Mark the plan as out of date after a settings change (goals, days, equipment, priorities). */
+export async function markPlanStale(db: LiftCycleDB): Promise<void> {
+  await db.kv.put({ key: PLAN_STALE_KEY, value: true });
+}
+
+export async function isPlanStale(db: LiftCycleDB): Promise<boolean> {
+  return !!(await db.kv.get(PLAN_STALE_KEY))?.value;
+}
+
+/** Weaknesses from every logged cycle, imported history included, as priority suggestions. */
+export async function detectedPriorities(db: LiftCycleDB): Promise<MuscleGroup[]> {
+  const [mesos, logs, lifts, profile] = await Promise.all([db.mesocycles.toArray(), db.logs.toArray(), db.lifts.toArray(), getProfile(db)]);
+  if (!profile) return [];
+  const all: Weakness[] = [];
+  for (const meso of mesos) {
+    const ml = logs.filter((l) => l.mesoId === meso.id);
+    if (ml.length < 2) continue;
+    // Only what was logged: planned-but-not-done sessions are not evidence of missed training here.
+    const done = new Set(ml.map((l) => l.plannedSessionId));
+    const asLogged = { ...meso, sessions: meso.sessions.filter((s) => done.has(s.id)) };
+    all.push(...detectWeaknesses({ meso: asLogged, logs: ml, liftStates: lifts, goals: profile.goals, novice: false }).filter((w) => w.type !== 'adherence'));
+  }
+  return suggestedPriorities(all.sort((a, b) => b.priority - a.priority));
+}
+
+export interface RebuildPreview {
+  meso: Mesocycle;
+  /** Week the rebuild starts from. */
+  week: number;
+  /** Whole week used for the before/after comparison (the next one when this week is part done). */
+  compareWeek: number;
+  before: Record<MuscleGroup, number>;
+  after: Record<MuscleGroup, number>;
+  added: string[];
+  removed: string[];
+  priorities: MuscleGroup[];
+}
+
+export type RebuildResult = { ok: true; preview: RebuildPreview } | { ok: false; reason: string };
+
+/**
+ * Regenerate the active cycle from today with the current profile (goals, days, equipment, priority
+ * muscles; detected weaknesses when no priorities are set). Logged sessions and every lift state are
+ * kept; only sessions not yet done are replaced, from the current week on, so the user keeps their
+ * place in the cycle (and the deload stays at the end). Pure preview: nothing is saved.
+ */
+export async function previewRebuild(db: LiftCycleDB, now: string): Promise<RebuildResult> {
+  if (await db.kv.get(DRAFT_KEY)) {
+    return { ok: false, reason: "A session is in progress. Finish or discard it first, so its sets aren't saved against a plan that changed under them." };
+  }
+  const [meso, profile] = await Promise.all([getActiveMeso(db), getProfile(db)]);
+  if (!meso || !profile) return { ok: false, reason: 'There is no active plan to rebuild.' };
+  const logs = await getLogs(db, meso.id);
+  const done = new Set(logs.map((l) => l.plannedSessionId));
+  const next = nextPlannedSession(meso, logs);
+  if (!next) return { ok: false, reason: 'This cycle is finished. Start your review for the next one.' };
+  const week = next.week;
+  const lifts = await db.lifts.toArray();
+  const priorities = profile.priorities?.length ? profile.priorities : await detectedPriorities(db);
+  const k = (meso.rebuilds ?? 0) + 1;
+  const fresh = generateMesocycle({
+    id: `${meso.id}-r${k}`, index: meso.index, goals: normaliseGoals(profile.goals), daysPerWeek: profile.daysPerWeek,
+    liftTracks: tracksOf(lifts), defaultTrack: initialTrack(profile.experienceMonths), adjustments: meso.adjustments,
+    blockPhase: meso.blockPhase, liftStates: lifts, now, equipment: getEquipment(profile), priorities,
+  });
+  const kept = meso.sessions.filter((s) => done.has(s.id));
+  const replaced = meso.sessions.filter((s) => !done.has(s.id));
+  // From the current week on; in the current week only as many new days as are still to do.
+  const doneThisWeek = kept.filter((s) => s.week === week).length;
+  const added = fresh.sessions.filter((s) => s.week > week || (s.week === week && s.day > doneThisWeek));
+  const sessions = [...kept, ...added].sort((a, b) => a.week - b.week || a.day - b.day);
+  const rebuilt: Mesocycle = {
+    ...meso, model: fresh.model, blockPhase: fresh.blockPhase, weeks: Math.max(fresh.weeks, week), sessions,
+    goals: fresh.goals, equipmentSnapshot: fresh.equipmentSnapshot, substitutions: fresh.substitutions, dropped: fresh.dropped,
+    priorities, rebuilds: k, retired: [...(meso.retired ?? []), ...replaced], engineVersion: fresh.engineVersion, updatedAt: now,
+  };
+  // Compare a whole week: this one if nothing is done in it yet, else the next (not the deload).
+  const lastWork = Math.max(...rebuilt.sessions.filter((s) => !s.deload).map((s) => s.week));
+  const compareWeek = doneThisWeek === 0 || week >= lastWork ? week : week + 1;
+  const ids = (m: Pick<Mesocycle, 'sessions'>, w: number) => new Set(m.sessions.filter((s) => s.week === w).flatMap((s) => s.exercises.map((e) => e.exerciseId)));
+  const beforeIds = ids(meso, compareWeek);
+  const afterIds = ids(rebuilt, compareWeek);
+  return {
+    ok: true,
+    preview: {
+      meso: rebuilt, week, compareWeek, before: weekVolume(meso, compareWeek), after: weekVolume(rebuilt, compareWeek), priorities,
+      added: [...afterIds].filter((id) => !beforeIds.has(id)), removed: [...beforeIds].filter((id) => !afterIds.has(id)),
+    },
+  };
+}
+
+/** Save a previewed rebuild (re-checks the draft) and clear the "settings changed" prompt. */
+export async function applyRebuild(db: LiftCycleDB, preview: RebuildPreview): Promise<RebuildResult> {
+  if (await db.kv.get(DRAFT_KEY)) return { ok: false, reason: 'A session is in progress. Finish or discard it first.' };
+  await db.transaction('rw', [db.mesocycles, db.kv], async () => {
+    await db.mesocycles.put(preview.meso);
+    await db.kv.delete(PLAN_STALE_KEY);
+  });
+  return { ok: true, preview };
 }

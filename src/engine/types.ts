@@ -147,6 +147,10 @@ export interface Mesocycle {
   dropped?: string[];
   /** Muscles the user chose to bring up when this cycle was generated. */
   priorities?: MuscleGroup[];
+  /** Times this cycle was rebuilt from settings (Rebuild plan). */
+  rebuilds?: number;
+  /** Unlogged sessions replaced by a rebuild. Kept so logs made elsewhere before the rebuild still replay after a merge. */
+  retired?: PlannedSession[];
   /** Set on cycles created by an importer (e.g. 'iron-ledger'): imported history, not a real plan. */
   source?: string;
   createdAt: string;
