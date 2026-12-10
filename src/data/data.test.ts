@@ -12,7 +12,7 @@ import {
   getSettings, impossibleInActive, nextPlannedSession, onboard, prescribeSession, prescribeSwap, saveSettings, swapForCycle,
   updateEquipment,
 } from './app';
-import { canDo, DEFAULT_EQUIPMENT, HOME_DEFAULT } from '../engine';
+import { canDo, DEFAULT_EQUIPMENT, getExercise, HOME_DEFAULT } from '../engine';
 import type { EquipmentProfile, LoggedSet } from '../engine';
 
 let n = 0;
@@ -451,5 +451,96 @@ describe('read models', () => {
     const fewer = (await draftReview(db, { now: day(60), nextId: 'm2', skip: [acted.reason] }))!;
     expect(fewer.changes.some((c) => c.reason === acted.reason)).toBe(false);
     expect(fewer.weaknesses).toEqual(full.weaknesses);
+  });
+});
+
+describe('merge replay with what was actually done (PR #2 review)', () => {
+  const sort = <T extends { exerciseId: string }>(xs: T[]) => [...xs].sort((x, y) => (x.exerciseId < y.exerciseId ? -1 : 1));
+  const asPrescribed = (rx: { exerciseId: string; sets: number; load: number; reps: number; repMax: number; scheme: string; targetRir: number }[]) =>
+    rx.flatMap((p) => Array.from({ length: p.sets }, () => ({ exerciseId: p.exerciseId, load: p.load, reps: p.scheme === 'dp' ? p.repMax : p.reps, rir: p.targetRir })));
+  async function pair() {
+    const a = await setup(24);
+    const b = freshDb();
+    await writeSnapshot(b, await readSnapshot(a));
+    return { a, b, meso: (await getActiveMeso(a))! };
+  }
+  const merged = async (a: LiftCycleDB, b: LiftCycleDB) => sort(mergeSnapshots(await readSnapshot(b), await readSnapshot(a)).result.lifts);
+
+  it('a today-only swap is saved on the log and replayed on merge', async () => {
+    const { a, b, meso } = await pair();
+    const s1 = meso.sessions[0];
+    const from = s1.exercises.find((e) => e.exerciseId === 'bench')!;
+    const swapped = { ...s1, exercises: s1.exercises.map((e) => (e === from ? { ...e, exerciseId: 'db_bench' } : e)) };
+    const rx = await prescribeSession(a, s1, { now: day(1) });
+    rx[s1.exercises.indexOf(from)] = await prescribeSwap(a, from, 'db_bench', { now: day(1) });
+    const draft = { mesoId: meso.id, session: swapped, prescriptions: rx, readiness: 3, swapsToday: { bench: 'db_bench' } };
+    expect((await finishDraft(a, draft, { id: 'x1', sets: asPrescribed(rx), now: day(1) })).ok).toBe(true);
+    expect((await a.logs.get('x1'))!.swaps).toEqual({ bench: 'db_bench' });
+    // The cycle itself is unchanged (today only).
+    expect((await getActiveMeso(a))!.sessions[0].exercises.some((e) => e.exerciseId === 'bench')).toBe(true);
+    const local = sort((await readSnapshot(a)).lifts);
+    expect(await merged(a, b)).toEqual(local);
+    expect(local.find((l) => l.exerciseId === 'db_bench')!.e1rmHistory.length + local.find((l) => l.exerciseId === 'db_bench')!.outcomes.length).toBeGreaterThan(0);
+  });
+
+  it('a deload chosen on Today is saved on the log and replayed on merge', async () => {
+    const { a, b, meso } = await pair();
+    const s1 = { ...meso.sessions[0], deload: true };
+    expect(meso.sessions[0].deload).toBe(false);
+    const rx = await prescribeSession(a, s1, { now: day(1) });
+    await completeSession(a, { id: 'x1', meso, session: s1, prescriptions: rx, sets: asPrescribed(rx), now: day(1) });
+    expect((await a.logs.get('x1'))!.deload).toBe(true);
+    expect(await merged(a, b)).toEqual(sort((await readSnapshot(a)).lifts));
+  });
+
+  it('replays each log against the equipment it was done with', async () => {
+    const { a, b, meso } = await pair();
+    const [s1, s2] = meso.sessions;
+    const rx1 = await prescribeSession(a, s1, { now: day(1) });
+    await completeSession(a, { id: 'x1', meso, session: s1, prescriptions: rx1, sets: asPrescribed(rx1), now: day(1) });
+    await updateEquipment(a, { ...DEFAULT_EQUIPMENT, plates: [20, 10, 5], stackStep: 5, dumbbells: { step: 2.5, max: 30 } }, { now: day(2), swapActive: false });
+    const rx2 = await prescribeSession(a, s2, { now: day(3) });
+    await completeSession(a, { id: 'x2', meso, session: s2, prescriptions: rx2, sets: asPrescribed(rx2), now: day(3) });
+    expect((await a.logs.get('x1'))!.equipment).toEqual(DEFAULT_EQUIPMENT);
+    expect((await a.logs.get('x2'))!.equipment!.stackStep).toBe(5);
+    expect(await merged(a, b)).toEqual(sort((await readSnapshot(a)).lifts));
+  });
+
+  it('v1 logs with readiness <= 2 become light days (backup and Dexie upgrade), not misses', async () => {
+    const v1 = JSON.parse(backupV1);
+    v1.logs.push({ ...v1.logs[0], id: 'l2', readiness: 2, date: '2027-01-04T00:00:00.000Z', updatedAt: '2027-01-04T00:00:00.000Z' });
+    v1.logs.push({ ...v1.logs[0], id: 'l3', readiness: 4, date: '2027-01-06T00:00:00.000Z', updatedAt: '2027-01-06T00:00:00.000Z' });
+    const file = parseBackup(JSON.stringify(v1));
+    expect(file.logs.find((l) => l.id === 'l2')!.lightDay).toBe(true);
+    expect(file.logs.find((l) => l.id === 'l3')!.lightDay).toBeUndefined();
+
+    const name = `upgrade-${++n}`;
+    const old = new Dexie(name);
+    old.version(1).stores({ kv: 'key', mesocycles: 'id, status, index', logs: 'id, mesoId, plannedSessionId, date', lifts: 'exerciseId', reviews: 'id, mesoId' });
+    await old.table('mesocycles').bulkPut(v1.mesocycles);
+    await old.table('logs').bulkPut(v1.logs);
+    old.close();
+    const db = new LiftCycleDB(name);
+    expect((await db.logs.get('l2'))!.lightDay).toBe(true);
+    expect((await db.logs.get('l3'))!.lightDay).toBeUndefined();
+  });
+
+  it('parseBackup repairs bad equipment instead of prescribing 0 kg or NaN', async () => {
+    const v2 = JSON.parse(backupV2);
+    v2.profile.equipment = { ...v2.profile.equipment, barWeight: null, stackStep: 0, plates: [], dumbbells: { step: 0, max: 20, custom: [] } };
+    v2.logs[0].equipment = { barWeight: 'x' };
+    const file = parseBackup(JSON.stringify(v2));
+    const eq = file.profile!.equipment!;
+    expect(eq.barWeight).toBe(20);
+    expect(eq.stackStep).toBeGreaterThan(0);
+    expect(eq.plates.length).toBeGreaterThan(0);
+    expect(eq.gymType).toBe('home');
+    expect(file.logs[0].equipment!.barWeight).toBe(20);
+    const db = freshDb();
+    await writeSnapshot(db, file);
+    const meso = (await getActiveMeso(db))!;
+    const rx = await prescribeSession(db, meso.sessions[0], { now: day(5) });
+    for (const p of rx) expect(Number.isFinite(p.load)).toBe(true);
+    for (const p of rx.filter((x) => ['barbell', 'dumbbell', 'stack'].includes(getExercise(x.exerciseId).loadType))) expect(p.load).toBeGreaterThan(0);
   });
 });

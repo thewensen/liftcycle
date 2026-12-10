@@ -1,5 +1,5 @@
 // Backup file format and merge logic. Pure functions, no storage access.
-import { DEFAULT_EQUIPMENT, initLiftState, prescribe, updateLiftState } from '../engine';
+import { DEFAULT_EQUIPMENT, initLiftState, prescribe, sanitiseEquipment, swapPlanned, updateLiftState } from '../engine';
 import type { CycleChange, EquipmentProfile, LiftState, LoggedSession, Mesocycle, Profile, Weakness } from '../engine';
 
 /** v2: profile.equipment, new exercise ids, LoggedSession.lightDay. */
@@ -68,14 +68,35 @@ export function parseBackup(text: string): BackupFile {
   if (!d.mesocycles!.every(hasId('id')) || !d.logs!.every(hasId('id')) || !d.reviews!.every(hasId('id')) || !d.lifts!.every(hasId('exerciseId'))) {
     throw new BackupError('The backup contains damaged records.');
   }
-  return upgradeBackup(d as BackupFile);
+  return sanitiseBackup(upgradeBackup(d as BackupFile));
+}
+
+/** v1 logs predate `lightDay`: a readiness of 2 or less (outside a deload) was a light day. */
+export function inferLightDay<T extends Pick<LoggedSession, 'lightDay' | 'readiness'>>(log: T, deload: boolean): T {
+  if (log.lightDay !== undefined || log.readiness === undefined) return log;
+  return log.readiness <= 2 && !deload ? { ...log, lightDay: true } : log;
+}
+
+/** Validate every equipment profile in the file; broken ones fall back to defaults field by field. */
+function sanitiseBackup(f: BackupFile): BackupFile {
+  return {
+    ...f,
+    profile: f.profile ? { ...f.profile, equipment: sanitiseEquipment(f.profile.equipment) } : null,
+    mesocycles: f.mesocycles.map((m) => (m.equipmentSnapshot ? { ...m, equipmentSnapshot: sanitiseEquipment(m.equipmentSnapshot) } : m)),
+    logs: f.logs.map((l) => (l.equipment ? { ...l, equipment: sanitiseEquipment(l.equipment) } : l)),
+  };
 }
 
 /** Bring an older backup up to the current schema. v1 -> v2: default equipment (same behaviour). */
 function upgradeBackup(file: BackupFile): BackupFile {
   let f = file;
   if (f.schemaVersion < 2) {
-    f = { ...f, schemaVersion: 2, profile: f.profile ? { ...f.profile, equipment: f.profile.equipment ?? DEFAULT_EQUIPMENT } : null };
+    const deloads = new Map(f.mesocycles.flatMap((m) => m.sessions.map((s) => [`${m.id}/${s.id}`, s.deload] as const)));
+    f = {
+      ...f, schemaVersion: 2,
+      profile: f.profile ? { ...f.profile, equipment: f.profile.equipment ?? DEFAULT_EQUIPMENT } : null,
+      logs: f.logs.map((l) => inferLightDay(l, deloads.get(`${l.mesoId}/${l.plannedSessionId}`) ?? false)),
+    };
   }
   return f;
 }
@@ -141,19 +162,28 @@ const MONTH_MS = 30.44 * 24 * 3600 * 1000;
 export function replayLiftStates(lifts: LiftState[], logs: LoggedSession[], mesocycles: Mesocycle[], profile: StoredProfile | null): LiftState[] {
   const mesos = new Map(mesocycles.map((m) => [m.id, m]));
   const ordered = [...logs].sort((a, b) => (a.date === b.date ? (a.id < b.id ? -1 : 1) : a.date < b.date ? -1 : 1));
-  const eq = getEquipment(profile);
+  const current = getEquipment(profile);
   return lifts.map((lift) => {
     if (!lift.origin) return lift;
-    let s = initLiftState(lift.exerciseId, lift.origin.track, lift.origin.baseline, lift.origin.at, eq);
+    // The baseline was snapped with the equipment of that time: the first log's snapshot is the best record of it.
+    const atOrigin = ordered.find((l) => l.equipment && l.date >= lift.origin!.at)?.equipment ?? current;
+    let s = initLiftState(lift.exerciseId, lift.origin.track, lift.origin.baseline, lift.origin.at, atOrigin);
     for (const log of ordered) {
       const session = mesos.get(log.mesoId)?.sessions.find((x) => x.id === log.plannedSessionId);
       if (!session) return lift;
-      const pe = session.exercises.find((e) => e.exerciseId === lift.exerciseId);
+      // Today-only (and cycle) swaps live on the log: replay what was actually done.
+      const swaps = log.swaps ?? {};
+      const pe = session.exercises.map((e) => (swaps[e.exerciseId] ? swapPlanned(e, swaps[e.exerciseId]) : e))
+        .find((e) => e.exerciseId === lift.exerciseId);
       if (!pe) continue;
+      // Replay against the equipment and deload choice of that day (older logs: current / planned).
+      const eq = log.equipment ?? current;
+      const deload = log.deload ?? session.deload;
+      const lightDay = log.lightDay ?? (log.readiness !== undefined && log.readiness <= 2 && !deload);
       const months = profile ? profile.experienceMonths + Math.max(0, (Date.parse(log.date) - Date.parse(profile.createdAt)) / MONTH_MS) : 12;
-      const rx = prescribe(pe, s, { deload: session.deload, lightDay: log.lightDay }, eq);
+      const rx = prescribe(pe, s, { deload, lightDay }, eq);
       s = updateLiftState(s, rx, log.sets.filter((x) => x.exerciseId === lift.exerciseId), {
-        date: log.date, experienceMonths: months, deload: session.deload,
+        date: log.date, experienceMonths: months, deload,
       }, eq);
     }
     return s;

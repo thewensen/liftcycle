@@ -87,6 +87,14 @@ export interface LoggedSession {
   readiness?: number; // 1..5
   /** Session was prescribed as a light day (low readiness). Absent on older logs = false. */
   lightDay?: boolean;
+  /** Session was run as a deload (planned, or chosen on Today). Absent = the planned session's flag. */
+  deload?: boolean;
+  /** Exercise swaps used in this session (planned id -> done id), incl. today-only ones, for replay. */
+  swaps?: Record<string, string>;
+  /** Equipment at the time of the session, for replay. Absent on older logs = current equipment. */
+  equipment?: EquipmentProfile;
+  /** Where the log came from when not logged in LiftCycle (e.g. 'iron-ledger'). */
+  source?: string;
   sets: LoggedSet[];
   updatedAt: string;
 }

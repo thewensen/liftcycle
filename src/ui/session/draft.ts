@@ -23,8 +23,6 @@ export interface Draft extends SessionDraftRef {
   /** Rest timer end, so it survives backgrounding and tab kill (spec 6.4). */
   restEndsAt?: string;
   restTotal?: number;
-  /** Exercise swaps made for today only (from -> to). */
-  swapsToday?: Record<string, string>;
   /** Exercises stopped for today (pain). */
   stopped?: string[];
 }

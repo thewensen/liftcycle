@@ -28,6 +28,22 @@ type SheetState =
   | { kind: 'blocked'; idx: number; message: string }
   | { kind: 'pain' } | { kind: 'swap' } | { kind: 'finish'; missing: number } | { kind: 'stale'; message: string } | null;
 
+/** Planned id an exercise came from, following earlier swaps in this session (A -> B -> C keys on A). */
+function rootOf(d: Draft, id: string): string {
+  const all = { ...d.swapsCycle, ...d.swapsToday };
+  return Object.keys(all).find((k) => all[k] === id) ?? id;
+}
+
+function withSwap(d: Draft, root: string, toId: string, scope: SwapScope): Pick<Draft, 'swapsToday' | 'swapsCycle'> {
+  const today = { ...d.swapsToday };
+  const cycle = { ...d.swapsCycle };
+  delete today[root];
+  delete cycle[root];
+  if (scope === 'today') today[root] = toId;
+  else cycle[root] = toId;
+  return { swapsToday: today, swapsCycle: cycle };
+}
+
 const restFor = (id: string, s: Settings) => (getExercise(id).main ? s.restDefaults.main : s.restDefaults.accessory);
 const restText = (id: string) => (getExercise(id).main ? 'rest 2–3 min' : 'rest 60–90 s');
 
@@ -177,7 +193,8 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
       session: { ...d.session, exercises: d.session.exercises.map((x) => (x.exerciseId === fromId ? swapPlanned(x, toId) : x)) },
       prescriptions: d.prescriptions.map((x) => (x.exerciseId === fromId ? next : x)),
       entries: d.entries.flatMap((x, j) => (x.exerciseId !== fromId ? [x] : d.entries.findIndex((y) => y.exerciseId === fromId) === j ? entriesFor(next) : [])),
-      swapsToday: scope === 'today' ? { ...d.swapsToday, [fromId]: toId } : d.swapsToday,
+      // Both scopes are saved on the log (finishDraft) so merge replay sees what was actually done.
+      ...withSwap(d, rootOf(d, fromId), toId, scope),
     }));
     toast({ message: `Swapped to ${getExercise(toId).name}${scope === 'cycle' ? ' for the rest of this cycle' : ' for today'}` });
   }
@@ -281,6 +298,8 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
               <h2>{ex.name}</h2>
               <p className="muted" style={{ marginTop: 2 }}>{stopped ? 'Stopped for today' : `Set ${Math.min(setNo, idxs.length)} of ${idxs.length} · ${restText(p.exerciseId)}`}</p>
             </div>
+            {/* Swap is only offered before any set of this exercise is logged: logged sets must stay with
+                the exercise they were done on (guarded in e2e: screens.spec.ts "swap hidden after a set"). */}
             {!idxs.some((i) => draft.entries[i].done) && (
               <Button size="sm" onClick={() => setSheet({ kind: 'swap' })} icon={<Repeat size={20} aria-hidden />}>Swap</Button>
             )}

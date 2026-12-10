@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  alternativesFor, blockedAlternatives, bodyweightOnly, canDo, DEFAULT_EQUIPMENT, dumbbellLoads, HOME_DEFAULT,
+  sanitiseEquipment, alternativesFor, blockedAlternatives, bodyweightOnly, canDo, DEFAULT_EQUIPMENT, dumbbellLoads, HOME_DEFAULT,
   lightestLoad, loadableLoads, nextLoad, normaliseEquipment, plateBreakdown, platesFor, smallestJump, snapLoad,
   substitute, warmupSets,
 } from './equipment';
@@ -68,7 +68,24 @@ describe('snapLoad', () => {
     expect(snapLoad('curl', HOME_DEFAULT, 12.9, 'floor')).toBe(12);
     expect(snapLoad('curl', HOME_DEFAULT, 30)).toBe(20);
     expect(snapLoad('curl', HOME_DEFAULT, 0.5)).toBe(2);
-    expect(snapLoad('curl', DEFAULT_EQUIPMENT, 12.6)).toBe(13);
+    expect(snapLoad('curl', DEFAULT_EQUIPMENT, 12.6)).toBe(12.5);
+  });
+  it('commercial default: 1 kg steps to 10 kg, then 2.5 kg steps to 50 kg', () => {
+    const list = dumbbellLoads(DEFAULT_EQUIPMENT);
+    expect(list.slice(0, 11)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12.5]);
+    expect(list.at(-1)).toBe(50);
+    expect(DEFAULT_EQUIPMENT.dumbbells.max).toBe(50);
+  });
+  it('snapLoad never prescribes a dumbbell that does not exist', () => {
+    const list = new Set(dumbbellLoads(DEFAULT_EQUIPMENT));
+    for (let t = 0; t <= 60; t += 0.1) {
+      expect(list.has(snapLoad('curl', DEFAULT_EQUIPMENT, t)), `round ${t}`).toBe(true);
+      expect(list.has(snapLoad('curl', DEFAULT_EQUIPMENT, t, 'floor')), `floor ${t}`).toBe(true);
+    }
+    expect(snapLoad('curl', DEFAULT_EQUIPMENT, 11)).toBe(10);
+    expect(snapLoad('curl', DEFAULT_EQUIPMENT, 11.3)).toBe(12.5);
+    expect(snapLoad('curl', DEFAULT_EQUIPMENT, 12, 'floor')).toBe(10);
+    expect(nextLoad('curl', DEFAULT_EQUIPMENT, 10, 1)).toBe(12.5);
   });
   it('dumbbell: an explicit uneven list wins over step and max', () => {
     const custom = eq({ dumbbells: { step: 2, max: 10, custom: [12.5, 2, 4, 6, 8, 10, 15] } });
@@ -169,5 +186,21 @@ describe('warmupSets', () => {
     expect(warmupSets('squat', DEFAULT_EQUIPMENT, 40)).toEqual([{ load: 20, reps: 10 }, { load: 27.5, reps: 3 }, { load: 32.5, reps: 1 }]);
     expect(warmupSets('squat', DEFAULT_EQUIPMENT, 20)).toEqual([]);
     expect(warmupSets('curl', DEFAULT_EQUIPMENT, 20)).toEqual([]);
+  });
+});
+
+describe('sanitiseEquipment', () => {
+  it('keeps a valid profile', () => {
+    expect(sanitiseEquipment(HOME_DEFAULT)).toEqual(HOME_DEFAULT);
+  });
+  it('falls back on 0 steps, NaN bar weight, empty lists and junk', () => {
+    const bad = sanitiseEquipment({ ...HOME_DEFAULT, barWeight: NaN, stackStep: 0, plates: [], dumbbells: { step: 0, max: 20, custom: [] } });
+    expect(bad.barWeight).toBe(20);
+    expect(bad.stackStep).toBe(DEFAULT_EQUIPMENT.stackStep);
+    expect(bad.plates.length).toBeGreaterThan(0);
+    expect(dumbbellLoads(bad).length).toBeGreaterThan(0);
+    for (const id of ['squat', 'curl', 'leg_press']) expect(snapLoad(id, bad, 50)).toBeGreaterThan(0);
+    expect(sanitiseEquipment(null)).toEqual(DEFAULT_EQUIPMENT);
+    expect(sanitiseEquipment({ available: ['laser'], dumbbells: 'x' }).available).toEqual(['bodyweight']);
   });
 });

@@ -129,6 +129,8 @@ export async function prescribeSwap(
 export async function completeSession(db: LiftCycleDB, input: {
   id: string; meso: Mesocycle; session: PlannedSession; prescriptions: Prescription[];
   sets: LoggedSet[]; readiness?: number; lightDay?: boolean; now: string; clearDraftKey?: string;
+  /** Swaps used in this session (planned id -> done id); today-only ones exist nowhere else. */
+  swaps?: Record<string, string>;
 }): Promise<LiftState[]> {
   const profile = await getProfile(db);
   const eq = getEquipment(profile);
@@ -141,6 +143,9 @@ export async function completeSession(db: LiftCycleDB, input: {
   const log: LoggedSession = {
     id: input.id, mesoId: input.meso.id, plannedSessionId: input.session.id, date: input.now,
     readiness: input.readiness, lightDay: input.lightDay || undefined, sets: input.sets, updatedAt: input.now,
+    // Saved so merge replay reproduces this session: deload chosen on Today, swaps and equipment.
+    deload: input.session.deload, equipment: eq,
+    ...(input.swaps && Object.keys(input.swaps).length ? { swaps: { ...input.swaps } } : {}),
   };
   await db.transaction('rw', [db.logs, db.lifts, db.kv], async () => {
     await db.logs.put(log);
@@ -157,6 +162,10 @@ export interface SessionDraftRef {
   prescriptions: Prescription[];
   readiness: number;
   lightDay?: boolean;
+  /** Exercise swaps made for today only (planned id -> done id). */
+  swapsToday?: Record<string, string>;
+  /** Swaps made in this session for the rest of the cycle (planned id -> done id). */
+  swapsCycle?: Record<string, string>;
 }
 
 export type FinishResult = { ok: true } | { ok: false; message: string };
@@ -173,6 +182,7 @@ export async function finishDraft(db: LiftCycleDB, draft: SessionDraftRef, input
   await completeSession(db, {
     id: input.id, meso, session: draft.session, prescriptions: draft.prescriptions, sets: input.sets,
     readiness: draft.readiness, lightDay: draft.lightDay, now: input.now, clearDraftKey: DRAFT_KEY,
+    swaps: { ...draft.swapsCycle, ...draft.swapsToday },
   });
   return { ok: true };
 }

@@ -3,7 +3,7 @@ import {
   autoregulate, checkOverride, initLiftState, isStalled, MAX_EXTRA_REPS, prescribe, progressedLoad, shouldGraduate,
   shouldReactiveDeload, updateLiftState,
 } from './progression';
-import { DEFAULT_EQUIPMENT, platesFor } from './equipment';
+import { DEFAULT_EQUIPMENT, HOME_DEFAULT, platesFor } from './equipment';
 import { getExercise } from './exercises';
 import type { LiftState, LoggedSet, PlannedExercise, Prescription } from './types';
 
@@ -177,23 +177,23 @@ describe('graduation', () => {
 });
 
 describe('double progression', () => {
-  const start: LiftState = { ...initLiftState('curl', 'main', null, NOW), workingLoad: 12 };
+  const start: LiftState = { ...initLiftState('curl', 'main', null, NOW), workingLoad: 8 };
   const plan = prescribe(dpPlan, start);
   it('adds one increment when all sets hit the top of the range at target RIR', () => {
-    expect(updateLiftState(start, plan, sets('curl', 12, [12, 12, 12], 1), ctx).workingLoad).toBe(13);
+    expect(updateLiftState(start, plan, sets('curl', 8, [12, 12, 12], 1), ctx).workingLoad).toBe(9);
   });
   it('holds load inside the range', () => {
-    const s = updateLiftState(start, plan, sets('curl', 12, [12, 11, 10], 1), ctx);
-    expect(s.workingLoad).toBe(12);
+    const s = updateLiftState(start, plan, sets('curl', 8, [12, 11, 10], 1), ctx);
+    expect(s.workingLoad).toBe(8);
     expect(s.missStreak).toBe(0);
   });
   it('holds when top reps are made below the target RIR', () => {
-    expect(updateLiftState(start, plan, sets('curl', 12, [12, 12, 12], 0), ctx).workingLoad).toBe(12);
+    expect(updateLiftState(start, plan, sets('curl', 8, [12, 12, 12], 0), ctx).workingLoad).toBe(8);
   });
   it('resets 5% after two sessions below the range', () => {
-    const s1 = updateLiftState(start, plan, sets('curl', 12, [9, 8, 8], 0), ctx);
-    const s2 = updateLiftState(s1, plan, sets('curl', 12, [9, 8, 8], 0), ctx);
-    expect(s2.workingLoad).toBe(11);
+    const s1 = updateLiftState(start, plan, sets('curl', 8, [9, 8, 8], 0), ctx);
+    const s2 = updateLiftState(s1, plan, sets('curl', 8, [9, 8, 8], 0), ctx);
+    expect(s2.workingLoad).toBe(7);
     expect(s2.resets).toBe(1);
   });
 });
@@ -369,6 +369,23 @@ describe('equipment-aware progression', () => {
     expect(rx.reasons).toContain('Your smallest jump is 5 kg; adding reps first.');
     // With microplates the normal 5% cap is loadable: 40 * 1.05 = 42.
     expect(prescribe(dupPlan, b, {}, { ...DEFAULT_EQUIPMENT, microplates: true }).load).toBe(42);
+  });
+
+  it('e1RM hold-and-add-reps path also covers dumbbells and a 5 kg stack (cap <= working)', () => {
+    const settled = (id: string, workingLoad: number, e1rm: number): LiftState => ({
+      ...initLiftState(id, 'main', null, NOW), workingLoad, e1rm, e1rmHistory: [1, 2, 3].map((i) => ({ date: `d${i}`, value: e1rm })),
+    });
+    // Dumbbells in 2 kg steps: 14 kg x 1.05 = 14.7 floors back to 14, so the load holds.
+    const db = prescribe({ ...dupPlan, exerciseId: 'db_bench' }, settled('db_bench', 14, 30), {}, HOME_DEFAULT);
+    expect(db.load).toBe(14);
+    expect(db.reps).toBe(8);
+    expect(db.reasons).toContain('Your smallest jump is 2 kg; adding reps first.');
+    // 5 kg stack: 60 kg x 1.075 = 64.5 floors back to 60.
+    const stack = { ...DEFAULT_EQUIPMENT, stackStep: 5 };
+    const lp = prescribe({ ...dupPlan, exerciseId: 'leg_press', repMin: 8, repMax: 12 }, settled('leg_press', 60, 120), {}, stack);
+    expect(lp.load).toBe(60);
+    expect(lp.reps).toBe(12);
+    expect(lp.reasons).toContain('Your smallest jump is 5 kg; adding reps first.');
   });
 
   it('re-snaps old loads to new equipment and snaps deloads', () => {

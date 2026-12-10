@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie';
 import { DEFAULT_EQUIPMENT } from '../engine';
 import type { LiftState, LoggedSession, Mesocycle } from '../engine';
+import { inferLightDay } from './backup';
 import type { Review, Snapshot, StoredProfile } from './backup';
 
 export const DRAFT_KEY = 'draft';
@@ -51,6 +52,13 @@ export class LiftCycleDB extends Dexie {
       const profile = row?.value as StoredProfile | undefined;
       if (profile && !profile.equipment) await kv.put({ key: 'profile', value: { ...profile, equipment: DEFAULT_EQUIPMENT } });
       if (!(await kv.get(SETTINGS_KEY))) await kv.put({ key: SETTINGS_KEY, value: DEFAULT_SETTINGS });
+      // v1 logs have no lightDay flag: readiness <= 2 outside a deload was a light day.
+      const mesos = await tx.table<Mesocycle, string>('mesocycles').toArray();
+      const deloads = new Map(mesos.flatMap((m) => m.sessions.map((s) => [`${m.id}/${s.id}`, s.deload] as const)));
+      await tx.table<LoggedSession, string>('logs').toCollection().modify((l) => {
+        const fixed = inferLightDay(l, deloads.get(`${l.mesoId}/${l.plannedSessionId}`) ?? false);
+        if (fixed.lightDay) l.lightDay = true;
+      });
     });
   }
 }

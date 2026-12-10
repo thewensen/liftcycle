@@ -17,9 +17,15 @@ export function platesFor(smallest: number): number[] {
   return [...s].sort((a, b) => b - a);
 }
 
+/** Typical commercial dumbbell rack: 1 kg steps to 10 kg, then 2.5 kg steps to 50 kg. */
+export const COMMERCIAL_DUMBBELLS: number[] = [
+  ...Array.from({ length: 10 }, (_, i) => i + 1),
+  ...Array.from({ length: 16 }, (_, i) => 12.5 + i * 2.5),
+];
+
 /**
- * Commercial gym: everything, 1.25 kg plates, dumbbells in 1 kg steps to 50 kg, 2.5 kg stacks.
- * These reproduce engine 1.0's fixed increments exactly, so v1 data behaves the same after migration.
+ * Commercial gym: everything, 1.25 kg plates, a realistic uneven dumbbell rack (1 kg steps to 10 kg,
+ * then 2.5 kg steps to 50 kg) and 2.5 kg stacks.
  */
 export const DEFAULT_EQUIPMENT: EquipmentProfile = {
   gymType: 'commercial',
@@ -27,7 +33,7 @@ export const DEFAULT_EQUIPMENT: EquipmentProfile = {
   barWeight: 20,
   plates: [...STANDARD_PLATES],
   microplates: false,
-  dumbbells: { step: 1, max: 50 },
+  dumbbells: { step: 1, max: 50, custom: [...COMMERCIAL_DUMBBELLS] },
   stackStep: 2.5,
 };
 
@@ -46,6 +52,38 @@ export const HOME_DEFAULT: EquipmentProfile = {
 export function normaliseEquipment(eq: EquipmentProfile): EquipmentProfile {
   const available = ALL_EQUIPMENT.filter((e) => e === 'bodyweight' || eq.available.includes(e));
   return { ...eq, available };
+}
+
+const okNum = (x: unknown, min = 0): x is number => typeof x === 'number' && Number.isFinite(x) && x > min;
+
+/**
+ * Repair an equipment profile from an untrusted source (backup file, older record). Any missing or
+ * invalid field (0 or negative steps, NaN bar weight, empty plate or dumbbell lists) falls back to the
+ * commercial-gym default, so no prescription can come out as 0 kg or NaN.
+ */
+export function sanitiseEquipment(raw: unknown): EquipmentProfile {
+  const d = DEFAULT_EQUIPMENT;
+  if (!raw || typeof raw !== 'object') return { ...d, dumbbells: { ...d.dumbbells } };
+  const e = raw as Partial<EquipmentProfile>;
+  const gymType = e.gymType === 'home' || e.gymType === 'custom' || e.gymType === 'commercial' ? e.gymType : d.gymType;
+  const available = Array.isArray(e.available) ? e.available.filter((x) => ALL_EQUIPMENT.includes(x)) : d.available;
+  const plates = Array.isArray(e.plates) ? e.plates.filter((x) => okNum(x)) : [];
+  const db = e.dumbbells && typeof e.dumbbells === 'object' ? e.dumbbells : d.dumbbells;
+  const custom = Array.isArray(db.custom) ? db.custom.filter((x) => okNum(x)) : [];
+  const step = okNum(db.step) ? db.step : d.dumbbells.step;
+  const max = okNum(db.max) && db.max >= step ? db.max : Math.max(step, d.dumbbells.max);
+  const dumbbells = custom.length ? { step, max: Math.max(...custom), custom } : Array.isArray(db.custom) && db.custom.length === 0 && !okNum(db.step)
+    ? { ...d.dumbbells } : { step, max };
+  return normaliseEquipment({
+    gymType,
+    available,
+    barWeight: okNum(e.barWeight) ? e.barWeight : d.barWeight,
+    plates: plates.length ? plates : [...d.plates],
+    microplates: e.microplates === true,
+    dumbbells,
+    stackStep: okNum(e.stackStep) ? e.stackStep : d.stackStep,
+    ...(okNum(e.stackMax) ? { stackMax: e.stackMax } : {}),
+  });
 }
 
 export function canDo(ex: Exercise | string, eq: EquipmentProfile): boolean {
