@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import {
-  ArrowLeft, Check, Dumbbell, Flame, HeartPulse, Scale, Shield, Smartphone, Sparkles, Target, Trophy,
+  ArrowLeft, Check, Dumbbell, FileUp, Flame, HeartPulse, Scale, Shield, Smartphone, Sparkles, Target, Trophy,
 } from 'lucide-react';
 import { DEFAULT_EQUIPMENT, GOAL_KEYS, GOAL_LABELS, getExercise, initialTrack, isLoadable, nextLoad, normaliseGoals, snapLoad } from '../../engine';
 import type { EquipmentProfile, Goals, Mesocycle } from '../../engine';
-import { baselineLifts, onboard, saveSettings } from '../../data/app';
+import { applyIronLedger, baselineLifts, onboard, readIronLedger, saveSettings } from '../../data/app';
+import { ImportError, recentBest } from '../../data/importers/ironLedger';
+import type { IronLedgerImport } from '../../data/importers/ironLedger';
+import { IronLedgerPreview } from '../IronLedgerPreview';
 import { db } from '../../data/instance';
 import { Button, Card, Chip, Notice, OptionGroup, Segmented, Stepper } from '../components';
 import { DISCLAIMER, HEALTH_QUESTIONS, MODEL_PLAIN, RED_FLAG, goalBlend } from '../copy';
@@ -27,7 +30,7 @@ const EXPERIENCE = [
   { value: 48, title: '3+ years' },
 ];
 const TITLES = ['Welcome', 'Before you start', 'Goals', 'Equipment', 'About you', 'Starting point', 'Your plan'];
-type BaselineMode = 'known' | 'test' | 'learn';
+type BaselineMode = 'known' | 'test' | 'learn' | 'import';
 interface Lift { load: number; reps: number; skip: boolean }
 
 /** Onboarding (spec 3.1): 7 steps, safety before any plan. */
@@ -44,6 +47,8 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const [bw, setBw] = useState<number | null>(null);
   const [mode, setMode] = useState<BaselineMode | null>(null);
   const [lifts, setLifts] = useState<Record<string, Lift>>({});
+  const [il, setIl] = useState<IronLedgerImport | null>(null);
+  const [ilError, setIlError] = useState<string | null>(null);
   const [plan, setPlan] = useState<{ status: 'building' | 'done' | 'error'; meso?: Mesocycle }>({ status: 'building' });
 
   const healthFlag = answers.some((a) => a === true);
@@ -66,11 +71,14 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     try {
       const baselines: Record<string, { load: number; reps: number } | null> = {};
       if (mode === 'known') for (const id of liftIds) baselines[id] = lifts[id] && !lifts[id].skip ? { load: lifts[id].load, reps: lifts[id].reps } : null;
+      // Imported history replaces baseline testing: start from the best recent set of each lift.
+      if (mode === 'import' && il) Object.assign(baselines, recentBest(il, liftIds));
       const meso = await onboard(db, {
         experienceMonths: months ?? 0, goals: goals!, daysPerWeek: days, bodyweight: bw ?? undefined, healthFlag,
         baselines, now: new Date().toISOString(), mesoId: uid(), equipment: eq,
       });
       await saveSettings(db, { sessionMinutes: minutes });
+      if (mode === 'import' && il) await applyIronLedger(db, il, new Date(Date.now() + 1).toISOString());
       await new Promise((r) => setTimeout(r, Math.max(0, 600 - (Date.now() - started))));
       setPlan({ status: 'done', meso });
     } catch {
@@ -85,7 +93,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     goals !== null,
     equipmentError(eq) === null,
     months !== null,
-    mode !== null,
+    mode !== null && (mode !== 'import' || (il?.preview.sessions ?? 0) > 0),
     plan.status === 'done',
   ][step];
 
@@ -196,7 +204,23 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
             { value: 'known', title: 'I know a recent set', desc: 'Enter a set you did with good form', icon: <Target aria-hidden /> },
             { value: 'test', title: 'Test it in my first sessions', desc: 'Work up to a hard set, about 2 reps left. Never a true max.', icon: <Trophy aria-hidden /> },
             { value: 'learn', title: 'Start light and learn', desc: 'We start light and learn from your sets', icon: <Shield aria-hidden /> },
+            { value: 'import', title: 'Import history from FitRPG', desc: 'Use your FitRPG / Iron Ledger log instead of testing', icon: <FileUp aria-hidden /> },
           ]} />
+          {mode === 'import' && (
+            <Card className="stack">
+              <p className="muted">In FitRPG open Settings and tap "Export my data". Then pick the downloaded file (iron-ledger-….json).</p>
+              <label className="btn block">{il ? 'Choose a different file' : 'Choose export file'}
+                <input type="file" accept="application/json,.json" className="sr-only" onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  setIlError(null);
+                  if (!f) return;
+                  try { setIl(readIronLedger(await f.text(), new Date().toISOString())); } catch (err) { setIl(null); setIlError(err instanceof ImportError ? err.message : "Couldn't read that file."); }
+                }} />
+              </label>
+              {ilError && <Notice tone="danger" title="Couldn't import that file" role="alert">{ilError}</Notice>}
+              {il && (il.preview.sessions ? <IronLedgerPreview p={il.preview} /> : <p className="muted">No workouts found in this file.</p>)}
+            </Card>
+          )}
           {mode === 'test' && <Notice tone="info" title="Your first sessions find your level">Each lift starts light and climbs as you report reps left honestly. Use safety bars or a spotter on heavy sets.</Notice>}
           {mode === 'known' && liftIds.map((id) => {
             const l = lifts[id];

@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest';
 import Dexie from 'dexie';
 import backupV1 from './fixtures/backup-v1.json?raw';
 import backupV2 from './fixtures/backup-v2.json?raw';
+import ironLedgerFixture from './importers/fixtures/iron-ledger-export.json?raw';
+import { recentBest } from './importers/ironLedger';
 import { DEFAULT_SETTINGS, DRAFT_KEY, getMeta, LiftCycleDB, readSnapshot, setMeta, SETTINGS_KEY, writeSnapshot } from './db';
 import { BackupError, logsToCsv, mergeSnapshots, parseBackup, SCHEMA_VERSION, toBackup } from './backup';
 import type { Snapshot } from './backup';
 import {
-  acceptReview, baselineLifts, completeSession, deleteLog, draftReview, findPRs, finishDraft, lastLoads, prescribeCycle,
+  acceptReview, applyIronLedger, readIronLedger, baselineLifts, completeSession, deleteLog, draftReview, findPRs, finishDraft, lastLoads, prescribeCycle,
   restoreLog, setsTarget, weeklySetsByMuscle, getActiveMeso, getEquipment, getLogs, getProfile,
   getSettings, impossibleInActive, nextPlannedSession, onboard, prescribeSession, prescribeSwap, saveSettings, swapForCycle,
   updateEquipment,
@@ -542,5 +544,40 @@ describe('merge replay with what was actually done (PR #2 review)', () => {
     const rx = await prescribeSession(db, meso.sessions[0], { now: day(5) });
     for (const p of rx) expect(Number.isFinite(p.load)).toBe(true);
     for (const p of rx.filter((x) => ['barbell', 'dumbbell', 'stack'].includes(getExercise(x.exerciseId).loadType))) expect(p.load).toBeGreaterThan(0);
+  });
+});
+
+describe('import from FitRPG / Iron Ledger (app services)', () => {
+  it('Settings path: merges history into existing data without replacing it', async () => {
+    const db = await setup(24);
+    const before = await readSnapshot(db);
+    const imp = readIronLedger(ironLedgerFixture, day(1));
+    const summary = await applyIronLedger(db, imp, day(1));
+    expect(summary.added).toBeGreaterThan(25);
+    const after = await readSnapshot(db);
+    expect(after.logs).toHaveLength(before.logs.length + 25);
+    expect((await getActiveMeso(db))!.id).toBe('m1'); // the plan is untouched
+    expect(after.mesocycles.find((m) => m.source === 'iron-ledger')!.status).toBe('archived');
+    const squat = (await db.lifts.get('squat'))!;
+    expect(squat.e1rmHistory.length).toBeGreaterThan(5); // seeded from history
+    // Re-importing adds nothing.
+    expect((await applyIronLedger(db, readIronLedger(ironLedgerFixture, day(2)), day(2))).added).toBe(0);
+    expect((await readSnapshot(db)).logs).toHaveLength(after.logs.length);
+  });
+
+  it('onboarding path: baselines from recent history, then history replayed', async () => {
+    const db = freshDb();
+    const imp = readIronLedger(ironLedgerFixture, day(0));
+    const ids = baselineLifts(DEFAULT_EQUIPMENT);
+    await onboard(db, {
+      experienceMonths: 24, goals: { hyp: 1 }, daysPerWeek: 4, healthFlag: false,
+      baselines: recentBest(imp, ids), now: day(0), mesoId: 'm1',
+    });
+    await applyIronLedger(db, imp, '2027-01-01T00:00:00.001Z'); // just after onboarding, as the UI does
+    const bench = (await db.lifts.get('bench'))!;
+    expect(bench.origin!.at < day(0)).toBe(true); // imported origin won
+    expect(bench.e1rm).toBeGreaterThan(70);
+    const rx = await prescribeSession(db, (await getActiveMeso(db))!.sessions[0], { now: day(1) });
+    expect(rx.find((p) => p.exerciseId === 'bench')!.load).toBeGreaterThan(40);
   });
 });

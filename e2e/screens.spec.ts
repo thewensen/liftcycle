@@ -5,6 +5,7 @@ import path from 'node:path';
 
 const OUT = path.resolve('design/screens-v2');
 const SEED = path.resolve('e2e/seed-backup.json');
+const FITRPG = path.resolve('src/data/importers/fixtures/iron-ledger-export.json');
 const violations: string[] = [];
 
 async function shot(page: Page, name: string, theme: string, fullPage = true) {
@@ -43,6 +44,12 @@ for (const theme of ['light', 'dark'] as const) {
     await shot(page, '05-onboarding-about', theme);
     await btn(page, 'Continue').click();
     await shot(page, '06-onboarding-baseline', theme);
+    await page.getByRole('radio', { name: /Import history from FitRPG/ }).click();
+    await page.locator('input[type=file]').setInputFiles(FITRPG);
+    await expect(page.getByTestId('il-preview')).toBeVisible();
+    await expect(page.getByText(/not matched/)).toBeVisible();
+    await shot(page, '06b-onboarding-import', theme);
+    await page.getByRole('radio', { name: /I know a recent set/ }).click();
     await btn(page, 'Build my plan').click();
     await expect(page.getByRole('heading', { name: 'Your plan is ready' })).toBeVisible();
     await shot(page, '07-onboarding-plan', theme);
@@ -61,11 +68,20 @@ for (const theme of ['light', 'dark'] as const) {
     await btn(page, /Swap/).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await shot(page, '21-session-swap', theme, false);
-    await page.keyboard.press('Escape');
+    // Second step: scope, defaulting to today only.
+    await page.getByRole('dialog').getByRole('button', { name: /^Use / }).first().click();
+    await expect(page.getByRole('radio', { name: /Today only/ })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radio', { name: /For the rest of this cycle/ })).toHaveAttribute('aria-checked', 'false');
+    await shot(page, '21b-session-swap-scope', theme, false);
+    await page.getByRole('dialog').getByRole('button', { name: 'Swap', exact: true }).click();
+    await expect(page.getByText(/for today/)).toBeVisible();
     await btn(page, /Log set 1/).click();
     await expect(page.getByRole('timer')).toBeVisible();
     await shot(page, '22-session-rest', theme, false);
     await btn(page, 'Skip').click();
+    // Swap is hidden once a set of this exercise is logged (logged sets stay with their exercise).
+    await expect(btn(page, /Log set 2/)).toBeVisible();
+    await expect(btn(page, 'Swap')).toHaveCount(0);
     await btn(page, /Increase weight/).click();
     await btn(page, /Increase weight/).click();
     await btn(page, /Increase weight/).click();
@@ -96,10 +112,16 @@ for (const theme of ['light', 'dark'] as const) {
     await shot(page, '41-settings-equipment', theme);
     await btn(page, 'Back to settings').click();
     await page.getByRole('button', { name: /Backup and data/ }).click();
-    await page.locator('input[type=file]').setInputFiles(SEED);
+    await page.getByLabel('Import backup').setInputFiles(SEED);
     await expect(page.getByRole('dialog')).toBeVisible();
     await shot(page, '42-settings-import-preview', theme, false);
     await btn(page, 'Replace everything').click();
+    await expect(page.getByText('Import complete')).toBeVisible();
+    await expect(page.getByText('Import complete')).toBeHidden({ timeout: 10_000 }); // the screen remounts after an import
+    await page.getByLabel('Import from FitRPG / Iron Ledger').setInputFiles(FITRPG);
+    await expect(page.getByTestId('il-preview')).toBeVisible();
+    await shot(page, '43-settings-import-fitrpg', theme, false);
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
     await btn(page, 'Back to settings').click();
 
     await page.goto('./#/today');

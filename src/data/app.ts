@@ -7,9 +7,11 @@ import type {
   CycleChange, EquipmentProfile, Goals, LiftState, MuscleGroup, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
   Track, Weakness,
 } from '../engine';
-import { getEquipment, replayLiftStates } from './backup';
-import type { Review, StoredProfile } from './backup';
-import { DEFAULT_SETTINGS, DRAFT_KEY, SETTINGS_KEY } from './db';
+import { getEquipment, mergeSnapshots, replayLiftStates } from './backup';
+import type { MergeSummary, Review, StoredProfile } from './backup';
+import { DEFAULT_SETTINGS, DRAFT_KEY, readSnapshot, SETTINGS_KEY, writeSnapshot } from './db';
+import { convertIronLedger, parseIronLedger } from './importers/ironLedger';
+import type { IronLedgerImport } from './importers/ironLedger';
 import type { LiftCycleDB, Settings } from './db';
 
 export { DRAFT_KEY, getEquipment };
@@ -395,4 +397,25 @@ export async function updateProfile(db: LiftCycleDB, patch: Partial<Pick<StoredP
   const next = { ...p, ...patch, goals: patch.goals ? normaliseGoals(patch.goals) : p.goals, updatedAt: now };
   await db.kv.put({ key: 'profile', value: next });
   return next;
+}
+
+// ---- Import from FitRPG / Iron Ledger ----
+
+/** Parse and convert an Iron Ledger export for preview. Throws ImportError with a user-facing message. */
+export function readIronLedger(text: string, now: string): IronLedgerImport {
+  return convertIronLedger(parseIronLedger(text), now);
+}
+
+/**
+ * Merge imported history into local data (never replaces). Lift states are recomputed by the normal
+ * replay, so imported history goes through the same caps and override rules as logged sessions.
+ */
+export async function applyIronLedger(db: LiftCycleDB, imp: IronLedgerImport, now: string): Promise<MergeSummary> {
+  if (!imp.meso) return { added: 0, updated: 0, unchanged: 0, archivedPlans: 0 };
+  const local = await readSnapshot(db);
+  // Imported lift origins start earlier than any local baseline, so they win and replay covers both.
+  const lifts = imp.lifts.map((l) => ({ ...l, updatedAt: now }));
+  const { result, summary } = mergeSnapshots(local, { profile: null, mesocycles: [imp.meso], logs: imp.logs, lifts, reviews: [] });
+  await writeSnapshot(db, result);
+  return summary;
 }

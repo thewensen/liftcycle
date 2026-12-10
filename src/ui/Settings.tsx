@@ -4,8 +4,11 @@ import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { getExercise } from '../engine';
 import type { EquipmentProfile, Goals } from '../engine';
 import {
-  getProfile, impossibleInActive, saveSettings, updateEquipment, updateProfile,
+  applyIronLedger, getProfile, impossibleInActive, readIronLedger, saveSettings, updateEquipment, updateProfile,
 } from '../data/app';
+import { ImportError } from '../data/importers/ironLedger';
+import type { IronLedgerImport } from '../data/importers/ironLedger';
+import { IronLedgerPreview } from './IronLedgerPreview';
 import { BackupError, getEquipment, logsToCsv, mergeSnapshots, parseBackup, toBackup } from '../data/backup';
 import type { BackupFile, MergeSummary, StoredProfile } from '../data/backup';
 import type { Settings as AppSettings } from '../data/db';
@@ -185,6 +188,7 @@ function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () =
   const [error, setError] = useState<string | null>(null);
   const [erase, setErase] = useState(false);
   const [eraseText, setEraseText] = useState('');
+  const [il, setIl] = useState<IronLedgerImport | null>(null);
   useEffect(() => {
     getMeta<string>(db, 'lastBackupAt').then(setLastBackup);
     navigator.storage?.persisted?.().then(setPersisted).catch(() => setPersisted(null));
@@ -207,6 +211,22 @@ function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () =
       setError(e instanceof BackupError ? e.message : "Couldn't read that file.");
     }
   }
+  async function pickIronLedger(f: File | undefined) {
+    setError(null);
+    if (!f) return;
+    try {
+      setIl(readIronLedger(await f.text(), new Date().toISOString()));
+    } catch (e) {
+      setError(e instanceof ImportError ? e.message : "Couldn't read that file.");
+    }
+  }
+  async function applyIl() {
+    if (!il) return;
+    await applyIronLedger(db, il, new Date().toISOString());
+    setIl(null);
+    toast({ message: `Imported ${il.preview.sessions} sessions` });
+    onChanged();
+  }
   async function apply(mode: 'merge' | 'replace') {
     if (!pending) return;
     await writeSnapshot(db, mode === 'merge' ? mergeSnapshots(await readSnapshot(db), pending.file).result : pending.file);
@@ -225,6 +245,11 @@ function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () =
         <Button block onClick={async () => shareOrDownload(`liftcycle-sets-${new Date().toISOString().slice(0, 10)}.csv`, logsToCsv((await readSnapshot(db)).logs), 'text/csv')}>Export sets (CSV)</Button>
         <label className="btn block">Import backup<input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => pick(e.target.files?.[0])} /></label>
         {error && <Notice tone="danger" title="Couldn't import that file" role="alert">{error}</Notice>}
+      </Card>
+      <Card className="stack mt12">
+        <h3>Import from FitRPG / Iron Ledger</h3>
+        <p className="muted">Bring in your workout history. In FitRPG open Settings, tap "Export my data", then pick that file here. It's added to what you have; nothing is replaced.</p>
+        <label className="btn block">Import from FitRPG / Iron Ledger<input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => pickIronLedger(e.target.files?.[0])} /></label>
       </Card>
       <Card className="stack mt12">
         <h3>Protected storage</h3>
@@ -246,6 +271,12 @@ function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () =
             <li className="row between" style={{ minHeight: 40 }}><span>Newer in the file</span><b>{pending.summary.updated}</b></li>
           </ul>
           {pending.summary.archivedPlans > 0 && <p className="muted mt8">{pending.summary.archivedPlans} older plan(s) will be archived.</p>}
+        </Sheet>
+      )}
+      {il && (
+        <Sheet title="Import your FitRPG history?" onClose={() => setIl(null)} actions={
+          <Button variant="primary" block disabled={!il.preview.sessions} onClick={applyIl}>Import {il.preview.sessions} sessions</Button>}>
+          {il.preview.sessions ? <IronLedgerPreview p={il.preview} /> : <p className="muted">No workouts found in this file.</p>}
         </Sheet>
       )}
       {erase && (

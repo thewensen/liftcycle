@@ -169,6 +169,7 @@ export function replayLiftStates(lifts: LiftState[], logs: LoggedSession[], meso
     const atOrigin = ordered.find((l) => l.equipment && l.date >= lift.origin!.at)?.equipment ?? current;
     let s = initLiftState(lift.exerciseId, lift.origin.track, lift.origin.baseline, lift.origin.at, atOrigin);
     for (const log of ordered) {
+      if (log.date < lift.origin.at) continue; // replay only from the lift's origin
       const session = mesos.get(log.mesoId)?.sessions.find((x) => x.id === log.plannedSessionId);
       if (!session) return lift;
       // Today-only (and cycle) swaps live on the log: replay what was actually done.

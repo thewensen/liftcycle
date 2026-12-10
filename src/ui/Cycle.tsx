@@ -149,7 +149,7 @@ export function Cycle({ onReview }: { onReview: () => void }) {
         <section className="mt24">
           <h3>Past cycles</h3>
           <Card flush className="mt8"><ul className="list">
-            {history.map((h) => <li key={h.id} className="list-row"><span className="grow">Cycle {h.index} · {goalBlend(h.goals)}</span><span className="val num">{fmtShort(h.createdAt)}</span></li>)}
+            {history.map((h) => <li key={h.id} className="list-row"><span className="grow">{h.source ? 'Imported history (FitRPG)' : `Cycle ${h.index} · ${goalBlend(h.goals)}`}</span><span className="val num">{fmtShort(h.createdAt)}</span></li>)}
           </ul></Card>
         </section>
       )}

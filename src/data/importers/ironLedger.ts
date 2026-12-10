@@ -1,0 +1,284 @@
+// Importer for exports from FitRPG ("Iron Ledger"): Settings -> Your data -> Export my data, which
+// downloads `{ app: "Iron Ledger", exported, docs }` (js/store.js exportAll). Pure: no storage, no clock.
+//
+// Doc paths used (fitrpg js/train.js, js/program.js):
+//   sessions/<YYYY-MM-DD>_<SessionName>  { date, session, week, sets: [{ exercise, muscle, set, load_kg,
+//                                          bodyweight?, reps, rir?, skipped?, cardio?, minutes?, km? }], done, started, updated }
+//   program/routine                      { rot, days, deloadUntil? }  (deload week = the 7 days ending deloadUntil)
+//   runs/*, program/targets, settings/*, coach/*: not training history, ignored.
+import { estimate1RM, getExercise, hasExercise } from '../../engine';
+import type { LiftState, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession } from '../../engine';
+
+export const IRON_LEDGER_APP = 'Iron Ledger';
+export const IMPORT_SOURCE = 'iron-ledger';
+export const IMPORT_MESO_ID = 'iron-ledger-history';
+
+export interface IronLedgerFile {
+  app: typeof IRON_LEDGER_APP;
+  exported: string;
+  docs: Record<string, unknown>;
+}
+
+interface ILSet {
+  exercise?: unknown; load_kg?: unknown; reps?: unknown; rir?: unknown; rpe?: unknown;
+  skipped?: unknown; cardio?: unknown; bodyweight?: unknown;
+}
+interface ILSession { date?: unknown; session?: unknown; sets?: unknown }
+
+export class ImportError extends Error {}
+
+/** Whether parsed JSON looks like an Iron Ledger export. */
+export function isIronLedger(x: unknown): x is IronLedgerFile {
+  if (!x || typeof x !== 'object') return false;
+  const d = x as Partial<IronLedgerFile>;
+  return d.app === IRON_LEDGER_APP && !!d.docs && typeof d.docs === 'object' && !Array.isArray(d.docs);
+}
+
+/** Parse the export text. Throws ImportError with a user-facing message. */
+export function parseIronLedger(text: string): IronLedgerFile {
+  let data: unknown;
+  try { data = JSON.parse(text); } catch { throw new ImportError('This file is not valid JSON.'); }
+  if (!isIronLedger(data)) throw new ImportError('This is not a FitRPG / Iron Ledger export. In FitRPG open Settings, then "Export my data".');
+  return data;
+}
+
+// ---- Exercise mapping ----
+
+/** Explicit names (normalised) seen in FitRPG's defaults, plans and exercise library. */
+const EXPLICIT: Record<string, string> = {
+  'barbell squat': 'squat', 'back squat': 'squat', 'squat': 'squat', 'barbell full squat': 'squat', 'high bar squat': 'squat', 'low bar squat': 'squat',
+  'front squat': 'front_squat', 'barbell front squat': 'front_squat',
+  'deadlift': 'deadlift', 'conventional deadlift': 'deadlift', 'barbell deadlift': 'deadlift',
+  'bench press': 'bench', 'barbell bench press': 'bench', 'barbell bench press medium grip': 'bench', 'flat bench press': 'bench',
+  'close grip bench press': 'cg_bench', 'close grip barbell bench press': 'cg_bench',
+  'overhead press': 'ohp', 'barbell shoulder press': 'ohp', 'standing barbell press': 'ohp', 'military press': 'ohp', 'ohp': 'ohp',
+  'bent over row': 'row', 'barbell row': 'row', 'bent over barbell row': 'row', 'pendlay row': 'row',
+  'romanian deadlift': 'rdl', 'rdl': 'rdl', 'barbell romanian deadlift': 'rdl',
+  'leg press': 'leg_press', 'bulgarian split squat': 'split_squat', 'dumbbell split squat': 'split_squat',
+  'leg curl': 'leg_curl', 'lying leg curl': 'leg_curl', 'seated leg curl': 'leg_curl',
+  'leg extension': 'leg_ext', 'leg extensions': 'leg_ext',
+  'hip thrust': 'hip_thrust', 'barbell hip thrust': 'hip_thrust', 'barbell glute bridge': 'hip_thrust',
+  'standing calf raise': 'calf_raise', 'seated calf raise': 'calf_raise', 'smith standing calf raise': 'calf_raise', 'calf raise': 'calf_raise',
+  'lat pulldown': 'pulldown', 'lat pull down': 'pulldown', 'wide grip lat pulldown': 'pulldown',
+  'dumbbell row': 'db_row', 'one arm dumbbell row': 'db_row',
+  'incline dumbbell press': 'incline_db', 'incline dumbbell bench press': 'incline_db',
+  'seated dumbbell press': 'db_ohp', 'dumbbell shoulder press': 'db_ohp', 'arnold dumbbell press': 'db_ohp',
+  'lateral raise': 'lateral_raise', 'dumbbell lateral raise': 'lateral_raise', 'side lateral raise': 'lateral_raise', 'cable lateral raise': 'lateral_raise',
+  'face pull': 'face_pull', 'rear delt fly': 'face_pull', 'cable reverse fly': 'face_pull',
+  'dumbbell curl': 'curl', 'hammer curl': 'curl', 'alternate hammer curl': 'curl', 'bayesian cable curl': 'curl', 'preacher curl': 'curl', 'barbell curl': 'curl',
+  'triceps pushdown': 'pushdown', 'tricep pushdown': 'pushdown', 'cable triceps pushdown': 'pushdown',
+  'overhead triceps extension': 'db_triceps_ext', 'overhead cable triceps extension': 'db_triceps_ext',
+  'dumbbell bench press': 'db_bench', 'machine chest press': 'machine_chest', 'chest press': 'machine_chest',
+  'push up': 'push_up', 'push ups': 'push_up', 'pushups': 'push_up',
+  'goblet squat': 'goblet_squat', 'walking lunge': 'split_squat', 'dumbbell lunges': 'split_squat',
+  'seated cable row': 'cable_row', 'single arm cable row': 'cable_row', 'cable row': 'cable_row',
+  'inverted row': 'inverted_row', 'pull up': 'pull_up', 'pull ups': 'pull_up', 'chin up': 'chin_up', 'chin ups': 'chin_up',
+  'dips': 'bench_dip', 'bench dips': 'bench_dip', 'band pull apart': 'band_pull_apart', 'pike push up': 'pike_push_up',
+};
+
+/** Lower-case, drop punctuation and plurals noise, expand common abbreviations. */
+export function normaliseName(name: string): string {
+  return name.toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\bdb\b/g, 'dumbbell').replace(/\bbb\b/g, 'barbell').replace(/\bdumbbells\b/g, 'dumbbell')
+    .replace(/\btricep\b/g, 'triceps').replace(/\bpullup(s)?\b/g, 'pull up').replace(/\bchinup(s)?\b/g, 'chin up')
+    .replace(/\s+/g, ' ').trim();
+}
+
+const STOP = new Set(['the', 'a', 'with', 'on', 'medium', 'grip', 'standing', 'seated', 'one', 'arm', 's']);
+const tokens = (s: string) => new Set(normaliseName(s).split(' ').filter((t) => t && !STOP.has(t)).map((t) => t.replace(/s$/, '')));
+/** Variation words: a name carrying one only maps to a candidate that has it too (incline bench != bench). */
+const MODIFIERS = ['incline', 'decline', 'close', 'wide', 'front', 'sumo', 'smith', 'single', 'pause', 'deficit', 'reverse', 'crossover', 'fly', 'crunch'];
+const EQUIP_WORDS: Record<string, string[]> = { dumbbell: ['dumbbell'], barbell: ['barbell'], cable: ['stack'], machine: ['stack'], band: ['band'] };
+
+let fuzzyIndex: { id: string; toks: Set<string>; load: string }[] | null = null;
+function index() {
+  if (fuzzyIndex) return fuzzyIndex;
+  const names: [string, string][] = [];
+  for (const [k, id] of Object.entries(EXPLICIT)) names.push([k, id]);
+  fuzzyIndex = names.map(([n, id]) => ({ id, toks: tokens(n), load: getExercise(id).loadType }));
+  for (const id of new Set(Object.values(EXPLICIT))) fuzzyIndex.push({ id, toks: tokens(getExercise(id).name), load: getExercise(id).loadType });
+  return fuzzyIndex;
+}
+
+/**
+ * Map a FitRPG exercise name to a LiftCycle exercise id: explicit table first, then a fuzzy token
+ * match (Jaccard >= 0.6) that never crosses an equipment word (a "dumbbell" name only maps to a
+ * dumbbell exercise). Returns null when nothing is close enough; the caller reports it.
+ */
+export function mapExercise(name: string): string | null {
+  const n = normaliseName(name);
+  if (!n) return null;
+  if (EXPLICIT[n]) return EXPLICIT[n];
+  const src = tokens(name);
+  const wants = Object.entries(EQUIP_WORDS).filter(([w]) => src.has(w)).flatMap(([, l]) => l);
+  let best: { id: string; s: number } | null = null;
+  for (const c of index()) {
+    if (wants.length && !wants.includes(c.load)) continue;
+    if (MODIFIERS.some((m) => src.has(m) && !c.toks.has(m))) continue;
+    let inter = 0;
+    for (const t of src) if (c.toks.has(t)) inter++;
+    const s = inter / (src.size + c.toks.size - inter || 1);
+    if (!best || s > best.s) best = { id: c.id, s };
+  }
+  return best && best.s >= 0.6 && hasExercise(best.id) ? best.id : null;
+}
+
+// ---- Conversion ----
+
+export interface ImportPreview {
+  /** Workouts that become LiftCycle logs (at least one mapped set). */
+  sessions: number;
+  sets: number;
+  from: string | null;
+  to: string | null;
+  mapped: { name: string; id: string; sets: number }[];
+  unmapped: { name: string; sets: number }[];
+  /** Cardio / run entries and skipped exercises, not imported. */
+  ignored: number;
+}
+
+export interface IronLedgerImport {
+  preview: ImportPreview;
+  meso: Mesocycle | null;
+  logs: LoggedSession[];
+  /** Starting states for each imported lift; replay over `logs` fills in the rest. */
+  lifts: LiftState[];
+}
+
+const num = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : typeof x === 'string' && x.trim() !== '' && Number.isFinite(+x) ? +x : null);
+const isDate = (x: unknown): x is string => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x);
+const slug = (s: string) => s.replace(/[^A-Za-z0-9]+/g, '');
+
+/** RIR from the set: `rir` if present, else from RPE (RIR = 10 - RPE), clamped 0..5. */
+function rirOf(s: ILSet): number | undefined {
+  const rir = num(s.rir);
+  if (rir !== null) return Math.max(0, Math.min(5, rir));
+  const rpe = num(s.rpe);
+  if (rpe !== null && rpe > 0 && rpe <= 10) return Math.max(0, Math.min(5, 10 - rpe));
+  return undefined;
+}
+
+function deloadWindow(docs: Record<string, unknown>): [string, string] | null {
+  const r = docs['program/routine'] as { deloadUntil?: unknown } | undefined;
+  if (!r || !isDate(r.deloadUntil)) return null;
+  const end = r.deloadUntil;
+  const start = new Date(Date.parse(`${end}T00:00:00Z`) - 6 * 86400000).toISOString().slice(0, 10);
+  return [start, end];
+}
+
+/**
+ * Convert an Iron Ledger export into LiftCycle records: one archived "imported history" cycle with
+ * a planned session per workout (what was done), a log per workout, and a starting lift state per
+ * exercise (origin = the first workout's best set). `now` stamps the records so the import wins a
+ * merge; ids are derived from the source paths so importing the same file twice adds nothing.
+ */
+export function convertIronLedger(file: IronLedgerFile, now: string): IronLedgerImport {
+  const deload = deloadWindow(file.docs);
+  const mapped = new Map<string, { id: string; sets: number }>();
+  const unmapped = new Map<string, number>();
+  let ignored = 0;
+  const workouts: { path: string; date: string; name: string; sets: LoggedSet[] }[] = [];
+
+  for (const [path, raw] of Object.entries(file.docs)) {
+    if (!path.startsWith('sessions/') || !raw || typeof raw !== 'object') continue;
+    const doc = raw as ILSession;
+    const date = isDate(doc.date) ? doc.date : path.slice(9, 19);
+    if (!isDate(date) || !Array.isArray(doc.sets)) continue;
+    const name = typeof doc.session === 'string' ? doc.session : path.slice(20) || 'Workout';
+    const sets: LoggedSet[] = [];
+    for (const s of doc.sets as ILSet[]) {
+      if (!s || typeof s !== 'object' || typeof s.exercise !== 'string') continue;
+      if (s.skipped || s.cardio) { ignored++; continue; }
+      const reps = num(s.reps);
+      if (reps === null || reps <= 0) { ignored++; continue; }
+      const id = mapExercise(s.exercise);
+      if (!id) { unmapped.set(s.exercise, (unmapped.get(s.exercise) ?? 0) + 1); continue; }
+      const m = mapped.get(s.exercise) ?? { id, sets: 0 };
+      m.sets++;
+      mapped.set(s.exercise, m);
+      const load = getExercise(id).loadType === 'bodyweight' || getExercise(id).loadType === 'band' ? 0 : Math.max(0, num(s.load_kg) ?? 0);
+      const rir = rirOf(s);
+      sets.push({ exerciseId: id, load, reps: Math.round(reps), ...(rir !== undefined ? { rir } : {}) });
+    }
+    if (sets.length) workouts.push({ path, date, name, sets });
+  }
+  workouts.sort((a, b) => (a.date === b.date ? (a.path < b.path ? -1 : 1) : a.date < b.date ? -1 : 1));
+
+  const preview: ImportPreview = {
+    sessions: workouts.length,
+    sets: workouts.reduce((a, w) => a + w.sets.length, 0),
+    from: workouts[0]?.date ?? null,
+    to: workouts.at(-1)?.date ?? null,
+    mapped: [...mapped].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.sets - a.sets),
+    unmapped: [...unmapped].map(([name, sets]) => ({ name, sets })).sort((a, b) => b.sets - a.sets),
+    ignored,
+  };
+  if (!workouts.length) return { preview, meso: null, logs: [], lifts: [] };
+
+  const t0 = Date.parse(`${workouts[0].date}T00:00:00Z`);
+  const sessions: PlannedSession[] = [];
+  const logs: LoggedSession[] = [];
+  for (const w of workouts) {
+    const id = `il-${w.date}_${slug(w.name)}`;
+    const ids = [...new Set(w.sets.map((s) => s.exerciseId))];
+    const exercises: PlannedExercise[] = ids.map((exId) => {
+      const xs = w.sets.filter((s) => s.exerciseId === exId);
+      const reps = xs.map((s) => s.reps);
+      return {
+        exerciseId: exId, scheme: getExercise(exId).main ? 'dup' : 'dp', sets: xs.length,
+        repMin: Math.min(...reps), repMax: Math.max(...reps), targetRir: 2, reasons: ['Imported from Iron Ledger'],
+      };
+    });
+    const isDeload = !!deload && w.date >= deload[0] && w.date <= deload[1];
+    const week = Math.floor((Date.parse(`${w.date}T00:00:00Z`) - t0) / (7 * 86400000)) + 1;
+    sessions.push({ id, week, day: sessions.filter((s) => s.week === week).length + 1, deload: isDeload, exercises });
+    logs.push({
+      id, mesoId: IMPORT_MESO_ID, plannedSessionId: id, date: `${w.date}T12:00:00.000Z`, sets: w.sets,
+      source: IMPORT_SOURCE, updatedAt: `${w.date}T12:00:00.000Z`, ...(isDeload ? { deload: true } : {}),
+    });
+  }
+
+  const meso: Mesocycle = {
+    id: IMPORT_MESO_ID, index: 0, model: 'dup', goals: { hyp: 0.5, str: 0.5, fit: 0, fat: 0 },
+    weeks: Math.max(...sessions.map((s) => s.week)), sessions, engineVersion: 'import', startE1rm: {},
+    adjustments: { swaps: {}, added: [], extraSets: {}, repShift: [] }, status: 'archived', source: IMPORT_SOURCE,
+    createdAt: logs[0].date, updatedAt: logs.at(-1)!.date,
+  };
+
+  // Origin per lift: its best set (highest estimated max) in its first workout.
+  const lifts: LiftState[] = [];
+  for (const exId of new Set(logs.flatMap((l) => l.sets.map((s) => s.exerciseId)))) {
+    const first = logs.find((l) => l.sets.some((s) => s.exerciseId === exId))!;
+    const best = first.sets.filter((s) => s.exerciseId === exId)
+      .map((s) => ({ s, e: s.load > 0 ? estimate1RM(s.load, s.reps, s.rir ?? 2) ?? 0 : 0 }))
+      .sort((a, b) => b.e - a.e)[0].s;
+    const baseline = best.load > 0 ? { load: best.load, reps: best.reps, ...(best.rir !== undefined ? { rir: best.rir } : {}) } : null;
+    lifts.push({
+      exerciseId: exId, origin: { track: 'main', baseline, at: first.date }, track: 'main', workingLoad: best.load,
+      e1rm: null, e1rmHistory: [], outcomes: [], missStreak: 0, resets: 0, painFlag: false, updatedAt: now,
+    });
+  }
+  return { preview, meso, logs, lifts };
+}
+
+/** Best recent set per lift (for onboarding baselines when history is imported). */
+export function recentBest(imp: IronLedgerImport, ids: string[], weeks = 6): Record<string, { load: number; reps: number; rir?: number } | null> {
+  const out: Record<string, { load: number; reps: number; rir?: number } | null> = {};
+  const last = imp.logs.at(-1)?.date;
+  const since = last ? new Date(Date.parse(last) - weeks * 7 * 86400000).toISOString() : '';
+  for (const id of ids) {
+    let best: { load: number; reps: number; rir?: number } | null = null;
+    let bestE = 0;
+    for (const l of imp.logs) {
+      if (l.date < since || l.deload) continue;
+      for (const s of l.sets) {
+        if (s.exerciseId !== id || s.load <= 0) continue;
+        const e = estimate1RM(s.load, s.reps, s.rir ?? 2) ?? 0;
+        if (e > bestE) { bestE = e; best = { load: s.load, reps: s.reps, ...(s.rir !== undefined ? { rir: s.rir } : {}) }; }
+      }
+    }
+    out[id] = best;
+  }
+  return out;
+}

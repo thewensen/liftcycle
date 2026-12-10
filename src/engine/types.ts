@@ -136,6 +136,8 @@ export interface Mesocycle {
   /** Template exercises replaced for the equipment (from -> to), and ones with no possible substitute. */
   substitutions?: Record<string, string>;
   dropped?: string[];
+  /** Set on cycles created by an importer (e.g. 'iron-ledger'): imported history, not a real plan. */
+  source?: string;
   createdAt: string;
   updatedAt: string;
 }

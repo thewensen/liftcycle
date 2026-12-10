@@ -1,0 +1,3125 @@
+{
+ "app": "Iron Ledger",
+ "exported": "2026-12-09T21:14:03.512Z",
+ "docs": {
+  "settings/profile": {
+   "name": "Lifter",
+   "goal": "muscle",
+   "sex": "m",
+   "weight_kg": 82,
+   "days": 4,
+   "started": "2026-10-26",
+   "updated": "2026-10-26T08:00:00.000Z"
+  },
+  "settings/theme": {
+   "p": "forge",
+   "updated": "2026-10-26T08:00:00.000Z"
+  },
+  "program/routine": {
+   "rot": [
+    "Upper A",
+    "Lower B",
+    "Upper B",
+    "Lower A"
+   ],
+   "days": {
+    "Upper A": 1,
+    "Lower B": 2,
+    "Upper B": 4,
+    "Lower A": 5
+   },
+   "deloadUntil": "2026-12-06",
+   "updated": "2026-11-30T07:00:00.000Z"
+  },
+  "program/targets": {
+   "rows": [
+    {
+     "session": "Upper A",
+     "order": 0,
+     "exercise": "Barbell bench press",
+     "sets": 3,
+     "target": "7-8",
+     "load": "60 kg"
+    },
+    {
+     "session": "Upper A",
+     "order": 1,
+     "exercise": "Pull-ups",
+     "sets": 3,
+     "target": "6-8",
+     "load": "BW"
+    },
+    {
+     "session": "Upper A",
+     "order": 2,
+     "exercise": "Overhead press",
+     "sets": 3,
+     "target": "7-8",
+     "load": "40 kg"
+    },
+    {
+     "session": "Upper A",
+     "order": 3,
+     "exercise": "Bayesian cable curl",
+     "sets": 3,
+     "target": "10-12",
+     "load": "12.5 kg"
+    },
+    {
+     "session": "Upper A",
+     "order": 4,
+     "exercise": "Overhead cable triceps extension",
+     "sets": 3,
+     "target": "10-12",
+     "load": "20 kg"
+    },
+    {
+     "session": "Lower B",
+     "order": 0,
+     "exercise": "Barbell squat",
+     "sets": 3,
+     "target": "6-6",
+     "load": "80 kg"
+    },
+    {
+     "session": "Lower B",
+     "order": 1,
+     "exercise": "Romanian deadlift",
+     "sets": 3,
+     "target": "8-8",
+     "load": "80 kg"
+    },
+    {
+     "session": "Lower B",
+     "order": 2,
+     "exercise": "Smith standing calf raise",
+     "sets": 3,
+     "target": "12-12",
+     "load": "60 kg"
+    },
+    {
+     "session": "Lower B",
+     "order": 3,
+     "exercise": "Cable crunch",
+     "sets": 3,
+     "target": "15-15",
+     "load": "30 kg"
+    },
+    {
+     "session": "Upper B",
+     "order": 0,
+     "exercise": "Incline barbell bench press",
+     "sets": 3,
+     "target": "8-10",
+     "load": "50 kg"
+    },
+    {
+     "session": "Upper B",
+     "order": 1,
+     "exercise": "Seated cable row",
+     "sets": 3,
+     "target": "10-10",
+     "load": "55 kg"
+    },
+    {
+     "session": "Upper B",
+     "order": 2,
+     "exercise": "Cable lateral raise",
+     "sets": 3,
+     "target": "12-15",
+     "load": "7.5 kg"
+    },
+    {
+     "session": "Upper B",
+     "order": 3,
+     "exercise": "Cable reverse fly",
+     "sets": 3,
+     "target": "15-15",
+     "load": "10 kg"
+    },
+    {
+     "session": "Upper B",
+     "order": 4,
+     "exercise": "Cable crossover fly",
+     "sets": 3,
+     "target": "12-15",
+     "load": "12.5 kg"
+    },
+    {
+     "session": "Lower A",
+     "order": 0,
+     "exercise": "Conventional deadlift",
+     "sets": 3,
+     "target": "5-5",
+     "load": "110 kg"
+    },
+    {
+     "session": "Lower A",
+     "order": 1,
+     "exercise": "Barbell squat",
+     "sets": 3,
+     "target": "9-10",
+     "load": "70 kg"
+    },
+    {
+     "session": "Lower A",
+     "order": 2,
+     "exercise": "Single-arm cable row",
+     "sets": 3,
+     "target": "12-12",
+     "load": "30 kg"
+    }
+   ],
+   "updated": "2026-12-08T07:00:00.000Z"
+  },
+  "coach/thread": {
+   "msgs": []
+  },
+  "sessions/2026-10-26_UpperA": {
+   "date": "2026-10-26",
+   "session": "Upper A",
+   "week": 1,
+   "sets": [
+    {
+     "exercise": "Barbell bench press",
+     "muscle": "Chest",
+     "set": 1,
+     "load_kg": 60.0,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 2
+    },
+    {
+     "exercise": "Barbell bench press",
+     "muscle": "Chest",
+     "set": 2,
+     "load_kg": 60.0,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 1
+    },
+    {
+     "exercise": "Barbell bench press",
+     "muscle": "Chest",
+     "set": 3,
+     "load_kg": 60.0,
+     "bodyweight": false,
+     "reps": 7
+    },
+    {
+     "exercise": "Pull-ups",
+     "muscle": "Back",
+     "set": 1,
+     "load_kg": 0,
+     "bodyweight": true,
+     "reps": 8,
+     "rir": 2
+    },
+    {
+     "exercise": "Pull-ups",
+     "muscle": "Back",
+     "set": 2,
+     "load_kg": 0,
+     "bodyweight": true,
+     "reps": 7,
+     "rir": 1
+    },
+    {
+     "exercise": "Pull-ups",
+     "muscle": "Back",
+     "set": 3,
+     "load_kg": 0,
+     "bodyweight": true,
+     "reps": 6
+    },
+    {
+     "exercise": "Overhead press",
+     "muscle": "Shoulders",
+     "set": 1,
+     "load_kg": 40,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 2
+    },
+    {
+     "exercise": "Overhead press",
+     "muscle": "Shoulders",
+     "set": 2,
+     "load_kg": 40,
+     "bodyweight": false,
+     "reps": 7,
+     "rir": 1
+    },
+    {
+     "exercise": "Overhead press",
+     "muscle": "Shoulders",
+     "set": 3,
+     "load_kg": 40,
+     "bodyweight": false,
+     "reps": 7
+    },
+    {
+     "exercise": "Bayesian cable curl",
+     "muscle": "Biceps",
+     "set": 1,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 2
+    },
+    {
+     "exercise": "Bayesian cable curl",
+     "muscle": "Biceps",
+     "set": 2,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 11,
+     "rir": 1
+    },
+    {
+     "exercise": "Bayesian cable curl",
+     "muscle": "Biceps",
+     "set": 3,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 10
+    },
+    {
+     "exercise": "Overhead cable triceps extension",
+     "muscle": "Triceps",
+     "set": 1,
+     "load_kg": 20,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 2
+    },
+    {
+     "exercise": "Overhead cable triceps extension",
+     "muscle": "Triceps",
+     "set": 2,
+     "load_kg": 20,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    },
+    {
+     "exercise": "Overhead cable triceps extension",
+     "muscle": "Triceps",
+     "set": 3,
+     "load_kg": 20,
+     "bodyweight": false,
+     "reps": 10
+    },
+    {
+     "exercise": "Incline walk",
+     "muscle": "Cardio",
+     "set": 1,
+     "cardio": true,
+     "minutes": 10,
+     "km": null,
+     "reps": 10,
+     "load_kg": 0
+    }
+   ],
+   "done": true,
+   "started": "2026-10-26T07:02:11.000Z",
+   "updated": "2026-10-26T08:10:45.000Z"
+  },
+  "sessions/2026-10-27_LowerB": {
+   "date": "2026-10-27",
+   "session": "Lower B",
+   "week": 1,
+   "sets": [
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 1,
+     "load_kg": 80.0,
+     "bodyweight": false,
+     "reps": 6,
+     "rir": 2
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 2,
+     "load_kg": 80.0,
+     "bodyweight": false,
+     "reps": 6,
+     "rir": 1
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 3,
+     "load_kg": 80.0,
+     "bodyweight": false,
+     "reps": 6
+    },
+    {
+     "exercise": "Romanian deadlift",
+     "muscle": "Hamstrings",
+     "set": 1,
+     "load_kg": 80.0,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 2
+    },
+    {
+     "exercise": "Romanian deadlift",
+     "muscle": "Hamstrings",
+     "set": 2,
+     "load_kg": 80.0,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 1
+    },
+    {
+     "exercise": "Romanian deadlift",
+     "muscle": "Hamstrings",
+     "set": 3,
+     "load_kg": 80.0,
+     "bodyweight": false,
+     "reps": 8
+    },
+    {
+     "exercise": "Smith standing calf raise",
+     "muscle": "Calves",
+     "set": 1,
+     "load_kg": 60,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 2
+    },
+    {
+     "exercise": "Smith standing calf raise",
+     "muscle": "Calves",
+     "set": 2,
+     "load_kg": 60,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    },
+    {
+     "exercise": "Smith standing calf raise",
+     "muscle": "Calves",
+     "set": 3,
+     "load_kg": 60,
+     "bodyweight": false,
+     "reps": 12
+    },
+    {
+     "exercise": "Cable crunch",
+     "muscle": "Abs",
+     "set": 1,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 2
+    },
+    {
+     "exercise": "Cable crunch",
+     "muscle": "Abs",
+     "set": 2,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 1
+    },
+    {
+     "exercise": "Cable crunch",
+     "muscle": "Abs",
+     "set": 3,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 15
+    }
+   ],
+   "done": true,
+   "started": "2026-10-27T07:02:11.000Z",
+   "updated": "2026-10-27T08:10:45.000Z"
+  },
+  "sessions/2026-10-29_UpperB": {
+   "date": "2026-10-29",
+   "session": "Upper B",
+   "week": 1,
+   "sets": [
+    {
+     "exercise": "Incline barbell bench press",
+     "muscle": "Chest",
+     "set": 1,
+     "load_kg": 50,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 2
+    },
+    {
+     "exercise": "Incline barbell bench press",
+     "muscle": "Chest",
+     "set": 2,
+     "load_kg": 50,
+     "bodyweight": false,
+     "reps": 9,
+     "rir": 1
+    },
+    {
+     "exercise": "Incline barbell bench press",
+     "muscle": "Chest",
+     "set": 3,
+     "load_kg": 50,
+     "bodyweight": false,
+     "reps": 8
+    },
+    {
+     "exercise": "Seated cable row",
+     "muscle": "Back",
+     "set": 1,
+     "load_kg": 55.0,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 2
+    },
+    {
+     "exercise": "Seated cable row",
+     "muscle": "Back",
+     "set": 2,
+     "load_kg": 55.0,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 1
+    },
+    {
+     "exercise": "Seated cable row",
+     "muscle": "Back",
+     "set": 3,
+     "load_kg": 55.0,
+     "bodyweight": false,
+     "reps": 10
+    },
+    {
+     "exercise": "Cable lateral raise",
+     "muscle": "Side delts",
+     "set": 1,
+     "load_kg": 7.5,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 2
+    },
+    {
+     "exercise": "Cable lateral raise",
+     "muscle": "Side delts",
+     "set": 2,
+     "load_kg": 7.5,
+     "bodyweight": false,
+     "reps": 14,
+     "rir": 1
+    },
+    {
+     "exercise": "Cable lateral raise",
+     "muscle": "Side delts",
+     "set": 3,
+     "load_kg": 7.5,
+     "bodyweight": false,
+     "reps": 12
+    },
+    {
+     "exercise": "Cable reverse fly",
+     "muscle": "Rear delts",
+     "set": 1,
+     "load_kg": 10,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 2
+    },
+    {
+     "exercise": "Cable reverse fly",
+     "muscle": "Rear delts",
+     "set": 2,
+     "load_kg": 10,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 1
+    },
+    {
+     "exercise": "Cable reverse fly",
+     "muscle": "Rear delts",
+     "set": 3,
+     "load_kg": 10,
+     "bodyweight": false,
+     "reps": 15
+    },
+    {
+     "exercise": "Cable crossover fly",
+     "muscle": "Chest",
+     "set": 1,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 2
+    },
+    {
+     "exercise": "Cable crossover fly",
+     "muscle": "Chest",
+     "set": 2,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    },
+    {
+     "exercise": "Cable crossover fly",
+     "muscle": "Chest",
+     "set": 3,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 12
+    }
+   ],
+   "done": true,
+   "started": "2026-10-29T07:02:11.000Z",
+   "updated": "2026-10-29T08:10:45.000Z"
+  },
+  "sessions/2026-10-30_LowerA": {
+   "date": "2026-10-30",
+   "session": "Lower A",
+   "week": 1,
+   "sets": [
+    {
+     "exercise": "Conventional deadlift",
+     "muscle": "Hamstrings",
+     "set": 1,
+     "load_kg": 110.0,
+     "bodyweight": false,
+     "reps": 5,
+     "rir": 2
+    },
+    {
+     "exercise": "Conventional deadlift",
+     "muscle": "Hamstrings",
+     "set": 2,
+     "load_kg": 110.0,
+     "bodyweight": false,
+     "reps": 5,
+     "rir": 1
+    },
+    {
+     "exercise": "Conventional deadlift",
+     "muscle": "Hamstrings",
+     "set": 3,
+     "load_kg": 110.0,
+     "bodyweight": false,
+     "reps": 5
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 1,
+     "load_kg": 70,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 2
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 2,
+     "load_kg": 70,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 1
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 3,
+     "load_kg": 70,
+     "bodyweight": false,
+     "reps": 9
+    },
+    {
+     "exercise": "Single-arm cable row",
+     "muscle": "Back",
+     "set": 1,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 2
+    },
+    {
+     "exercise": "Single-arm cable row",
+     "muscle": "Back",
+     "set": 2,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    },
+    {
+     "exercise": "Single-arm cable row",
+     "muscle": "Back",
+     "set": 3,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 12
+    }
+   ],
+   "done": true,
+   "started": "2026-10-30T07:02:11.000Z",
+   "updated": "2026-10-30T08:10:45.000Z"
+  },
+  "sessions/2026-11-02_UpperA": {
+   "date": "2026-11-02",
+   "session": "Upper A",
+   "week": 2,
+   "sets": [
+    {
+     "exercise": "Barbell bench press",
+     "muscle": "Chest",
+     "set": 1,
+     "load_kg": 62.5,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 2
+    },
+    {
+     "exercise": "Barbell bench press",
+     "muscle": "Chest",
+     "set": 2,
+     "load_kg": 62.5,
+     "bodyweight": false,
+     "reps": 8
+    },
+    {
+     "exercise": "Barbell bench press",
+     "muscle": "Chest",
+     "set": 3,
+     "load_kg": 62.5,
+     "bodyweight": false,
+     "reps": 7,
+     "rir": 1
+    },
+    {
+     "exercise": "Pull-ups",
+     "muscle": "Back",
+     "set": 1,
+     "load_kg": 0,
+     "bodyweight": true,
+     "reps": 8,
+     "rir": 2
+    },
+    {
+     "exercise": "Pull-ups",
+     "muscle": "Back",
+     "set": 2,
+     "load_kg": 0,
+     "bodyweight": true,
+     "reps": 7
+    },
+    {
+     "exercise": "Pull-ups",
+     "muscle": "Back",
+     "set": 3,
+     "load_kg": 0,
+     "bodyweight": true,
+     "reps": 6,
+     "rir": 1
+    },
+    {
+     "exercise": "Overhead press",
+     "muscle": "Shoulders",
+     "set": 1,
+     "load_kg": 40,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 2
+    },
+    {
+     "exercise": "Overhead press",
+     "muscle": "Shoulders",
+     "set": 2,
+     "load_kg": 40,
+     "bodyweight": false,
+     "reps": 7
+    },
+    {
+     "exercise": "Overhead press",
+     "muscle": "Shoulders",
+     "set": 3,
+     "load_kg": 40,
+     "bodyweight": false,
+     "reps": 7,
+     "rir": 1
+    },
+    {
+     "exercise": "Bayesian cable curl",
+     "muscle": "Biceps",
+     "set": 1,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 2
+    },
+    {
+     "exercise": "Bayesian cable curl",
+     "muscle": "Biceps",
+     "set": 2,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 11
+    },
+    {
+     "exercise": "Bayesian cable curl",
+     "muscle": "Biceps",
+     "set": 3,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 1
+    },
+    {
+     "exercise": "Overhead cable triceps extension",
+     "muscle": "Triceps",
+     "set": 1,
+     "load_kg": 20,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 2
+    },
+    {
+     "exercise": "Overhead cable triceps extension",
+     "muscle": "Triceps",
+     "set": 2,
+     "load_kg": 20,
+     "bodyweight": false,
+     "reps": 12
+    },
+    {
+     "exercise": "Overhead cable triceps extension",
+     "muscle": "Triceps",
+     "set": 3,
+     "load_kg": 20,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 1
+    },
+    {
+     "exercise": "Incline walk",
+     "muscle": "Cardio",
+     "set": 1,
+     "cardio": true,
+     "minutes": 10,
+     "km": null,
+     "reps": 10,
+     "load_kg": 0
+    }
+   ],
+   "done": true,
+   "started": "2026-11-02T07:02:11.000Z",
+   "updated": "2026-11-02T08:10:45.000Z"
+  },
+  "sessions/2026-11-03_LowerB": {
+   "date": "2026-11-03",
+   "session": "Lower B",
+   "week": 2,
+   "sets": [
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 1,
+     "load_kg": 82.5,
+     "bodyweight": false,
+     "reps": 6,
+     "rir": 2
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 2,
+     "load_kg": 82.5,
+     "bodyweight": false,
+     "reps": 6
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 3,
+     "load_kg": 82.5,
+     "bodyweight": false,
+     "reps": 6,
+     "rir": 1
+    },
+    {
+     "exercise": "Romanian deadlift",
+     "muscle": "Hamstrings",
+     "set": 1,
+     "load_kg": 82.5,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 2
+    },
+    {
+     "exercise": "Romanian deadlift",
+     "muscle": "Hamstrings",
+     "set": 2,
+     "load_kg": 82.5,
+     "bodyweight": false,
+     "reps": 8
+    },
+    {
+     "exercise": "Romanian deadlift",
+     "muscle": "Hamstrings",
+     "set": 3,
+     "load_kg": 82.5,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 1
+    },
+    {
+     "exercise": "Smith standing calf raise",
+     "muscle": "Calves",
+     "set": 1,
+     "load_kg": 60,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 2
+    },
+    {
+     "exercise": "Smith standing calf raise",
+     "muscle": "Calves",
+     "set": 2,
+     "load_kg": 60,
+     "bodyweight": false,
+     "reps": 12
+    },
+    {
+     "exercise": "Smith standing calf raise",
+     "muscle": "Calves",
+     "set": 3,
+     "load_kg": 60,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    },
+    {
+     "exercise": "Cable crunch",
+     "muscle": "Abs",
+     "set": 1,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 2
+    },
+    {
+     "exercise": "Cable crunch",
+     "muscle": "Abs",
+     "set": 2,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 15
+    },
+    {
+     "exercise": "Cable crunch",
+     "muscle": "Abs",
+     "set": 3,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 1
+    },
+    {
+     "exercise": "Cable crunch",
+     "muscle": "Abs",
+     "skipped": true
+    }
+   ],
+   "done": true,
+   "started": "2026-11-03T07:02:11.000Z",
+   "updated": "2026-11-03T08:10:45.000Z"
+  },
+  "sessions/2026-11-05_UpperB": {
+   "date": "2026-11-05",
+   "session": "Upper B",
+   "week": 2,
+   "sets": [
+    {
+     "exercise": "Incline barbell bench press",
+     "muscle": "Chest",
+     "set": 1,
+     "load_kg": 50,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 2
+    },
+    {
+     "exercise": "Incline barbell bench press",
+     "muscle": "Chest",
+     "set": 2,
+     "load_kg": 50,
+     "bodyweight": false,
+     "reps": 9
+    },
+    {
+     "exercise": "Incline barbell bench press",
+     "muscle": "Chest",
+     "set": 3,
+     "load_kg": 50,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 1
+    },
+    {
+     "exercise": "Seated cable row",
+     "muscle": "Back",
+     "set": 1,
+     "load_kg": 57.5,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 2
+    },
+    {
+     "exercise": "Seated cable row",
+     "muscle": "Back",
+     "set": 2,
+     "load_kg": 57.5,
+     "bodyweight": false,
+     "reps": 10
+    },
+    {
+     "exercise": "Seated cable row",
+     "muscle": "Back",
+     "set": 3,
+     "load_kg": 57.5,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 1
+    },
+    {
+     "exercise": "Cable lateral raise",
+     "muscle": "Side delts",
+     "set": 1,
+     "load_kg": 7.5,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 2
+    },
+    {
+     "exercise": "Cable lateral raise",
+     "muscle": "Side delts",
+     "set": 2,
+     "load_kg": 7.5,
+     "bodyweight": false,
+     "reps": 14
+    },
+    {
+     "exercise": "Cable lateral raise",
+     "muscle": "Side delts",
+     "set": 3,
+     "load_kg": 7.5,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    },
+    {
+     "exercise": "Cable reverse fly",
+     "muscle": "Rear delts",
+     "set": 1,
+     "load_kg": 10,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 2
+    },
+    {
+     "exercise": "Cable reverse fly",
+     "muscle": "Rear delts",
+     "set": 2,
+     "load_kg": 10,
+     "bodyweight": false,
+     "reps": 15
+    },
+    {
+     "exercise": "Cable reverse fly",
+     "muscle": "Rear delts",
+     "set": 3,
+     "load_kg": 10,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 1
+    },
+    {
+     "exercise": "Cable crossover fly",
+     "muscle": "Chest",
+     "set": 1,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 2
+    },
+    {
+     "exercise": "Cable crossover fly",
+     "muscle": "Chest",
+     "set": 2,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 12
+    },
+    {
+     "exercise": "Cable crossover fly",
+     "muscle": "Chest",
+     "set": 3,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    }
+   ],
+   "done": true,
+   "started": "2026-11-05T07:02:11.000Z",
+   "updated": "2026-11-05T08:10:45.000Z"
+  },
+  "sessions/2026-11-06_LowerA": {
+   "date": "2026-11-06",
+   "session": "Lower A",
+   "week": 2,
+   "sets": [
+    {
+     "exercise": "Conventional deadlift",
+     "muscle": "Hamstrings",
+     "set": 1,
+     "load_kg": 112.5,
+     "bodyweight": false,
+     "reps": 5,
+     "rir": 2
+    },
+    {
+     "exercise": "Conventional deadlift",
+     "muscle": "Hamstrings",
+     "set": 2,
+     "load_kg": 112.5,
+     "bodyweight": false,
+     "reps": 5
+    },
+    {
+     "exercise": "Conventional deadlift",
+     "muscle": "Hamstrings",
+     "set": 3,
+     "load_kg": 112.5,
+     "bodyweight": false,
+     "reps": 5,
+     "rir": 1
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 1,
+     "load_kg": 70,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 2
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 2,
+     "load_kg": 70,
+     "bodyweight": false,
+     "reps": 10
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 3,
+     "load_kg": 70,
+     "bodyweight": false,
+     "reps": 9,
+     "rir": 1
+    },
+    {
+     "exercise": "Single-arm cable row",
+     "muscle": "Back",
+     "set": 1,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 2
+    },
+    {
+     "exercise": "Single-arm cable row",
+     "muscle": "Back",
+     "set": 2,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 12
+    },
+    {
+     "exercise": "Single-arm cable row",
+     "muscle": "Back",
+     "set": 3,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    }
+   ],
+   "done": true,
+   "started": "2026-11-06T07:02:11.000Z",
+   "updated": "2026-11-06T08:10:45.000Z"
+  },
+  "sessions/2026-11-09_UpperA": {
+   "date": "2026-11-09",
+   "session": "Upper A",
+   "week": 3,
+   "sets": [
+    {
+     "exercise": "Barbell bench press",
+     "muscle": "Chest",
+     "set": 1,
+     "load_kg": 65.0,
+     "bodyweight": false,
+     "reps": 8
+    },
+    {
+     "exercise": "Barbell bench press",
+     "muscle": "Chest",
+     "set": 2,
+     "load_kg": 65.0,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 1
+    },
+    {
+     "exercise": "Barbell bench press",
+     "muscle": "Chest",
+     "set": 3,
+     "load_kg": 65.0,
+     "bodyweight": false,
+     "reps": 7,
+     "rir": 1
+    },
+    {
+     "exercise": "Pull-ups",
+     "muscle": "Back",
+     "set": 1,
+     "load_kg": 0,
+     "bodyweight": true,
+     "reps": 8
+    },
+    {
+     "exercise": "Pull-ups",
+     "muscle": "Back",
+     "set": 2,
+     "load_kg": 0,
+     "bodyweight": true,
+     "reps": 7,
+     "rir": 1
+    },
+    {
+     "exercise": "Pull-ups",
+     "muscle": "Back",
+     "set": 3,
+     "load_kg": 0,
+     "bodyweight": true,
+     "reps": 6,
+     "rir": 1
+    },
+    {
+     "exercise": "Overhead press",
+     "muscle": "Shoulders",
+     "set": 1,
+     "load_kg": 40,
+     "bodyweight": false,
+     "reps": 8
+    },
+    {
+     "exercise": "Overhead press",
+     "muscle": "Shoulders",
+     "set": 2,
+     "load_kg": 40,
+     "bodyweight": false,
+     "reps": 7,
+     "rir": 1
+    },
+    {
+     "exercise": "Overhead press",
+     "muscle": "Shoulders",
+     "set": 3,
+     "load_kg": 40,
+     "bodyweight": false,
+     "reps": 7,
+     "rir": 1
+    },
+    {
+     "exercise": "Bayesian cable curl",
+     "muscle": "Biceps",
+     "set": 1,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 12
+    },
+    {
+     "exercise": "Bayesian cable curl",
+     "muscle": "Biceps",
+     "set": 2,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 11,
+     "rir": 1
+    },
+    {
+     "exercise": "Bayesian cable curl",
+     "muscle": "Biceps",
+     "set": 3,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 1
+    },
+    {
+     "exercise": "Overhead cable triceps extension",
+     "muscle": "Triceps",
+     "set": 1,
+     "load_kg": 20,
+     "bodyweight": false,
+     "reps": 12
+    },
+    {
+     "exercise": "Overhead cable triceps extension",
+     "muscle": "Triceps",
+     "set": 2,
+     "load_kg": 20,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    },
+    {
+     "exercise": "Overhead cable triceps extension",
+     "muscle": "Triceps",
+     "set": 3,
+     "load_kg": 20,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 1
+    },
+    {
+     "exercise": "Incline walk",
+     "muscle": "Cardio",
+     "set": 1,
+     "cardio": true,
+     "minutes": 10,
+     "km": null,
+     "reps": 10,
+     "load_kg": 0
+    }
+   ],
+   "done": true,
+   "started": "2026-11-09T07:02:11.000Z",
+   "updated": "2026-11-09T08:10:45.000Z"
+  },
+  "sessions/2026-11-10_LowerB": {
+   "date": "2026-11-10",
+   "session": "Lower B",
+   "week": 3,
+   "sets": [
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 1,
+     "load_kg": 85.0,
+     "bodyweight": false,
+     "reps": 6
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 2,
+     "load_kg": 85.0,
+     "bodyweight": false,
+     "reps": 6,
+     "rir": 1
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 3,
+     "load_kg": 85.0,
+     "bodyweight": false,
+     "reps": 6,
+     "rir": 1
+    },
+    {
+     "exercise": "Romanian deadlift",
+     "muscle": "Hamstrings",
+     "set": 1,
+     "load_kg": 85.0,
+     "bodyweight": false,
+     "reps": 8
+    },
+    {
+     "exercise": "Romanian deadlift",
+     "muscle": "Hamstrings",
+     "set": 2,
+     "load_kg": 85.0,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 1
+    },
+    {
+     "exercise": "Romanian deadlift",
+     "muscle": "Hamstrings",
+     "set": 3,
+     "load_kg": 85.0,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 1
+    },
+    {
+     "exercise": "Smith standing calf raise",
+     "muscle": "Calves",
+     "set": 1,
+     "load_kg": 60,
+     "bodyweight": false,
+     "reps": 12
+    },
+    {
+     "exercise": "Smith standing calf raise",
+     "muscle": "Calves",
+     "set": 2,
+     "load_kg": 60,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    },
+    {
+     "exercise": "Smith standing calf raise",
+     "muscle": "Calves",
+     "set": 3,
+     "load_kg": 60,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    },
+    {
+     "exercise": "Cable crunch",
+     "muscle": "Abs",
+     "set": 1,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 15
+    },
+    {
+     "exercise": "Cable crunch",
+     "muscle": "Abs",
+     "set": 2,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 1
+    },
+    {
+     "exercise": "Cable crunch",
+     "muscle": "Abs",
+     "set": 3,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 1
+    }
+   ],
+   "done": true,
+   "started": "2026-11-10T07:02:11.000Z",
+   "updated": "2026-11-10T08:10:45.000Z"
+  },
+  "sessions/2026-11-13_LowerA": {
+   "date": "2026-11-13",
+   "session": "Lower A",
+   "week": 3,
+   "sets": [
+    {
+     "exercise": "Conventional deadlift",
+     "muscle": "Hamstrings",
+     "set": 1,
+     "load_kg": 115.0,
+     "bodyweight": false,
+     "reps": 5
+    },
+    {
+     "exercise": "Conventional deadlift",
+     "muscle": "Hamstrings",
+     "set": 2,
+     "load_kg": 115.0,
+     "bodyweight": false,
+     "reps": 5,
+     "rir": 1
+    },
+    {
+     "exercise": "Conventional deadlift",
+     "muscle": "Hamstrings",
+     "set": 3,
+     "load_kg": 115.0,
+     "bodyweight": false,
+     "reps": 5,
+     "rir": 1
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 1,
+     "load_kg": 70,
+     "bodyweight": false,
+     "reps": 10
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 2,
+     "load_kg": 70,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 1
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 3,
+     "load_kg": 70,
+     "bodyweight": false,
+     "reps": 9,
+     "rir": 1
+    },
+    {
+     "exercise": "Single-arm cable row",
+     "muscle": "Back",
+     "set": 1,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 12
+    },
+    {
+     "exercise": "Single-arm cable row",
+     "muscle": "Back",
+     "set": 2,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    },
+    {
+     "exercise": "Single-arm cable row",
+     "muscle": "Back",
+     "set": 3,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    }
+   ],
+   "done": true,
+   "started": "2026-11-13T07:02:11.000Z",
+   "updated": "2026-11-13T08:10:45.000Z"
+  },
+  "sessions/2026-11-16_UpperA": {
+   "date": "2026-11-16",
+   "session": "Upper A",
+   "week": 4,
+   "sets": [
+    {
+     "exercise": "Barbell bench press",
+     "muscle": "Chest",
+     "set": 1,
+     "load_kg": 67.5,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 2
+    },
+    {
+     "exercise": "Barbell bench press",
+     "muscle": "Chest",
+     "set": 2,
+     "load_kg": 67.5,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 1
+    },
+    {
+     "exercise": "Barbell bench press",
+     "muscle": "Chest",
+     "set": 3,
+     "load_kg": 67.5,
+     "bodyweight": false,
+     "reps": 7
+    },
+    {
+     "exercise": "Pull-ups",
+     "muscle": "Back",
+     "set": 1,
+     "load_kg": 0,
+     "bodyweight": true,
+     "reps": 8,
+     "rir": 2
+    },
+    {
+     "exercise": "Pull-ups",
+     "muscle": "Back",
+     "set": 2,
+     "load_kg": 0,
+     "bodyweight": true,
+     "reps": 7,
+     "rir": 1
+    },
+    {
+     "exercise": "Pull-ups",
+     "muscle": "Back",
+     "set": 3,
+     "load_kg": 0,
+     "bodyweight": true,
+     "reps": 6
+    },
+    {
+     "exercise": "Overhead press",
+     "muscle": "Shoulders",
+     "set": 1,
+     "load_kg": 40,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 2
+    },
+    {
+     "exercise": "Overhead press",
+     "muscle": "Shoulders",
+     "set": 2,
+     "load_kg": 40,
+     "bodyweight": false,
+     "reps": 7,
+     "rir": 1
+    },
+    {
+     "exercise": "Overhead press",
+     "muscle": "Shoulders",
+     "set": 3,
+     "load_kg": 40,
+     "bodyweight": false,
+     "reps": 7
+    },
+    {
+     "exercise": "Bayesian cable curl",
+     "muscle": "Biceps",
+     "set": 1,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 2
+    },
+    {
+     "exercise": "Bayesian cable curl",
+     "muscle": "Biceps",
+     "set": 2,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 11,
+     "rir": 1
+    },
+    {
+     "exercise": "Bayesian cable curl",
+     "muscle": "Biceps",
+     "set": 3,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 10
+    },
+    {
+     "exercise": "Overhead cable triceps extension",
+     "muscle": "Triceps",
+     "set": 1,
+     "load_kg": 20,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 2
+    },
+    {
+     "exercise": "Overhead cable triceps extension",
+     "muscle": "Triceps",
+     "set": 2,
+     "load_kg": 20,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    },
+    {
+     "exercise": "Overhead cable triceps extension",
+     "muscle": "Triceps",
+     "set": 3,
+     "load_kg": 20,
+     "bodyweight": false,
+     "reps": 10
+    },
+    {
+     "exercise": "Incline walk",
+     "muscle": "Cardio",
+     "set": 1,
+     "cardio": true,
+     "minutes": 10,
+     "km": null,
+     "reps": 10,
+     "load_kg": 0
+    }
+   ],
+   "done": true,
+   "started": "2026-11-16T07:02:11.000Z",
+   "updated": "2026-11-16T08:10:45.000Z"
+  },
+  "sessions/2026-11-17_LowerB": {
+   "date": "2026-11-17",
+   "session": "Lower B",
+   "week": 4,
+   "sets": [
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 1,
+     "load_kg": 87.5,
+     "bodyweight": false,
+     "reps": 6,
+     "rir": 2
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 2,
+     "load_kg": 87.5,
+     "bodyweight": false,
+     "reps": 6,
+     "rir": 1
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 3,
+     "load_kg": 87.5,
+     "bodyweight": false,
+     "reps": 6
+    },
+    {
+     "exercise": "Romanian deadlift",
+     "muscle": "Hamstrings",
+     "set": 1,
+     "load_kg": 87.5,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 2
+    },
+    {
+     "exercise": "Romanian deadlift",
+     "muscle": "Hamstrings",
+     "set": 2,
+     "load_kg": 87.5,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 1
+    },
+    {
+     "exercise": "Romanian deadlift",
+     "muscle": "Hamstrings",
+     "set": 3,
+     "load_kg": 87.5,
+     "bodyweight": false,
+     "reps": 8
+    },
+    {
+     "exercise": "Smith standing calf raise",
+     "muscle": "Calves",
+     "set": 1,
+     "load_kg": 60,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 2
+    },
+    {
+     "exercise": "Smith standing calf raise",
+     "muscle": "Calves",
+     "set": 2,
+     "load_kg": 60,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    },
+    {
+     "exercise": "Smith standing calf raise",
+     "muscle": "Calves",
+     "set": 3,
+     "load_kg": 60,
+     "bodyweight": false,
+     "reps": 12
+    },
+    {
+     "exercise": "Cable crunch",
+     "muscle": "Abs",
+     "set": 1,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 2
+    },
+    {
+     "exercise": "Cable crunch",
+     "muscle": "Abs",
+     "set": 2,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 1
+    },
+    {
+     "exercise": "Cable crunch",
+     "muscle": "Abs",
+     "set": 3,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 15
+    }
+   ],
+   "done": true,
+   "started": "2026-11-17T07:02:11.000Z",
+   "updated": "2026-11-17T08:10:45.000Z"
+  },
+  "sessions/2026-11-19_UpperB": {
+   "date": "2026-11-19",
+   "session": "Upper B",
+   "week": 4,
+   "sets": [
+    {
+     "exercise": "Incline barbell bench press",
+     "muscle": "Chest",
+     "set": 1,
+     "load_kg": 50,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 2
+    },
+    {
+     "exercise": "Incline barbell bench press",
+     "muscle": "Chest",
+     "set": 2,
+     "load_kg": 50,
+     "bodyweight": false,
+     "reps": 9,
+     "rir": 1
+    },
+    {
+     "exercise": "Incline barbell bench press",
+     "muscle": "Chest",
+     "set": 3,
+     "load_kg": 50,
+     "bodyweight": false,
+     "reps": 8
+    },
+    {
+     "exercise": "Seated cable row",
+     "muscle": "Back",
+     "set": 1,
+     "load_kg": 62.5,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 2
+    },
+    {
+     "exercise": "Seated cable row",
+     "muscle": "Back",
+     "set": 2,
+     "load_kg": 62.5,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 1
+    },
+    {
+     "exercise": "Seated cable row",
+     "muscle": "Back",
+     "set": 3,
+     "load_kg": 62.5,
+     "bodyweight": false,
+     "reps": 10
+    },
+    {
+     "exercise": "Cable lateral raise",
+     "muscle": "Side delts",
+     "set": 1,
+     "load_kg": 7.5,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 2
+    },
+    {
+     "exercise": "Cable lateral raise",
+     "muscle": "Side delts",
+     "set": 2,
+     "load_kg": 7.5,
+     "bodyweight": false,
+     "reps": 14,
+     "rir": 1
+    },
+    {
+     "exercise": "Cable lateral raise",
+     "muscle": "Side delts",
+     "set": 3,
+     "load_kg": 7.5,
+     "bodyweight": false,
+     "reps": 12
+    },
+    {
+     "exercise": "Cable reverse fly",
+     "muscle": "Rear delts",
+     "set": 1,
+     "load_kg": 10,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 2
+    },
+    {
+     "exercise": "Cable reverse fly",
+     "muscle": "Rear delts",
+     "set": 2,
+     "load_kg": 10,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 1
+    },
+    {
+     "exercise": "Cable reverse fly",
+     "muscle": "Rear delts",
+     "set": 3,
+     "load_kg": 10,
+     "bodyweight": false,
+     "reps": 15
+    },
+    {
+     "exercise": "Cable crossover fly",
+     "muscle": "Chest",
+     "set": 1,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 2
+    },
+    {
+     "exercise": "Cable crossover fly",
+     "muscle": "Chest",
+     "set": 2,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    },
+    {
+     "exercise": "Cable crossover fly",
+     "muscle": "Chest",
+     "set": 3,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 12
+    }
+   ],
+   "done": true,
+   "started": "2026-11-19T07:02:11.000Z",
+   "updated": "2026-11-19T08:10:45.000Z"
+  },
+  "sessions/2026-11-20_LowerA": {
+   "date": "2026-11-20",
+   "session": "Lower A",
+   "week": 4,
+   "sets": [
+    {
+     "exercise": "Conventional deadlift",
+     "muscle": "Hamstrings",
+     "set": 1,
+     "load_kg": 117.5,
+     "bodyweight": false,
+     "reps": 5,
+     "rir": 2
+    },
+    {
+     "exercise": "Conventional deadlift",
+     "muscle": "Hamstrings",
+     "set": 2,
+     "load_kg": 117.5,
+     "bodyweight": false,
+     "reps": 5,
+     "rir": 1
+    },
+    {
+     "exercise": "Conventional deadlift",
+     "muscle": "Hamstrings",
+     "set": 3,
+     "load_kg": 117.5,
+     "bodyweight": false,
+     "reps": 5
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 1,
+     "load_kg": 70,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 2
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 2,
+     "load_kg": 70,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 1
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 3,
+     "load_kg": 70,
+     "bodyweight": false,
+     "reps": 9
+    },
+    {
+     "exercise": "Single-arm cable row",
+     "muscle": "Back",
+     "set": 1,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 2
+    },
+    {
+     "exercise": "Single-arm cable row",
+     "muscle": "Back",
+     "set": 2,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    },
+    {
+     "exercise": "Single-arm cable row",
+     "muscle": "Back",
+     "set": 3,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 12
+    }
+   ],
+   "done": true,
+   "started": "2026-11-20T07:02:11.000Z",
+   "updated": "2026-11-20T08:10:45.000Z"
+  },
+  "sessions/2026-11-23_UpperA": {
+   "date": "2026-11-23",
+   "session": "Upper A",
+   "week": 5,
+   "sets": [
+    {
+     "exercise": "Barbell bench press",
+     "muscle": "Chest",
+     "set": 1,
+     "load_kg": 70.0,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 2
+    },
+    {
+     "exercise": "Barbell bench press",
+     "muscle": "Chest",
+     "set": 2,
+     "load_kg": 70.0,
+     "bodyweight": false,
+     "reps": 8
+    },
+    {
+     "exercise": "Barbell bench press",
+     "muscle": "Chest",
+     "set": 3,
+     "load_kg": 70.0,
+     "bodyweight": false,
+     "reps": 7,
+     "rir": 1
+    },
+    {
+     "exercise": "Pull-ups",
+     "muscle": "Back",
+     "set": 1,
+     "load_kg": 0,
+     "bodyweight": true,
+     "reps": 8,
+     "rir": 2
+    },
+    {
+     "exercise": "Pull-ups",
+     "muscle": "Back",
+     "set": 2,
+     "load_kg": 0,
+     "bodyweight": true,
+     "reps": 7
+    },
+    {
+     "exercise": "Pull-ups",
+     "muscle": "Back",
+     "set": 3,
+     "load_kg": 0,
+     "bodyweight": true,
+     "reps": 6,
+     "rir": 1
+    },
+    {
+     "exercise": "Overhead press",
+     "muscle": "Shoulders",
+     "set": 1,
+     "load_kg": 40,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 2
+    },
+    {
+     "exercise": "Overhead press",
+     "muscle": "Shoulders",
+     "set": 2,
+     "load_kg": 40,
+     "bodyweight": false,
+     "reps": 7
+    },
+    {
+     "exercise": "Overhead press",
+     "muscle": "Shoulders",
+     "set": 3,
+     "load_kg": 40,
+     "bodyweight": false,
+     "reps": 7,
+     "rir": 1
+    },
+    {
+     "exercise": "Bayesian cable curl",
+     "muscle": "Biceps",
+     "set": 1,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 2
+    },
+    {
+     "exercise": "Bayesian cable curl",
+     "muscle": "Biceps",
+     "set": 2,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 11
+    },
+    {
+     "exercise": "Bayesian cable curl",
+     "muscle": "Biceps",
+     "set": 3,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 1
+    },
+    {
+     "exercise": "Overhead cable triceps extension",
+     "muscle": "Triceps",
+     "set": 1,
+     "load_kg": 20,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 2
+    },
+    {
+     "exercise": "Overhead cable triceps extension",
+     "muscle": "Triceps",
+     "set": 2,
+     "load_kg": 20,
+     "bodyweight": false,
+     "reps": 12
+    },
+    {
+     "exercise": "Overhead cable triceps extension",
+     "muscle": "Triceps",
+     "set": 3,
+     "load_kg": 20,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 1
+    },
+    {
+     "exercise": "Incline walk",
+     "muscle": "Cardio",
+     "set": 1,
+     "cardio": true,
+     "minutes": 10,
+     "km": null,
+     "reps": 10,
+     "load_kg": 0
+    }
+   ],
+   "done": true,
+   "started": "2026-11-23T07:02:11.000Z",
+   "updated": "2026-11-23T08:10:45.000Z"
+  },
+  "sessions/2026-11-24_LowerB": {
+   "date": "2026-11-24",
+   "session": "Lower B",
+   "week": 5,
+   "sets": [
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 1,
+     "load_kg": 90.0,
+     "bodyweight": false,
+     "reps": 6,
+     "rir": 2
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 2,
+     "load_kg": 90.0,
+     "bodyweight": false,
+     "reps": 6
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 3,
+     "load_kg": 90.0,
+     "bodyweight": false,
+     "reps": 6,
+     "rir": 1
+    },
+    {
+     "exercise": "Romanian deadlift",
+     "muscle": "Hamstrings",
+     "set": 1,
+     "load_kg": 90.0,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 2
+    },
+    {
+     "exercise": "Romanian deadlift",
+     "muscle": "Hamstrings",
+     "set": 2,
+     "load_kg": 90.0,
+     "bodyweight": false,
+     "reps": 8
+    },
+    {
+     "exercise": "Romanian deadlift",
+     "muscle": "Hamstrings",
+     "set": 3,
+     "load_kg": 90.0,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 1
+    },
+    {
+     "exercise": "Smith standing calf raise",
+     "muscle": "Calves",
+     "set": 1,
+     "load_kg": 60,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 2
+    },
+    {
+     "exercise": "Smith standing calf raise",
+     "muscle": "Calves",
+     "set": 2,
+     "load_kg": 60,
+     "bodyweight": false,
+     "reps": 12
+    },
+    {
+     "exercise": "Smith standing calf raise",
+     "muscle": "Calves",
+     "set": 3,
+     "load_kg": 60,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    },
+    {
+     "exercise": "Cable crunch",
+     "muscle": "Abs",
+     "set": 1,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 2
+    },
+    {
+     "exercise": "Cable crunch",
+     "muscle": "Abs",
+     "set": 2,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 15
+    },
+    {
+     "exercise": "Cable crunch",
+     "muscle": "Abs",
+     "set": 3,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 1
+    }
+   ],
+   "done": true,
+   "started": "2026-11-24T07:02:11.000Z",
+   "updated": "2026-11-24T08:10:45.000Z"
+  },
+  "sessions/2026-11-26_UpperB": {
+   "date": "2026-11-26",
+   "session": "Upper B",
+   "week": 5,
+   "sets": [
+    {
+     "exercise": "Incline barbell bench press",
+     "muscle": "Chest",
+     "set": 1,
+     "load_kg": 50,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 2
+    },
+    {
+     "exercise": "Incline barbell bench press",
+     "muscle": "Chest",
+     "set": 2,
+     "load_kg": 50,
+     "bodyweight": false,
+     "reps": 9
+    },
+    {
+     "exercise": "Incline barbell bench press",
+     "muscle": "Chest",
+     "set": 3,
+     "load_kg": 50,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 1
+    },
+    {
+     "exercise": "Seated cable row",
+     "muscle": "Back",
+     "set": 1,
+     "load_kg": 65.0,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 2
+    },
+    {
+     "exercise": "Seated cable row",
+     "muscle": "Back",
+     "set": 2,
+     "load_kg": 65.0,
+     "bodyweight": false,
+     "reps": 10
+    },
+    {
+     "exercise": "Seated cable row",
+     "muscle": "Back",
+     "set": 3,
+     "load_kg": 65.0,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 1
+    },
+    {
+     "exercise": "Cable lateral raise",
+     "muscle": "Side delts",
+     "set": 1,
+     "load_kg": 7.5,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 2
+    },
+    {
+     "exercise": "Cable lateral raise",
+     "muscle": "Side delts",
+     "set": 2,
+     "load_kg": 7.5,
+     "bodyweight": false,
+     "reps": 14
+    },
+    {
+     "exercise": "Cable lateral raise",
+     "muscle": "Side delts",
+     "set": 3,
+     "load_kg": 7.5,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    },
+    {
+     "exercise": "Cable reverse fly",
+     "muscle": "Rear delts",
+     "set": 1,
+     "load_kg": 10,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 2
+    },
+    {
+     "exercise": "Cable reverse fly",
+     "muscle": "Rear delts",
+     "set": 2,
+     "load_kg": 10,
+     "bodyweight": false,
+     "reps": 15
+    },
+    {
+     "exercise": "Cable reverse fly",
+     "muscle": "Rear delts",
+     "set": 3,
+     "load_kg": 10,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 1
+    },
+    {
+     "exercise": "Cable crossover fly",
+     "muscle": "Chest",
+     "set": 1,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 2
+    },
+    {
+     "exercise": "Cable crossover fly",
+     "muscle": "Chest",
+     "set": 2,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 12
+    },
+    {
+     "exercise": "Cable crossover fly",
+     "muscle": "Chest",
+     "set": 3,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    }
+   ],
+   "done": true,
+   "started": "2026-11-26T07:02:11.000Z",
+   "updated": "2026-11-26T08:10:45.000Z"
+  },
+  "sessions/2026-11-27_LowerA": {
+   "date": "2026-11-27",
+   "session": "Lower A",
+   "week": 5,
+   "sets": [
+    {
+     "exercise": "Conventional deadlift",
+     "muscle": "Hamstrings",
+     "set": 1,
+     "load_kg": 120.0,
+     "bodyweight": false,
+     "reps": 5,
+     "rir": 2
+    },
+    {
+     "exercise": "Conventional deadlift",
+     "muscle": "Hamstrings",
+     "set": 2,
+     "load_kg": 120.0,
+     "bodyweight": false,
+     "reps": 5
+    },
+    {
+     "exercise": "Conventional deadlift",
+     "muscle": "Hamstrings",
+     "set": 3,
+     "load_kg": 120.0,
+     "bodyweight": false,
+     "reps": 5,
+     "rir": 1
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 1,
+     "load_kg": 70,
+     "bodyweight": false,
+     "reps": 10,
+     "rir": 2
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 2,
+     "load_kg": 70,
+     "bodyweight": false,
+     "reps": 10
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 3,
+     "load_kg": 70,
+     "bodyweight": false,
+     "reps": 9,
+     "rir": 1
+    },
+    {
+     "exercise": "Single-arm cable row",
+     "muscle": "Back",
+     "set": 1,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 2
+    },
+    {
+     "exercise": "Single-arm cable row",
+     "muscle": "Back",
+     "set": 2,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 12
+    },
+    {
+     "exercise": "Single-arm cable row",
+     "muscle": "Back",
+     "set": 3,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    }
+   ],
+   "done": true,
+   "started": "2026-11-27T07:02:11.000Z",
+   "updated": "2026-11-27T08:10:45.000Z"
+  },
+  "sessions/2026-11-30_UpperA": {
+   "date": "2026-11-30",
+   "session": "Upper A",
+   "week": 6,
+   "sets": [
+    {
+     "exercise": "Barbell bench press",
+     "muscle": "Chest",
+     "set": 1,
+     "load_kg": 60,
+     "bodyweight": false,
+     "reps": 5
+    },
+    {
+     "exercise": "Barbell bench press",
+     "muscle": "Chest",
+     "set": 2,
+     "load_kg": 60,
+     "bodyweight": false,
+     "reps": 5,
+     "rir": 3
+    },
+    {
+     "exercise": "Pull-ups",
+     "muscle": "Back",
+     "set": 1,
+     "load_kg": 0,
+     "bodyweight": true,
+     "reps": 5
+    },
+    {
+     "exercise": "Pull-ups",
+     "muscle": "Back",
+     "set": 2,
+     "load_kg": 0,
+     "bodyweight": true,
+     "reps": 4,
+     "rir": 3
+    },
+    {
+     "exercise": "Overhead press",
+     "muscle": "Shoulders",
+     "set": 1,
+     "load_kg": 40,
+     "bodyweight": false,
+     "reps": 5
+    },
+    {
+     "exercise": "Overhead press",
+     "muscle": "Shoulders",
+     "set": 2,
+     "load_kg": 40,
+     "bodyweight": false,
+     "reps": 4,
+     "rir": 3
+    },
+    {
+     "exercise": "Bayesian cable curl",
+     "muscle": "Biceps",
+     "set": 1,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 9
+    },
+    {
+     "exercise": "Bayesian cable curl",
+     "muscle": "Biceps",
+     "set": 2,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 3
+    },
+    {
+     "exercise": "Overhead cable triceps extension",
+     "muscle": "Triceps",
+     "set": 1,
+     "load_kg": 20,
+     "bodyweight": false,
+     "reps": 9
+    },
+    {
+     "exercise": "Overhead cable triceps extension",
+     "muscle": "Triceps",
+     "set": 2,
+     "load_kg": 20,
+     "bodyweight": false,
+     "reps": 9,
+     "rir": 3
+    },
+    {
+     "exercise": "Incline walk",
+     "muscle": "Cardio",
+     "set": 1,
+     "cardio": true,
+     "minutes": 10,
+     "km": null,
+     "reps": 10,
+     "load_kg": 0
+    }
+   ],
+   "done": true,
+   "started": "2026-11-30T07:02:11.000Z",
+   "updated": "2026-11-30T08:10:45.000Z"
+  },
+  "sessions/2026-12-01_LowerB": {
+   "date": "2026-12-01",
+   "session": "Lower B",
+   "week": 6,
+   "sets": [
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 1,
+     "load_kg": 80,
+     "bodyweight": false,
+     "reps": 3
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 2,
+     "load_kg": 80,
+     "bodyweight": false,
+     "reps": 3,
+     "rir": 3
+    },
+    {
+     "exercise": "Romanian deadlift",
+     "muscle": "Hamstrings",
+     "set": 1,
+     "load_kg": 80,
+     "bodyweight": false,
+     "reps": 5
+    },
+    {
+     "exercise": "Romanian deadlift",
+     "muscle": "Hamstrings",
+     "set": 2,
+     "load_kg": 80,
+     "bodyweight": false,
+     "reps": 5,
+     "rir": 3
+    },
+    {
+     "exercise": "Smith standing calf raise",
+     "muscle": "Calves",
+     "set": 1,
+     "load_kg": 60,
+     "bodyweight": false,
+     "reps": 9
+    },
+    {
+     "exercise": "Smith standing calf raise",
+     "muscle": "Calves",
+     "set": 2,
+     "load_kg": 60,
+     "bodyweight": false,
+     "reps": 9,
+     "rir": 3
+    },
+    {
+     "exercise": "Cable crunch",
+     "muscle": "Abs",
+     "set": 1,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 12
+    },
+    {
+     "exercise": "Cable crunch",
+     "muscle": "Abs",
+     "set": 2,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 3
+    }
+   ],
+   "done": true,
+   "started": "2026-12-01T07:02:11.000Z",
+   "updated": "2026-12-01T08:10:45.000Z"
+  },
+  "sessions/2026-12-03_UpperB": {
+   "date": "2026-12-03",
+   "session": "Upper B",
+   "week": 6,
+   "sets": [
+    {
+     "exercise": "Incline barbell bench press",
+     "muscle": "Chest",
+     "set": 1,
+     "load_kg": 50,
+     "bodyweight": false,
+     "reps": 7
+    },
+    {
+     "exercise": "Incline barbell bench press",
+     "muscle": "Chest",
+     "set": 2,
+     "load_kg": 50,
+     "bodyweight": false,
+     "reps": 6,
+     "rir": 3
+    },
+    {
+     "exercise": "Seated cable row",
+     "muscle": "Back",
+     "set": 1,
+     "load_kg": 55,
+     "bodyweight": false,
+     "reps": 7
+    },
+    {
+     "exercise": "Seated cable row",
+     "muscle": "Back",
+     "set": 2,
+     "load_kg": 55,
+     "bodyweight": false,
+     "reps": 7,
+     "rir": 3
+    },
+    {
+     "exercise": "Cable lateral raise",
+     "muscle": "Side delts",
+     "set": 1,
+     "load_kg": 7.5,
+     "bodyweight": false,
+     "reps": 12
+    },
+    {
+     "exercise": "Cable lateral raise",
+     "muscle": "Side delts",
+     "set": 2,
+     "load_kg": 7.5,
+     "bodyweight": false,
+     "reps": 11,
+     "rir": 3
+    },
+    {
+     "exercise": "Cable reverse fly",
+     "muscle": "Rear delts",
+     "set": 1,
+     "load_kg": 10,
+     "bodyweight": false,
+     "reps": 12
+    },
+    {
+     "exercise": "Cable reverse fly",
+     "muscle": "Rear delts",
+     "set": 2,
+     "load_kg": 10,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 3
+    },
+    {
+     "exercise": "Cable crossover fly",
+     "muscle": "Chest",
+     "set": 1,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 12
+    },
+    {
+     "exercise": "Cable crossover fly",
+     "muscle": "Chest",
+     "set": 2,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 9,
+     "rir": 3
+    }
+   ],
+   "done": true,
+   "started": "2026-12-03T07:02:11.000Z",
+   "updated": "2026-12-03T08:10:45.000Z"
+  },
+  "sessions/2026-12-04_LowerA": {
+   "date": "2026-12-04",
+   "session": "Lower A",
+   "week": 6,
+   "sets": [
+    {
+     "exercise": "Conventional deadlift",
+     "muscle": "Hamstrings",
+     "set": 1,
+     "load_kg": 110,
+     "bodyweight": false,
+     "reps": 2
+    },
+    {
+     "exercise": "Conventional deadlift",
+     "muscle": "Hamstrings",
+     "set": 2,
+     "load_kg": 110,
+     "bodyweight": false,
+     "reps": 2,
+     "rir": 3
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 1,
+     "load_kg": 70,
+     "bodyweight": false,
+     "reps": 7
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 2,
+     "load_kg": 70,
+     "bodyweight": false,
+     "reps": 7,
+     "rir": 3
+    },
+    {
+     "exercise": "Single-arm cable row",
+     "muscle": "Back",
+     "set": 1,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 9
+    },
+    {
+     "exercise": "Single-arm cable row",
+     "muscle": "Back",
+     "set": 2,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 9,
+     "rir": 3
+    }
+   ],
+   "done": true,
+   "started": "2026-12-04T07:02:11.000Z",
+   "updated": "2026-12-04T08:10:45.000Z"
+  },
+  "sessions/2026-12-07_UpperA": {
+   "date": "2026-12-07",
+   "session": "Upper A",
+   "week": 7,
+   "sets": [
+    {
+     "exercise": "Barbell bench press",
+     "muscle": "Chest",
+     "set": 1,
+     "load_kg": 70.0,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 2
+    },
+    {
+     "exercise": "Barbell bench press",
+     "muscle": "Chest",
+     "set": 2,
+     "load_kg": 70.0,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 1
+    },
+    {
+     "exercise": "Barbell bench press",
+     "muscle": "Chest",
+     "set": 3,
+     "load_kg": 70.0,
+     "bodyweight": false,
+     "reps": 7
+    },
+    {
+     "exercise": "Pull-ups",
+     "muscle": "Back",
+     "set": 1,
+     "load_kg": 0,
+     "bodyweight": true,
+     "reps": 8,
+     "rir": 2
+    },
+    {
+     "exercise": "Pull-ups",
+     "muscle": "Back",
+     "set": 2,
+     "load_kg": 0,
+     "bodyweight": true,
+     "reps": 7,
+     "rir": 1
+    },
+    {
+     "exercise": "Pull-ups",
+     "muscle": "Back",
+     "set": 3,
+     "load_kg": 0,
+     "bodyweight": true,
+     "reps": 6
+    },
+    {
+     "exercise": "Overhead press",
+     "muscle": "Shoulders",
+     "set": 1,
+     "load_kg": 40,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 2
+    },
+    {
+     "exercise": "Overhead press",
+     "muscle": "Shoulders",
+     "set": 2,
+     "load_kg": 40,
+     "bodyweight": false,
+     "reps": 7,
+     "rir": 1
+    },
+    {
+     "exercise": "Overhead press",
+     "muscle": "Shoulders",
+     "set": 3,
+     "load_kg": 40,
+     "bodyweight": false,
+     "reps": 7
+    },
+    {
+     "exercise": "Bayesian cable curl",
+     "muscle": "Biceps",
+     "set": 1,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 2
+    },
+    {
+     "exercise": "Bayesian cable curl",
+     "muscle": "Biceps",
+     "set": 2,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 11,
+     "rir": 1
+    },
+    {
+     "exercise": "Bayesian cable curl",
+     "muscle": "Biceps",
+     "set": 3,
+     "load_kg": 12.5,
+     "bodyweight": false,
+     "reps": 10
+    },
+    {
+     "exercise": "Overhead cable triceps extension",
+     "muscle": "Triceps",
+     "set": 1,
+     "load_kg": 20,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 2
+    },
+    {
+     "exercise": "Overhead cable triceps extension",
+     "muscle": "Triceps",
+     "set": 2,
+     "load_kg": 20,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    },
+    {
+     "exercise": "Overhead cable triceps extension",
+     "muscle": "Triceps",
+     "set": 3,
+     "load_kg": 20,
+     "bodyweight": false,
+     "reps": 10
+    },
+    {
+     "exercise": "Incline walk",
+     "muscle": "Cardio",
+     "set": 1,
+     "cardio": true,
+     "minutes": 10,
+     "km": null,
+     "reps": 10,
+     "load_kg": 0
+    }
+   ],
+   "done": true,
+   "started": "2026-12-07T07:02:11.000Z",
+   "updated": "2026-12-07T08:10:45.000Z"
+  },
+  "sessions/2026-12-08_LowerB": {
+   "date": "2026-12-08",
+   "session": "Lower B",
+   "week": 7,
+   "sets": [
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 1,
+     "load_kg": 90.0,
+     "bodyweight": false,
+     "reps": 6,
+     "rir": 2
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 2,
+     "load_kg": 90.0,
+     "bodyweight": false,
+     "reps": 6,
+     "rir": 1
+    },
+    {
+     "exercise": "Barbell squat",
+     "muscle": "Quads",
+     "set": 3,
+     "load_kg": 90.0,
+     "bodyweight": false,
+     "reps": 6
+    },
+    {
+     "exercise": "Romanian deadlift",
+     "muscle": "Hamstrings",
+     "set": 1,
+     "load_kg": 90.0,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 2
+    },
+    {
+     "exercise": "Romanian deadlift",
+     "muscle": "Hamstrings",
+     "set": 2,
+     "load_kg": 90.0,
+     "bodyweight": false,
+     "reps": 8,
+     "rir": 1
+    },
+    {
+     "exercise": "Romanian deadlift",
+     "muscle": "Hamstrings",
+     "set": 3,
+     "load_kg": 90.0,
+     "bodyweight": false,
+     "reps": 8
+    },
+    {
+     "exercise": "Smith standing calf raise",
+     "muscle": "Calves",
+     "set": 1,
+     "load_kg": 60,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 2
+    },
+    {
+     "exercise": "Smith standing calf raise",
+     "muscle": "Calves",
+     "set": 2,
+     "load_kg": 60,
+     "bodyweight": false,
+     "reps": 12,
+     "rir": 1
+    },
+    {
+     "exercise": "Smith standing calf raise",
+     "muscle": "Calves",
+     "set": 3,
+     "load_kg": 60,
+     "bodyweight": false,
+     "reps": 12
+    },
+    {
+     "exercise": "Cable crunch",
+     "muscle": "Abs",
+     "set": 1,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 2
+    },
+    {
+     "exercise": "Cable crunch",
+     "muscle": "Abs",
+     "set": 2,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 15,
+     "rir": 1
+    },
+    {
+     "exercise": "Cable crunch",
+     "muscle": "Abs",
+     "set": 3,
+     "load_kg": 30,
+     "bodyweight": false,
+     "reps": 15
+    }
+   ],
+   "done": true,
+   "started": "2026-12-08T07:02:11.000Z",
+   "updated": "2026-12-08T08:10:45.000Z"
+  },
+  "runs/2026-10-28_W1S1": {
+   "date": "2026-10-28",
+   "plan_week": 1,
+   "session": 1,
+   "source": "app",
+   "done": true,
+   "run_kmh": 9.5,
+   "walk_kmh": 5.5,
+   "dist_km": 3.1
+  },
+  "runs/2026-11-04_watch_free": {
+   "date": "2026-11-04",
+   "plan_week": null,
+   "session": null,
+   "source": "watch",
+   "minutes": 25,
+   "dist_km": 4.2
+  }
+ }
+}
