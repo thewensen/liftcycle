@@ -1,0 +1,29 @@
+# CLAUDE.md
+
+LiftCycle: offline-first PWA (Vite + React 19 + TypeScript, Dexie/IndexedDB), hosted as a static site on GitHub Pages under `/liftcycle/`. There is no backend.
+
+## Commands
+- `npm test`: Vitest unit tests (engine and data layer; IndexedDB via `fake-indexeddb`).
+- `npm run typecheck`: `tsc --noEmit`.
+- `npm run build`: typecheck + Vite build (also generates the service worker).
+- `npm run dev` / `npm run preview`.
+Run `npm test` and `npm run build` before every commit.
+
+## Architecture rules
+- `src/engine/` is pure and deterministic: no DOM, `Date.now()`, randomness, storage or network. Pass time and ids in as arguments. Every rule change needs a unit test.
+- `src/data/` owns persistence. Dexie schema changes need a new `this.version(n)` with a migration; bump `SCHEMA_VERSION` in `backup.ts` and keep `parseBackup` accepting older files.
+- Migrations: every released backup schema keeps a fixture in `src/data/fixtures/backup-v<n>.json` and a test in `data.test.ts` that parses and imports it. On a schema bump, add `this.version(n).stores(...).upgrade(...)` in `db.ts`, upgrade older files in `parseBackup`, and add the new fixture; never edit old fixtures. New optional record fields (e.g. `LiftState.origin`) need no Dexie version but must tolerate their absence.
+- Import/merge: merge recomputes lift state by replaying logs from each lift's `origin`; replace-import discards a session draft whose cycle is not active in the imported data.
+- `src/ui/` holds React components only; call `src/data/app.ts` services rather than reaching into the engine and DB separately.
+- Loads are stored in kg. Display in kg (en-AU locale).
+- Records use string ids (UUID) and an ISO `updatedAt` so imports can merge (newer wins).
+
+## Safety rules (do not weaken without explicit sign-off)
+- Hard caps in `progression.ts`: max engine load jump (+5% upper / +7.5% lower), e1RM trend cap per session, no progression on a pain-flagged exercise, novice +10% override block for the first 8 weeks, minimum load = empty bar.
+- Onboarding must show the injury disclaimer and health check before any plan is created.
+- User-facing copy stays in the fitness/wellness space: no diagnosis, treatment, injury-prevention or weight-loss claims (Australian Consumer Law and TGA).
+
+## Conventions
+- TypeScript strict; no unused locals. Small functions, named exports.
+- Tests live next to code as `*.test.ts`.
+- Branches: `claude/<topic>`; PRs into `main`; never push directly to `main` after the initial scaffold.

@@ -1,0 +1,100 @@
+{
+  "app": "liftcycle",
+  "schemaVersion": 1,
+  "exportedAt": "2027-01-10T00:00:00.000Z",
+  "profile": {
+    "experienceMonths": 24,
+    "goals": {
+      "str": 0.5,
+      "hyp": 0.5
+    },
+    "daysPerWeek": 3,
+    "healthFlag": false,
+    "createdAt": "2027-01-01T00:00:00.000Z",
+    "updatedAt": "2027-01-01T00:00:00.000Z",
+    "disclaimerAcceptedAt": "2027-01-01T00:00:00.000Z"
+  },
+  "mesocycles": [
+    {
+      "id": "m1",
+      "index": 1,
+      "model": "dup",
+      "status": "active",
+      "weeks": 4,
+      "createdAt": "2027-01-01T00:00:00.000Z",
+      "updatedAt": "2027-01-01T00:00:00.000Z",
+      "sessions": [
+        {
+          "id": "m1-w1d1",
+          "week": 1,
+          "day": 1,
+          "deload": false,
+          "exercises": [
+            {
+              "exerciseId": "bench",
+              "scheme": "dup",
+              "sets": 3,
+              "repMin": 6,
+              "repMax": 8,
+              "targetRir": 2,
+              "reasons": []
+            }
+          ]
+        }
+      ],
+      "goals": {
+        "str": 0.5,
+        "hyp": 0.5
+      },
+      "engineVersion": "1",
+      "startE1rm": {
+        "bench": 100
+      },
+      "adjustments": {
+        "swaps": {},
+        "added": [],
+        "extraSets": {},
+        "repShift": []
+      }
+    }
+  ],
+  "logs": [
+    {
+      "id": "l1",
+      "mesoId": "m1",
+      "plannedSessionId": "m1-w1d1",
+      "date": "2027-01-02T00:00:00.000Z",
+      "updatedAt": "2027-01-02T00:00:00.000Z",
+      "sets": [
+        {
+          "exerciseId": "bench",
+          "load": 80,
+          "reps": 7,
+          "rir": 2
+        }
+      ]
+    }
+  ],
+  "lifts": [
+    {
+      "exerciseId": "bench",
+      "track": "main",
+      "workingLoad": 80,
+      "e1rm": 100,
+      "e1rmHistory": [
+        {
+          "date": "2027-01-01T00:00:00.000Z",
+          "value": 100
+        }
+      ],
+      "outcomes": [
+        "progress"
+      ],
+      "missStreak": 0,
+      "resets": 0,
+      "painFlag": false,
+      "updatedAt": "2027-01-02T00:00:00.000Z"
+    }
+  ],
+  "reviews": []
+}
