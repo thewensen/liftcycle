@@ -25,7 +25,7 @@ export function weeklyVolume(meso: Mesocycle, logs: LoggedSession[]): Record<Mus
     for (const set of log.sets) {
       if (set.warmup) continue;
       if (set.rir !== undefined && set.rir > 4) continue;
-      for (const m of getExercise(set.exerciseId).muscles) totals[m.group] += m.weight;
+      for (const m of getExercise(set.exerciseId).muscles) if (m.group in totals) totals[m.group] += m.weight; // core is not tracked
     }
   }
   const n = Math.max(1, weeks.size);

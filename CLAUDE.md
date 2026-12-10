@@ -15,6 +15,8 @@ Run `npm test` and `npm run build` before every commit.
 - Migrations: every released backup schema keeps a fixture in `src/data/fixtures/backup-v<n>.json` and a test in `data.test.ts` that parses and imports it. On a schema bump, add `this.version(n).stores(...).upgrade(...)` in `db.ts`, upgrade older files in `parseBackup`, and add the new fixture; never edit old fixtures. New optional record fields (e.g. `LiftState.origin`) need no Dexie version but must tolerate their absence.
 - Import/merge: merge recomputes lift state by replaying logs from each lift's `origin`; replace-import discards a session draft whose cycle is not active in the imported data.
 - `src/ui/` holds React components only; call `src/data/app.ts` services rather than reaching into the engine and DB separately.
+- Muscle group `core` (abs) exists for exercises like Cable Crunch but is not volume-tracked: it is not in `ALL_GROUPS`, so it has no weekly target, radar axis or review weakness.
+- Layout: the app uses `viewport-fit=cover`; `.app` pads by `env(safe-area-inset-top)` and an opaque strip covers the status bar so content never scrolls under it.
 - Loads are stored in kg. Display in kg (en-AU locale).
 - Records use string ids (UUID) and an ISO `updatedAt` so imports can merge (newer wins).
 

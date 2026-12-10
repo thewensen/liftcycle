@@ -314,3 +314,7 @@ Profile.equipment?: EquipmentProfile;  // optional; absent = commercial defaults
 Libraries: `lucide-react` (icons), Inter via `@fontsource-variable/inter` (self-hosted, offline), no chart library (SVG components), dev-only `@playwright/test` + `@axe-core/playwright`. No state or UI framework added.
 
 Definition of done per screen: all states in section 3 implemented, matches tokens, axe clean, 390 px screenshots light and dark reviewed against this spec.
+
+## Addendum: exercises added after the first FitRPG import (Dec 2026)
+
+Incline Bench Press (barbell, `h_push`, compound: strictly capped), Cable Crossover Fly, Low-to-High Cable Fly, Cable Rope Hammer Curl and Cable Crunch (cable `isolation`: small-accessory step rule), plus a bodyweight Crunch as Cable Crunch's no-cable alternative. All are `main: false`, mapped by the Iron Ledger importer and offered as swap alternatives by primary muscle. Cable Crunch and Crunch train `core`, which is not volume-tracked. Re-importing an export adds sets the library could not match before to the same log ids (no duplicates).

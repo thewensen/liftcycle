@@ -47,7 +47,8 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('radio', { name: /Import history from FitRPG/ }).click();
     await page.locator('input[type=file]').setInputFiles(FITRPG);
     await expect(page.getByTestId('il-preview')).toBeVisible();
-    await expect(page.getByText(/not matched/)).toBeVisible();
+    await expect(page.getByText(/exercises matched/)).toBeVisible();
+    await expect(page.getByText(/not matched/)).toHaveCount(0); // every fixture exercise now maps
     await shot(page, '06b-onboarding-import', theme);
     await page.getByRole('radio', { name: /I know a recent set/ }).click();
     await btn(page, 'Build my plan').click();

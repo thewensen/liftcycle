@@ -169,6 +169,18 @@ describe('alternatives and substitution', () => {
     for (const e of EXERCISES) expect(substitute(e.id, BANDS), e.id).not.toBeNull();
     expect(substitute('row', BW_ONLY)).toBeNull(); // nothing to pull with
   });
+  it('new exercises appear as swap alternatives where they fit', () => {
+    expect(alternativesFor('bench', DEFAULT_EQUIPMENT).slice(0, 3)).toContain('incline_bench'); // same pattern, barbell
+    expect(alternativesFor('incline_db', DEFAULT_EQUIPMENT)).toContain('incline_bench');
+    expect(alternativesFor('incline_bench', DEFAULT_EQUIPMENT)).toContain('bench');
+    expect(alternativesFor('curl', DEFAULT_EQUIPMENT)).toContain('rope_hammer_curl');
+    expect(alternativesFor('rope_hammer_curl', DEFAULT_EQUIPMENT)).toContain('curl');
+    expect(alternativesFor('cable_fly', DEFAULT_EQUIPMENT)).toContain('low_high_fly');
+    expect(alternativesFor('db_bench', DEFAULT_EQUIPMENT)).toContain('cable_fly');
+    expect(alternativesFor('cable_crunch', DEFAULT_EQUIPMENT)).toEqual(['crunch']);
+    expect(alternativesFor('cable_crunch', HOME_DEFAULT)).toEqual(['crunch']); // no cable at home
+    expect(alternativesFor('bench', HOME_DEFAULT)).not.toContain('incline_bench'); // needs an adjustable bench
+  });
   it('alternatives share the primary muscle', () => {
     for (const id of alternativesFor('leg_curl', BANDS)) {
       expect(getExercise(id).muscles.some((m) => m.group === 'hamstrings' && m.weight >= 1)).toBe(true);

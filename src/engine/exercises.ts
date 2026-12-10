@@ -18,6 +18,7 @@ export const EXERCISES: Exercise[] = [
   x({ id: 'deadlift', minLoad: 20, name: 'Deadlift', muscles: m(['hamstrings', P], ['glutes', P], ['back', S], ['quads', S]), increment: 2.5, lower: true, main: true, variation: 'rdl' }, 'barbell', 'hinge', ['barbell']),
   x({ id: 'bench', minLoad: 20, name: 'Bench Press', muscles: m(['chest', P], ['triceps', S], ['shoulders', S]), increment: 2.5, lower: false, main: true, variation: 'cg_bench' }, 'barbell', 'h_push', BB_BENCH),
   x({ id: 'cg_bench', minLoad: 20, name: 'Close-Grip Bench Press', muscles: m(['chest', P], ['triceps', P]), increment: 2.5, lower: false, main: true, variation: 'bench' }, 'barbell', 'h_push', BB_BENCH),
+  x({ id: 'incline_bench', minLoad: 20, name: 'Incline Bench Press', muscles: m(['chest', P], ['shoulders', S], ['triceps', S]), increment: 2.5, lower: false, main: false }, 'barbell', 'h_push', ['barbell', 'rack', 'adj_bench'], ['barbell', 'adj_bench']),
   x({ id: 'ohp', minLoad: 20, name: 'Overhead Press', muscles: m(['shoulders', P], ['triceps', S]), increment: 2.5, lower: false, main: true, variation: 'db_ohp' }, 'barbell', 'v_push', BB_RACK),
   x({ id: 'row', minLoad: 20, name: 'Barbell Row', muscles: m(['back', P], ['biceps', S]), increment: 2.5, lower: false, main: true, variation: 'db_row' }, 'barbell', 'h_pull', ['barbell']),
   // Accessories
@@ -33,6 +34,11 @@ export const EXERCISES: Exercise[] = [
   x({ id: 'incline_db', name: 'Incline DB Press', muscles: m(['chest', P], ['shoulders', S], ['triceps', S]), increment: 2, lower: false, main: false }, 'dumbbell', 'h_push', ['dumbbell', 'adj_bench']),
   x({ id: 'db_ohp', name: 'Seated DB Press', muscles: m(['shoulders', P], ['triceps', S]), increment: 2, lower: false, main: false }, 'dumbbell', 'v_push', ['dumbbell']),
   x({ id: 'lateral_raise', name: 'Lateral Raise', muscles: m(['shoulders', P]), increment: 1, lower: false, main: false }, 'dumbbell', 'isolation', ['dumbbell']),
+  x({ id: 'cable_fly', name: 'Cable Crossover Fly', muscles: m(['chest', P], ['shoulders', S]), increment: 2.5, lower: false, main: false }, 'stack', 'isolation', ['cable']),
+  x({ id: 'low_high_fly', name: 'Low-to-High Cable Fly', muscles: m(['chest', P], ['shoulders', S]), increment: 2.5, lower: false, main: false }, 'stack', 'isolation', ['cable']),
+  x({ id: 'rope_hammer_curl', name: 'Cable Rope Hammer Curl', muscles: m(['biceps', P]), increment: 2.5, lower: false, main: false }, 'stack', 'isolation', ['cable']),
+  x({ id: 'cable_crunch', name: 'Cable Crunch', muscles: m(['core', P]), increment: 2.5, lower: false, main: false }, 'stack', 'isolation', ['cable']),
+  x({ id: 'crunch', name: 'Crunch', muscles: m(['core', P]), increment: 0, lower: false, main: false }, 'bodyweight', 'isolation', ['bodyweight']),
   x({ id: 'face_pull', name: 'Face Pull', muscles: m(['shoulders', P], ['back', S]), increment: 2.5, lower: false, main: false }, 'stack', 'isolation', ['cable']),
   x({ id: 'curl', name: 'DB Curl', muscles: m(['biceps', P]), increment: 1, lower: false, main: false }, 'dumbbell', 'isolation', ['dumbbell']),
   x({ id: 'pushdown', name: 'Triceps Pushdown', muscles: m(['triceps', P]), increment: 2.5, lower: false, main: false }, 'stack', 'isolation', ['cable']),
@@ -92,6 +98,7 @@ export const ACCESSORY_FOR: Record<MuscleGroup, string[]> = {
   hamstrings: ['leg_curl', 'db_leg_curl', 'band_leg_curl', 'db_rdl', 'sl_rdl'],
   glutes: ['hip_thrust', 'sl_hip_thrust'],
   calves: ['calf_raise', 'db_calf_raise', 'bw_calf_raise'],
+  core: ['cable_crunch', 'crunch'], // not volume-tracked, so never added by the review
 };
 
 export const MAIN_LIFTS = ['squat', 'deadlift', 'bench', 'ohp', 'row'] as const;
