@@ -235,3 +235,13 @@ export function generateMesocycle(input: GenerateInput): Mesocycle {
 export function weeklySets(meso: Pick<Mesocycle, 'sessions'>): number {
   return meso.sessions.filter((s) => s.week === 1).reduce((a, s) => a + s.exercises.reduce((b, e) => b + e.sets, 0), 0);
 }
+
+/**
+ * A planned exercise moved onto another exercise (a user swap). Accessories use double progression;
+ * a main lift keeps the original main-lift scheme.
+ */
+export function swapPlanned(pe: PlannedExercise, toId: string): PlannedExercise {
+  const to = getExercise(toId);
+  const scheme: Scheme = to.main && pe.scheme !== 'dp' ? pe.scheme : 'dp';
+  return { ...pe, exerciseId: toId, scheme, reasons: [...pe.reasons, `Swapped in for ${getExercise(pe.exerciseId).name}`] };
+}

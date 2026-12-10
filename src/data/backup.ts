@@ -1,8 +1,14 @@
 // Backup file format and merge logic. Pure functions, no storage access.
-import { initLiftState, prescribe, updateLiftState } from '../engine';
-import type { CycleChange, LiftState, LoggedSession, Mesocycle, Profile, Weakness } from '../engine';
+import { DEFAULT_EQUIPMENT, initLiftState, prescribe, updateLiftState } from '../engine';
+import type { CycleChange, EquipmentProfile, LiftState, LoggedSession, Mesocycle, Profile, Weakness } from '../engine';
 
-export const SCHEMA_VERSION = 1;
+/** v2: profile.equipment, new exercise ids, LoggedSession.lightDay. */
+export const SCHEMA_VERSION = 2;
+
+/** Equipment for a profile; older profiles without one get commercial-gym defaults. */
+export function getEquipment(profile: Pick<Profile, 'equipment'> | null | undefined): EquipmentProfile {
+  return profile?.equipment ?? DEFAULT_EQUIPMENT;
+}
 export const APP_ID = 'liftcycle';
 
 export interface StoredProfile extends Profile {
@@ -62,7 +68,16 @@ export function parseBackup(text: string): BackupFile {
   if (!d.mesocycles!.every(hasId('id')) || !d.logs!.every(hasId('id')) || !d.reviews!.every(hasId('id')) || !d.lifts!.every(hasId('exerciseId'))) {
     throw new BackupError('The backup contains damaged records.');
   }
-  return d as BackupFile;
+  return upgradeBackup(d as BackupFile);
+}
+
+/** Bring an older backup up to the current schema. v1 -> v2: default equipment (same behaviour). */
+function upgradeBackup(file: BackupFile): BackupFile {
+  let f = file;
+  if (f.schemaVersion < 2) {
+    f = { ...f, schemaVersion: 2, profile: f.profile ? { ...f.profile, equipment: f.profile.equipment ?? DEFAULT_EQUIPMENT } : null };
+  }
+  return f;
 }
 
 export interface MergeSummary {
@@ -126,19 +141,20 @@ const MONTH_MS = 30.44 * 24 * 3600 * 1000;
 export function replayLiftStates(lifts: LiftState[], logs: LoggedSession[], mesocycles: Mesocycle[], profile: StoredProfile | null): LiftState[] {
   const mesos = new Map(mesocycles.map((m) => [m.id, m]));
   const ordered = [...logs].sort((a, b) => (a.date === b.date ? (a.id < b.id ? -1 : 1) : a.date < b.date ? -1 : 1));
+  const eq = getEquipment(profile);
   return lifts.map((lift) => {
     if (!lift.origin) return lift;
-    let s = initLiftState(lift.exerciseId, lift.origin.track, lift.origin.baseline, lift.origin.at);
+    let s = initLiftState(lift.exerciseId, lift.origin.track, lift.origin.baseline, lift.origin.at, eq);
     for (const log of ordered) {
       const session = mesos.get(log.mesoId)?.sessions.find((x) => x.id === log.plannedSessionId);
       if (!session) return lift;
       const pe = session.exercises.find((e) => e.exerciseId === lift.exerciseId);
       if (!pe) continue;
       const months = profile ? profile.experienceMonths + Math.max(0, (Date.parse(log.date) - Date.parse(profile.createdAt)) / MONTH_MS) : 12;
-      const rx = prescribe(pe, s, { deload: session.deload });
+      const rx = prescribe(pe, s, { deload: session.deload, lightDay: log.lightDay }, eq);
       s = updateLiftState(s, rx, log.sets.filter((x) => x.exerciseId === lift.exerciseId), {
         date: log.date, experienceMonths: months, deload: session.deload,
-      });
+      }, eq);
     }
     return s;
   });

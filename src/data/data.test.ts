@@ -1,13 +1,18 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
+import Dexie from 'dexie';
 import backupV1 from './fixtures/backup-v1.json?raw';
-import { DRAFT_KEY, getMeta, LiftCycleDB, readSnapshot, setMeta, writeSnapshot } from './db';
-import { BackupError, logsToCsv, mergeSnapshots, parseBackup, toBackup } from './backup';
+import backupV2 from './fixtures/backup-v2.json?raw';
+import { DEFAULT_SETTINGS, DRAFT_KEY, getMeta, LiftCycleDB, readSnapshot, setMeta, SETTINGS_KEY, writeSnapshot } from './db';
+import { BackupError, logsToCsv, mergeSnapshots, parseBackup, SCHEMA_VERSION, toBackup } from './backup';
 import type { Snapshot } from './backup';
 import {
-  acceptReview, completeSession, draftReview, finishDraft, getActiveMeso, getLogs, getProfile, nextPlannedSession, onboard, prescribeSession,
+  acceptReview, baselineLifts, completeSession, draftReview, finishDraft, getActiveMeso, getEquipment, getLogs, getProfile,
+  getSettings, impossibleInActive, nextPlannedSession, onboard, prescribeSession, prescribeSwap, saveSettings, swapForCycle,
+  updateEquipment,
 } from './app';
-import type { LoggedSet } from '../engine';
+import { canDo, DEFAULT_EQUIPMENT, HOME_DEFAULT } from '../engine';
+import type { EquipmentProfile, LoggedSet } from '../engine';
 
 let n = 0;
 const freshDb = () => new LiftCycleDB(`test-${++n}`);
@@ -194,8 +199,10 @@ describe('import', () => {
   });
 
   it('migration: a schema v1 backup still parses and imports', async () => {
+    expect(JSON.parse(backupV1).schemaVersion).toBe(1);
     const file = parseBackup(backupV1);
-    expect(file.schemaVersion).toBe(1);
+    expect(file.schemaVersion).toBe(2); // upgraded on parse
+    expect(file.profile!.equipment).toEqual(DEFAULT_EQUIPMENT); // v1 users get commercial-gym defaults
     const db = freshDb();
     await writeSnapshot(db, file);
     const snap = await readSnapshot(db);
@@ -236,5 +243,150 @@ describe('multi-device merge', () => {
     );
     // Merging again is a no-op.
     expect(mergeSnapshots(result, await readSnapshot(b)).result).toEqual(result);
+  });
+});
+
+describe('schema v2', () => {
+  it('SCHEMA_VERSION is 2', () => expect(SCHEMA_VERSION).toBe(2));
+
+  it('a v2 backup parses, imports and round-trips with its equipment and light day', async () => {
+    const file = parseBackup(backupV2);
+    expect(file.schemaVersion).toBe(2);
+    expect(file.profile!.equipment!.gymType).toBe('home');
+    expect(file.logs[0].lightDay).toBe(true);
+    const db = freshDb();
+    await writeSnapshot(db, file);
+    const snap = await readSnapshot(db);
+    expect(snap.profile).toEqual(file.profile);
+    expect(parseBackup(JSON.stringify(toBackup(snap, file.exportedAt)))).toEqual(file);
+    // The imported plan only uses exercises the home gym allows.
+    const meso = (await getActiveMeso(db))!;
+    for (const s of meso.sessions) for (const e of s.exercises) expect(canDo(e.exerciseId, HOME_DEFAULT)).toBe(true);
+  });
+
+  it('rejects a backup from a newer schema', () => {
+    const v3 = { ...JSON.parse(backupV2), schemaVersion: 3 };
+    expect(() => parseBackup(JSON.stringify(v3))).toThrow(/newer version/);
+  });
+
+  it('Dexie v1 -> v2 upgrade defaults equipment and adds settings', async () => {
+    const name = `upgrade-${++n}`;
+    const old = new Dexie(name);
+    old.version(1).stores({ kv: 'key', mesocycles: 'id, status, index', logs: 'id, mesoId, plannedSessionId, date', lifts: 'exerciseId', reviews: 'id, mesoId' });
+    const v1Profile = JSON.parse(backupV1).profile;
+    await old.table('kv').put({ key: 'profile', value: v1Profile });
+    old.close();
+    const db = new LiftCycleDB(name);
+    const profile = (await getProfile(db))!;
+    expect(profile.equipment).toEqual(DEFAULT_EQUIPMENT);
+    expect(profile.daysPerWeek).toBe(v1Profile.daysPerWeek);
+    expect(await getMeta(db, SETTINGS_KEY)).toEqual(DEFAULT_SETTINGS);
+    expect(db.verno).toBe(2);
+  });
+
+  it('getEquipment falls back to commercial defaults', () => {
+    expect(getEquipment(null)).toEqual(DEFAULT_EQUIPMENT);
+    expect(getEquipment({ equipment: HOME_DEFAULT })).toEqual(HOME_DEFAULT);
+  });
+
+  it('settings default and merge', async () => {
+    const db = freshDb();
+    expect(await getSettings(db)).toEqual(DEFAULT_SETTINGS);
+    await saveSettings(db, { theme: 'dark' });
+    expect((await getSettings(db)).theme).toBe('dark');
+    expect((await getSettings(db)).units).toBe('kg');
+  });
+});
+
+describe('equipment in the app', () => {
+  const homeSetup = async () => {
+    const db = freshDb();
+    await onboard(db, {
+      experienceMonths: 24, goals: { hyp: 1 }, daysPerWeek: 3, healthFlag: false, equipment: HOME_DEFAULT,
+      baselines: { squat: { load: 80, reps: 5 } }, now: day(0), mesoId: 'm1',
+    });
+    return db;
+  };
+
+  it('onboarding with a home gym plans only possible exercises and lists possible baseline lifts', async () => {
+    const noRack: EquipmentProfile = { ...HOME_DEFAULT, available: ['barbell', 'dumbbell', 'flat_bench', 'bodyweight'] };
+    expect(baselineLifts(noRack)).toEqual(['goblet_squat', 'deadlift', 'db_bench', 'db_ohp', 'row']);
+    expect(baselineLifts(DEFAULT_EQUIPMENT)).toEqual(['squat', 'deadlift', 'bench', 'ohp', 'row']);
+    const db = await homeSetup();
+    expect((await getProfile(db))!.equipment).toEqual(HOME_DEFAULT);
+    const meso = (await getActiveMeso(db))!;
+    expect(meso.sessions.flatMap((s) => s.exercises).every((e) => canDo(e.exerciseId, HOME_DEFAULT))).toBe(true);
+  });
+
+  it('prescribes loads the equipment can make', async () => {
+    const db = freshDb();
+    const bigPlates: EquipmentProfile = { ...HOME_DEFAULT, plates: [20, 10, 5, 2.5] };
+    await onboard(db, {
+      experienceMonths: 24, goals: { hyp: 1 }, daysPerWeek: 3, healthFlag: false, equipment: bigPlates,
+      baselines: { squat: { load: 83, reps: 5 }, bench: { load: 61, reps: 5 } }, now: day(0), mesoId: 'm1',
+    });
+    const meso = (await getActiveMeso(db))!;
+    for (const s of meso.sessions.slice(0, 3)) {
+      for (const p of await prescribeSession(db, s, { now: day(1) })) {
+        if (p.exerciseId === 'squat' || p.exerciseId === 'bench') expect(p.load % 5).toBe(0);
+        if (p.exerciseId === 'curl') expect(p.load).toBeLessThanOrEqual(20);
+      }
+    }
+  });
+
+  it('stores lightDay on the log and merge replay honours it', async () => {
+    const a = await homeSetup();
+    const base = await readSnapshot(a);
+    const b = freshDb();
+    await writeSnapshot(b, base);
+    const meso = (await getActiveMeso(a))!;
+    const s1 = meso.sessions[0];
+    const rx = await prescribeSession(a, s1, { now: day(1), lightDay: true });
+    const sets = rx.flatMap((p) => Array.from({ length: p.sets }, () => ({ exerciseId: p.exerciseId, load: p.load, reps: p.scheme === 'dp' ? p.repMax : p.reps, rir: p.targetRir })));
+    await completeSession(a, { id: 'x1', meso, session: s1, prescriptions: rx, sets, lightDay: true, now: day(1) });
+    expect((await a.logs.get('x1'))!.lightDay).toBe(true);
+    // Merging into a device that never saw the session must reproduce device A's lift states.
+    const { result } = mergeSnapshots(await readSnapshot(b), await readSnapshot(a));
+    const sort = <T extends { exerciseId: string }>(xs: T[]) => [...xs].sort((x, y) => (x.exerciseId < y.exerciseId ? -1 : 1));
+    expect(sort(result.lifts)).toEqual(sort((await readSnapshot(a)).lifts));
+  });
+
+  it('updateEquipment can swap now-impossible exercises for the rest of the cycle', async () => {
+    const db = await setup(24);
+    expect(await impossibleInActive(db, HOME_DEFAULT)).toContain('pulldown');
+    const swapped = await updateEquipment(db, HOME_DEFAULT, { now: day(2), swapActive: true });
+    expect(swapped.pulldown).toBeDefined();
+    expect(await impossibleInActive(db, HOME_DEFAULT)).toEqual([]);
+    const meso = (await getActiveMeso(db))!;
+    expect(meso.adjustments.swaps.pulldown).toBe(swapped.pulldown);
+    expect((await getProfile(db))!.equipment).toEqual(HOME_DEFAULT);
+  });
+
+  it('updateEquipment without swapping only saves the profile', async () => {
+    const db = await setup(24);
+    await updateEquipment(db, HOME_DEFAULT, { now: day(2), swapActive: false });
+    expect(await impossibleInActive(db, HOME_DEFAULT)).toContain('pulldown');
+  });
+
+  it('swapForCycle leaves logged sessions alone', async () => {
+    const db = await setup(24);
+    const meso = (await getActiveMeso(db))!;
+    const s1 = meso.sessions[0];
+    const rx = await prescribeSession(db, s1, { now: day(1) });
+    await completeSession(db, { id: 'c1', meso, session: s1, prescriptions: rx, sets: [], now: day(1) });
+    await swapForCycle(db, 'bench', 'db_bench', day(2));
+    const after = (await getActiveMeso(db))!;
+    expect(after.sessions[0].exercises.map((e) => e.exerciseId)).toContain('bench');
+    expect(after.sessions.slice(1).flatMap((s) => s.exercises.map((e) => e.exerciseId))).not.toContain('bench');
+  });
+
+  it('prescribeSwap prescribes the new exercise with the session options', async () => {
+    const db = await setup(24);
+    const meso = (await getActiveMeso(db))!;
+    const pe = meso.sessions[0].exercises.find((e) => e.exerciseId === 'bench')!;
+    const rx = await prescribeSwap(db, pe, 'db_bench', { now: day(1), lightDay: true });
+    expect(rx.exerciseId).toBe('db_bench');
+    expect(rx.scheme).toBe('dp');
+    expect(rx.sets).toBe(pe.sets - 1);
   });
 });

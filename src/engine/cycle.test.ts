@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { blendParams, chooseModel, initialTrack, normaliseGoals, weaknessWeight } from './goals';
-import { buildDays, EMPTY_ADJUSTMENTS, generateMesocycle, nextBlockPhase, TEMPLATES, weeklySets } from './cycle';
+import { buildDays, EMPTY_ADJUSTMENTS, generateMesocycle, nextBlockPhase, swapPlanned, TEMPLATES, weeklySets } from './cycle';
 import { canDo, DEFAULT_EQUIPMENT, HOME_DEFAULT } from './equipment';
 import { getExercise } from './exercises';
 import type { Equipment, Goals } from './types';
@@ -190,5 +190,14 @@ describe('equipment in plan generation', () => {
     expect(days.flat()).not.toContain('pulldown');
     expect(days.flat()).not.toContain('leg_curl');
     expect(days.flat()).toContain('db_leg_curl');
+  });
+});
+
+describe('swapPlanned', () => {
+  const pe = { exerciseId: 'bench', scheme: 'dup' as const, sets: 3, repMin: 6, repMax: 8, targetRir: 2, reasons: [] };
+  it('accessory swaps use double progression, main-for-main keeps the scheme', () => {
+    expect(swapPlanned(pe, 'db_bench')).toMatchObject({ exerciseId: 'db_bench', scheme: 'dp', sets: 3, repMin: 6 });
+    expect(swapPlanned(pe, 'cg_bench').scheme).toBe('dup');
+    expect(swapPlanned(pe, 'db_bench').reasons).toEqual(['Swapped in for Bench Press']);
   });
 });
