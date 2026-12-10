@@ -34,6 +34,16 @@ export function progressedLoad(ex: Exercise, eq: EquipmentProfile, load: number,
   return null;
 }
 
+/**
+ * Small single-joint accessories on dumbbells or a cable/machine stack (curls, raises, flyes,
+ * extensions, pushdowns, face pulls, leg curls/extensions, calf raises). Once the hold-and-add-reps
+ * path has maxed out, these may take the smallest available step even past the % cap (user decision).
+ * Barbell lifts, main lifts and compound patterns (squat, hinge, presses, rows, pulls, lunges) never do.
+ */
+export function takesSmallestStep(ex: Exercise): boolean {
+  return !ex.main && ex.pattern === 'isolation' && (ex.loadType === 'dumbbell' || ex.loadType === 'stack');
+}
+
 /** Reason (and UI hint trigger) when a lift is held at the cap with its reps maxed out. */
 export const OUTGROWN_REASON = 'Held: reps maxed and the next jump is over the safety cap';
 
@@ -155,7 +165,8 @@ export function prescribe(
       reasons.push(`Double progression: reach ${repMax} reps on all sets, then add weight`);
     }
     if (extra > 0) reasons.push(repsFirstReason(ex, eq, load));
-    if (extra >= MAX_EXTRA_REPS && isLoadable(ex)) reasons.push(OUTGROWN_REASON);
+    // Outgrown hint only for strictly capped lifts (small accessories step up instead).
+    if (extra >= MAX_EXTRA_REPS && isLoadable(ex) && !takesSmallestStep(ex)) reasons.push(OUTGROWN_REASON);
     if (plan.scheme === 'dp') reps = Math.max(plan.repMin, Math.min(repMax, reps));
   }
 
@@ -365,6 +376,13 @@ function progressOrAddReps(next: LiftState, ex: Exercise, eq: EquipmentProfile, 
     next.workingLoad = load;
     next.extraReps = extra + 1;
     next.outcomes = pushOutcome(next.outcomes, 'progress');
+  } else if (takesSmallestStep(ex)) {
+    // Small accessory with reps maxed (user decision): take the smallest available step even past
+    // the % cap, and start again at the bottom of the rep range.
+    const step = nextLoad(ex, eq, load, 1);
+    next.workingLoad = step > load + EPS ? step : load;
+    next.extraReps = 0;
+    next.outcomes = pushOutcome(next.outcomes, step > load + EPS ? 'progress' : 'repeat');
   } else {
     // Load cannot rise within the cap and reps are maxed: hold (the review can suggest a variation).
     next.workingLoad = load;

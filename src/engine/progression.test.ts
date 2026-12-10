@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  autoregulate, CALIBRATION_LOAD_CAP, checkOverride, initLiftState, isCalibrating, isStalled, MAX_EXTRA_REPS, OUTGROWN_REASON, prescribe, progressedLoad, shouldGraduate,
+  autoregulate, CALIBRATION_LOAD_CAP, checkOverride, initLiftState, isCalibrating, isStalled, MAX_EXTRA_REPS, OUTGROWN_REASON, prescribe, progressedLoad, shouldGraduate, takesSmallestStep,
   shouldReactiveDeload, updateLiftState,
 } from './progression';
 import { DEFAULT_EQUIPMENT, HOME_DEFAULT, platesFor } from './equipment';
@@ -471,6 +471,55 @@ describe('equipment-aware progression', () => {
     const rx = prescribe(dupPlan, s1);
     expect(rx.load).toBeGreaterThan(40 * 1.05);
     expect(rx.load).toBeLessThanOrEqual(40 * CALIBRATION_LOAD_CAP + 1e-9);
+  });
+
+  describe('small accessories may take the smallest step once reps are maxed', () => {
+    const maxed = (id: string, workingLoad: number): LiftState => ({ ...initLiftState(id, 'main', null, NOW), workingLoad, extraReps: MAX_EXTRA_REPS });
+    const topSets = (id: string, rx: Prescription, extra: Partial<LoggedSet> = {}) => sets(id, rx.load, Array(rx.sets).fill(rx.repMax), rx.targetRir, extra);
+
+    it('classifies by metadata: isolation on dumbbells or a stack only', () => {
+      for (const id of ['curl', 'lateral_raise', 'pushdown', 'face_pull', 'leg_curl', 'leg_ext', 'calf_raise', 'db_triceps_ext']) expect(takesSmallestStep(getExercise(id)), id).toBe(true);
+      for (const id of ['squat', 'bench', 'deadlift', 'ohp', 'row', 'db_bench', 'db_ohp', 'db_row', 'incline_db', 'leg_press', 'pulldown', 'cable_row', 'split_squat', 'goblet_squat', 'db_rdl', 'push_up', 'band_curl']) expect(takesSmallestStep(getExercise(id)), id).toBe(false);
+    });
+
+    it('a 5 kg curl at max reps goes to 6 kg with reps reset to the bottom of the range', () => {
+      const s0 = maxed('curl', 5);
+      const rx = prescribe(dpPlan, s0);
+      expect(rx.reasons).not.toContain(OUTGROWN_REASON); // hint only for strictly capped lifts
+      const s1 = updateLiftState(s0, rx, topSets('curl', rx), ctx);
+      expect(s1.workingLoad).toBe(6); // 20% jump, allowed for small accessories
+      expect(s1.extraReps).toBe(0);
+      const next = prescribe(dpPlan, s1);
+      expect(next).toMatchObject({ load: 6, reps: dpPlan.repMin, repMax: dpPlan.repMax });
+    });
+
+    it('a 12.5 kg lateral raise goes to 15 kg', () => {
+      const plan = { ...dpPlan, exerciseId: 'lateral_raise' };
+      const s0 = maxed('lateral_raise', 12.5);
+      const s1 = updateLiftState(s0, prescribe(plan, s0), topSets('lateral_raise', prescribe(plan, s0)), ctx);
+      expect(s1.workingLoad).toBe(15);
+    });
+
+    it('a 40 kg squat whose next load is 45 kg stays held, with the hint', () => {
+      const s0: LiftState = { ...initLiftState('squat', 'novice', null, NOW), workingLoad: 40, extraReps: MAX_EXTRA_REPS };
+      const rx = prescribe(lpPlan, s0, {}, BIG_PLATES);
+      expect(rx.reasons).toContain(OUTGROWN_REASON);
+      const s1 = updateLiftState(s0, rx, sets('squat', 40, Array(rx.sets).fill(rx.reps), 2), lpCtx, BIG_PLATES);
+      expect(s1.workingLoad).toBe(40);
+      // Compound dumbbell lifts stay strict too.
+      const db = maxed('db_bench', 8);
+      const plan = { ...dpPlan, exerciseId: 'db_bench' };
+      expect(updateLiftState(db, prescribe(plan, db), topSets('db_bench', prescribe(plan, db)), ctx).workingLoad).toBe(8);
+    });
+
+    it('a pain flag or a deload blocks the accessory jump', () => {
+      const s0 = maxed('curl', 5);
+      const rx = prescribe(dpPlan, s0);
+      expect(updateLiftState(s0, rx, topSets('curl', rx, { pain: true }), ctx).workingLoad).toBe(5);
+      expect(updateLiftState(s0, rx, topSets('curl', rx), { ...ctx, deload: true }).workingLoad).toBe(5);
+      // Still flagged next time: the prescription does not rise either.
+      expect(prescribe(dpPlan, { ...s0, painFlag: true }).load).toBe(5);
+    });
   });
 
   it('re-snaps old loads to new equipment and snaps deloads', () => {
