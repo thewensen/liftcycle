@@ -7,6 +7,11 @@ export function loadJumpCap(lower: boolean): number {
   return lower ? 0.075 : 0.05;
 }
 
+/** While calibrating, e1RM may grow at most this factor per session (guards fat-fingered loads). */
+export const CALIBRATION_E1RM_GROWTH = 1.5;
+/** While calibrating, prescribed load may be at most this factor of the last working load. */
+export const CALIBRATION_LOAD_CAP = 1.5;
+
 /** Novice LP step in kg. Halves after the first reset. */
 export function noviceStep(lower: boolean, resets: number): number {
   if (resets >= 1) return 2.5;
@@ -33,6 +38,7 @@ export function initLiftState(
   }
   return {
     exerciseId,
+    origin: { track, baseline: baseline ? { ...baseline } : null, at: now },
     track: ex.main ? track : 'main',
     workingLoad,
     e1rm,
@@ -72,9 +78,13 @@ export function prescribe(
   if ((plan.scheme === 'dup' || plan.scheme === 'block') && state.e1rm !== null) {
     load = roundLoad(state.e1rm * pctOf1RM(reps, rir), ex.increment);
     const cap = floorLoad(state.workingLoad * (1 + loadJumpCap(ex.lower)), ex.increment);
+    const calCap = floorLoad(state.workingLoad * CALIBRATION_LOAD_CAP, ex.increment);
     if (!isCalibrating(state) && load > cap) {
       load = cap;
       reasons.push('Capped: max load jump per session');
+    } else if (isCalibrating(state) && load > calCap) {
+      load = calCap;
+      reasons.push('Capped: calibration load sanity limit');
     }
     reasons.push(`From e1RM ${state.e1rm.toFixed(1)} kg: ${reps} reps @ RIR ${rir}`);
   } else {
@@ -187,17 +197,20 @@ export function updateLiftState(
   const pain = work.some((s) => s.pain);
   next.painFlag = pain;
 
-  // e1RM trend (all schemes, so graduation can seed it). Overrides cannot push it past the cap.
+  // e1RM trend (all schemes, so graduation can seed it). Override sets never feed it.
   const eligible = work.filter((s) => !s.override);
-  const se = sessionE1RM(eligible.length ? eligible : work, ctx.experienceMonths);
+  const se = eligible.length ? sessionE1RM(eligible, ctx.experienceMonths) : null;
   if (se !== null) {
-    // While calibrating, take the higher estimate without the per-session cap so a lifter
-    // who started light (no baseline) reaches realistic loads quickly.
-    const trend = isCalibrating(state) ? Math.max(state.e1rm ?? 0, se) : updateTrend(state.e1rm, se, ex.lower);
+    // While calibrating, take the higher estimate so a lifter who started light reaches realistic
+    // loads quickly, but cap growth per session so one bad entry cannot stick.
+    const trend = isCalibrating(state)
+      ? (state.e1rm === null ? se : Math.max(state.e1rm, Math.min(se, state.e1rm * CALIBRATION_E1RM_GROWTH)))
+      : updateTrend(state.e1rm, se, ex.lower);
     next.e1rm = trend;
     next.e1rmHistory = [...next.e1rmHistory, { date: ctx.date, value: trend }].slice(-24);
   }
-  const lastLoad = Math.max(...work.map((s) => s.load));
+  // Last load for e1RM schemes: ignore override sets so a mistyped load does not become the base.
+  const lastLoad = eligible.length ? Math.max(...eligible.map((s) => s.load)) : state.workingLoad;
 
   if (ctx.deload) {
     return next; // deload sessions never progress or count as misses

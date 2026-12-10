@@ -2,6 +2,8 @@ import Dexie, { type EntityTable } from 'dexie';
 import type { LiftState, LoggedSession, Mesocycle } from '../engine';
 import type { Review, Snapshot, StoredProfile } from './backup';
 
+export const DRAFT_KEY = 'draft';
+
 interface KV {
   key: string;
   value: unknown;
@@ -37,10 +39,16 @@ export async function readSnapshot(db: LiftCycleDB): Promise<Snapshot> {
   return { profile: (profileRow?.value as StoredProfile) ?? null, mesocycles, logs, lifts, reviews };
 }
 
-/** Replace all data in one transaction. */
+/**
+ * Replace all data in one transaction. An in-progress session draft is kept only if the cycle it
+ * belongs to exists in the imported data; otherwise it is discarded so it cannot be saved against
+ * a cycle that is gone.
+ */
 export async function writeSnapshot(db: LiftCycleDB, s: Snapshot): Promise<void> {
   await db.transaction('rw', [db.kv, db.mesocycles, db.logs, db.lifts, db.reviews], async () => {
     await Promise.all([db.mesocycles.clear(), db.logs.clear(), db.lifts.clear(), db.reviews.clear(), db.kv.delete('profile')]);
+    const draft = (await db.kv.get(DRAFT_KEY))?.value as { mesoId?: string } | undefined;
+    if (draft && !s.mesocycles.some((m) => m.id === draft.mesoId && m.status === 'active')) await db.kv.delete(DRAFT_KEY);
     if (s.profile) await db.kv.put({ key: 'profile', value: s.profile });
     await db.mesocycles.bulkPut(s.mesocycles);
     await db.logs.bulkPut(s.logs);

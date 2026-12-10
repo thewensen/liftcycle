@@ -1,9 +1,13 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
-import { LiftCycleDB, readSnapshot, writeSnapshot } from './db';
+import backupV1 from './fixtures/backup-v1.json?raw';
+import { DRAFT_KEY, getMeta, LiftCycleDB, readSnapshot, setMeta, writeSnapshot } from './db';
 import { BackupError, logsToCsv, mergeSnapshots, parseBackup, toBackup } from './backup';
 import type { Snapshot } from './backup';
-import { acceptReview, completeSession, draftReview, getActiveMeso, getLogs, nextPlannedSession, onboard, prescribeSession } from './app';
+import {
+  acceptReview, completeSession, draftReview, finishDraft, getActiveMeso, getLogs, getProfile, nextPlannedSession, onboard, prescribeSession,
+} from './app';
+import type { LoggedSet } from '../engine';
 
 let n = 0;
 const freshDb = () => new LiftCycleDB(`test-${++n}`);
@@ -112,5 +116,125 @@ describe('backup', () => {
   it('exports CSV', () => {
     const csv = logsToCsv([{ id: 'x', mesoId: 'm', plannedSessionId: 'p', date: '2027-01-01', updatedAt: '', sets: [{ exerciseId: 'squat', load: 60, reps: 5, rir: 2 }] }]);
     expect(csv.split('\n')).toEqual(['date,session,exercise,load_kg,reps,rir,warmup,pain', '2027-01-01,p,squat,60,5,2,0,0']);
+  });
+});
+
+const fixedSets = (ids: string[], load: number, reps: number): LoggedSet[] =>
+  ids.flatMap((exerciseId) => [0, 1, 2].map(() => ({ exerciseId, load, reps, rir: 2 })));
+
+describe('session completion and review (data layer)', () => {
+  it('completeSession stores the log and updated lift states together', async () => {
+    const db = await setup(24);
+    const meso = (await getActiveMeso(db))!;
+    const session = nextPlannedSession(meso, [])!;
+    const rx = await prescribeSession(db, session, { now: day(1) });
+    const before = (await db.lifts.get('squat'))!;
+    await completeSession(db, { id: 'c1', meso, session, prescriptions: rx, sets: fixedSets(rx.map((p) => p.exerciseId), 60, 7), now: day(1) });
+    expect((await db.logs.get('c1'))!.mesoId).toBe('m1');
+    const after = (await db.lifts.get('squat'))!;
+    expect(after.updatedAt).toBe(day(1));
+    expect(after.e1rmHistory.length).toBe(before.e1rmHistory.length + 1);
+  });
+
+  it('acceptReview completes the old cycle, activates the new one and saves new goals', async () => {
+    const db = await setup(24);
+    const draft = (await draftReview(db, { now: day(30), nextId: 'm2' }))!;
+    await acceptReview(db, draft, { now: day(30), reviewId: 'r1', goals: { str: 1 } as never });
+    expect((await getActiveMeso(db))!.id).toBe('m2');
+    expect((await db.mesocycles.get('m1'))!.status).toBe('complete');
+    expect((await db.reviews.get('r1'))!.nextMesoId).toBe('m2');
+    expect((await getProfile(db))!.updatedAt).toBe(day(30));
+  });
+
+  it('finishDraft saves to the draft cycle and deletes the draft', async () => {
+    const db = await setup(24);
+    const meso = (await getActiveMeso(db))!;
+    const session = nextPlannedSession(meso, [])!;
+    const rx = await prescribeSession(db, session, { now: day(1) });
+    const draft = { mesoId: meso.id, session, prescriptions: rx, readiness: 3, entries: [] };
+    await setMeta(db, DRAFT_KEY, draft);
+    const res = await finishDraft(db, draft, { id: 'f1', sets: fixedSets([rx[0].exerciseId], 60, 7), now: day(1) });
+    expect(res.ok).toBe(true);
+    expect((await db.logs.get('f1'))!.mesoId).toBe(meso.id);
+    expect(await getMeta(db, DRAFT_KEY)).toBeUndefined();
+  });
+
+  it('finishDraft keeps the draft and saves nothing when its cycle is no longer active', async () => {
+    const db = await setup(24);
+    const meso = (await getActiveMeso(db))!;
+    const session = nextPlannedSession(meso, [])!;
+    const rx = await prescribeSession(db, session, { now: day(1) });
+    const draft = { mesoId: meso.id, session, prescriptions: rx, readiness: 3, entries: [] };
+    await setMeta(db, DRAFT_KEY, draft);
+    const review = (await draftReview(db, { now: day(2), nextId: 'm2' }))!;
+    await acceptReview(db, review, { now: day(2), reviewId: 'r1' });
+    const res = await finishDraft(db, draft, { id: 'f1', sets: fixedSets([rx[0].exerciseId], 60, 7), now: day(3) });
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.message).toMatch(/no longer active/);
+    expect(await db.logs.count()).toBe(0);
+    expect(await getMeta(db, DRAFT_KEY)).toEqual(draft);
+  });
+});
+
+describe('import', () => {
+  it('replace-import discards a draft whose cycle is not in the imported data', async () => {
+    const db = await setup(24);
+    await setMeta(db, DRAFT_KEY, { mesoId: 'm1', entries: [] });
+    const snap = await readSnapshot(db);
+    await writeSnapshot(db, { ...snap, mesocycles: snap.mesocycles.map((m) => ({ ...m, id: 'other' })) });
+    expect(await getMeta(db, DRAFT_KEY)).toBeUndefined();
+    expect((await readSnapshot(db)).mesocycles.map((m) => m.id)).toEqual(['other']);
+  });
+
+  it('replace-import keeps a draft whose cycle is still active in the imported data', async () => {
+    const db = await setup(24);
+    await setMeta(db, DRAFT_KEY, { mesoId: 'm1', entries: [] });
+    await writeSnapshot(db, await readSnapshot(db));
+    expect(await getMeta(db, DRAFT_KEY)).toEqual({ mesoId: 'm1', entries: [] });
+  });
+
+  it('migration: a schema v1 backup still parses and imports', async () => {
+    const file = parseBackup(backupV1);
+    expect(file.schemaVersion).toBe(1);
+    const db = freshDb();
+    await writeSnapshot(db, file);
+    const snap = await readSnapshot(db);
+    expect(snap.profile!.daysPerWeek).toBe(3);
+    expect(snap.logs).toHaveLength(1);
+    expect((await getActiveMeso(db))!.id).toBe('m1');
+    expect((await db.lifts.get('bench'))!.e1rm).toBe(100); // v1 lifts have no origin and are kept as-is
+  });
+});
+
+describe('multi-device merge', () => {
+  it('recomputes lift state from merged logs to match training on one device', async () => {
+    const a = await setup(24);
+    const base = await readSnapshot(a);
+    const b = freshDb();
+    await writeSnapshot(b, base);
+    const seq = freshDb();
+    await writeSnapshot(seq, base);
+
+    const meso = (await getActiveMeso(a))!;
+    const [s1, s2] = meso.sessions;
+    const log = async (db: LiftCycleDB, s: typeof s1, id: string, d: number, load: number) => {
+      const rx = await prescribeSession(db, s, { now: day(d) });
+      await completeSession(db, { id, meso, session: s, prescriptions: rx, sets: fixedSets(rx.map((p) => p.exerciseId), load, 6), now: day(d) });
+    };
+    await log(a, s1, 'x1', 1, 70);
+    await log(b, s2, 'x2', 3, 75);
+    await log(seq, s1, 'x1', 1, 70);
+    await log(seq, s2, 'x2', 3, 75);
+
+    const { result } = mergeSnapshots(await readSnapshot(a), await readSnapshot(b));
+    const expected = await readSnapshot(seq);
+    const byId = <T extends { exerciseId: string }>(xs: T[]) => [...xs].sort((x, y) => (x.exerciseId < y.exerciseId ? -1 : 1));
+    expect(byId(result.lifts)).toEqual(byId(expected.lifts));
+    // Naive newest-wins would have taken device B's squat, which never saw session 1.
+    expect(result.lifts.find((l) => l.exerciseId === 'squat')!.e1rmHistory.length).toBe(
+      (await b.lifts.get('squat'))!.e1rmHistory.length + (s1.exercises.some((e) => e.exerciseId === 'squat') ? 1 : 0),
+    );
+    // Merging again is a no-op.
+    expect(mergeSnapshots(result, await readSnapshot(b)).result).toEqual(result);
   });
 });

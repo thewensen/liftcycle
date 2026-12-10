@@ -70,4 +70,8 @@ describe('load rounding', () => {
     expect(floorLoad(62.4, 2.5)).toBe(60);
     expect(floorLoad(62.5, 2.5)).toBe(62.5);
   });
+  it('floorLoad returns the load unchanged for a non-positive increment', () => {
+    expect(floorLoad(42.3, 0)).toBe(42.3);
+    expect(floorLoad(42.3, -1)).toBe(42.3);
+  });
 });

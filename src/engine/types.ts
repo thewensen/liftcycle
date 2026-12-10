@@ -100,6 +100,8 @@ export type Outcome = 'progress' | 'repeat' | 'reset';
 
 export interface LiftState {
   exerciseId: string;
+  /** Starting point, so merged logs can be replayed. Absent on states created before it existed. */
+  origin?: { track: Track; baseline: { load: number; reps: number; rir?: number } | null; at: string };
   track: Track;
   /** Load used for lp/dp schemes, and last load for main lifts. */
   workingLoad: number;

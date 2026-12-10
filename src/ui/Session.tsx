@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { autoregulate, checkOverride, getExercise, initialTrack } from '../engine';
 import type { LoggedSet, PlannedSession, Prescription } from '../engine';
-import { completeSession, getActiveMeso, getProfile, weeksSince } from '../data/app';
+import { DRAFT_KEY, finishDraft, getProfile, weeksSince } from '../data/app';
 import { setMeta } from '../data/db';
 import { db } from '../data/instance';
 import { kg, uid } from './util';
@@ -26,7 +26,7 @@ export interface Draft {
   entries: Entry[];
 }
 
-export const DRAFT_KEY = 'draft';
+export { DRAFT_KEY };
 
 function initialEntries(rx: Prescription[]): Entry[] {
   return rx.flatMap((p) => Array.from({ length: p.sets }, () => ({
@@ -103,14 +103,18 @@ export function Session({ draft, onExit }: { draft: Draft; onExit: () => void })
       exerciseId: e.exerciseId, load: Number(e.load), reps: Number(e.repsDone),
       rir: e.rir === '' ? undefined : Number(e.rir), pain: e.pain || undefined, override: e.override || undefined,
     }));
-    const meso = await getActiveMeso(db);
-    if (meso) {
-      await completeSession(db, {
-        id: uid(), meso, session: draft.session, prescriptions: draft.prescriptions, sets,
-        readiness: draft.readiness, now: new Date().toISOString(),
-      });
+    try {
+      const res = await finishDraft(db, draft, { id: uid(), sets, now: new Date().toISOString() });
+      if (!res.ok) {
+        alert(res.message);
+        setSaving(false);
+        return;
+      }
+    } catch {
+      alert('Could not save this session. Your sets are kept as a draft; try again.');
+      setSaving(false);
+      return;
     }
-    await db.kv.delete(DRAFT_KEY);
     onExit();
   }
 

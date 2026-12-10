@@ -7,7 +7,10 @@ import type {
   CycleChange, Goals, LiftState, LoggedSession, LoggedSet, Mesocycle, PlannedSession, Prescription, Track, Weakness,
 } from '../engine';
 import type { Review, StoredProfile } from './backup';
+import { DRAFT_KEY } from './db';
 import type { LiftCycleDB } from './db';
+
+export { DRAFT_KEY };
 
 export interface OnboardInput {
   experienceMonths: number;
@@ -83,7 +86,7 @@ export async function prescribeSession(
 
 export async function completeSession(db: LiftCycleDB, input: {
   id: string; meso: Mesocycle; session: PlannedSession; prescriptions: Prescription[];
-  sets: LoggedSet[]; readiness?: number; now: string;
+  sets: LoggedSet[]; readiness?: number; now: string; clearDraftKey?: string;
 }): Promise<LiftState[]> {
   const profile = await getProfile(db);
   const months = profile ? profile.experienceMonths + monthsSince(profile.createdAt, input.now) : 12;
@@ -96,11 +99,38 @@ export async function completeSession(db: LiftCycleDB, input: {
     id: input.id, mesoId: input.meso.id, plannedSessionId: input.session.id, date: input.now,
     readiness: input.readiness, sets: input.sets, updatedAt: input.now,
   };
-  await db.transaction('rw', [db.logs, db.lifts], async () => {
+  await db.transaction('rw', [db.logs, db.lifts, db.kv], async () => {
     await db.logs.put(log);
     await db.lifts.bulkPut(updated);
+    if (input.clearDraftKey) await db.kv.delete(input.clearDraftKey);
   });
   return updated;
+}
+
+/** The persisted parts of an in-progress session that finishing needs. */
+export interface SessionDraftRef {
+  mesoId: string;
+  session: PlannedSession;
+  prescriptions: Prescription[];
+  readiness: number;
+}
+
+export type FinishResult = { ok: true } | { ok: false; message: string };
+
+/**
+ * Save a draft session to the cycle it was started in, and delete the draft in the same
+ * transaction. If that cycle is no longer active the draft is kept and nothing is saved.
+ */
+export async function finishDraft(db: LiftCycleDB, draft: SessionDraftRef, input: { id: string; sets: LoggedSet[]; now: string }): Promise<FinishResult> {
+  const meso = await getActiveMeso(db);
+  if (!meso || meso.id !== draft.mesoId) {
+    return { ok: false, message: 'This session belongs to a training cycle that is no longer active, so it was not saved. Your sets are kept as a draft; discard it to continue.' };
+  }
+  await completeSession(db, {
+    id: input.id, meso, session: draft.session, prescriptions: draft.prescriptions, sets: input.sets,
+    readiness: draft.readiness, now: input.now, clearDraftKey: DRAFT_KEY,
+  });
+  return { ok: true };
 }
 
 export function monthsSince(fromIso: string, toIso: string): number {

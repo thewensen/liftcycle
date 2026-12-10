@@ -72,6 +72,7 @@ export function roundLoad(load: number, increment: number): number {
 
 /** Round down to a loadable weight. */
 export function floorLoad(load: number, increment: number): number {
+  if (increment <= 0) return load;
   const r = Math.floor(load / increment + 1e-9) * increment;
   return Math.max(increment, Number(r.toFixed(2)));
 }

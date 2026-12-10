@@ -33,6 +33,34 @@ describe('initLiftState', () => {
   });
 });
 
+describe('calibration safety', () => {
+  const base = () => initLiftState('bench', 'main', { load: 100, reps: 5, rir: 0 }, NOW); // e1RM 116.67, calibrating
+  it('caps calibration e1RM growth for an outlier set that was not flagged as override', () => {
+    const s = updateLiftState(base(), prescribe(dupPlan, base()), sets('bench', 1000, [7, 7, 7], 2), ctx);
+    expect(s.e1rm!).toBeLessThanOrEqual(base().e1rm! * 1.5 + 1e-9);
+  });
+  it('ignores a confirmed override set (fat-fingered 1000 kg) entirely', () => {
+    const logged = [...sets('bench', 90, [7, 7], 2), { exerciseId: 'bench', load: 1000, reps: 7, rir: 2, override: true }];
+    const a = updateLiftState(base(), prescribe(dupPlan, base()), logged, ctx);
+    const b = updateLiftState(base(), prescribe(dupPlan, base()), sets('bench', 90, [7, 7], 2), ctx);
+    expect(a.e1rm).toBeCloseTo(b.e1rm!, 6);
+    expect(a.workingLoad).toBe(90);
+  });
+  it('skips the e1RM update when every set is an override', () => {
+    const s0 = base();
+    const s = updateLiftState(s0, prescribe(dupPlan, s0), sets('bench', 1000, [7, 7, 7], 2, { override: true }), ctx);
+    expect(s.e1rm).toBe(s0.e1rm);
+    expect(s.e1rmHistory).toEqual(s0.e1rmHistory);
+    expect(s.workingLoad).toBe(s0.workingLoad);
+  });
+  it('applies a load sanity cap in prescribe while calibrating', () => {
+    const s: LiftState = { ...base(), e1rm: 1300 };
+    const p = prescribe(dupPlan, s);
+    expect(p.load).toBe(150); // 100 * 1.5
+    expect(p.reasons.join(' ')).toMatch(/calibration load sanity/);
+  });
+});
+
 describe('prescribe', () => {
   it('LP and DP use the working load', () => {
     const s = initLiftState('squat', 'novice', { load: 100, reps: 5 }, NOW);

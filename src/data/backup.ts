@@ -1,4 +1,5 @@
 // Backup file format and merge logic. Pure functions, no storage access.
+import { initLiftState, prescribe, updateLiftState } from '../engine';
 import type { CycleChange, LiftState, LoggedSession, Mesocycle, Profile, Weakness } from '../engine';
 
 export const SCHEMA_VERSION = 1;
@@ -112,7 +113,35 @@ export function mergeSnapshots(local: Snapshot, incoming: Snapshot): { result: S
   let profile = local.profile;
   if (incoming.profile && (!profile || incoming.profile.updatedAt > profile.updatedAt)) profile = incoming.profile;
 
-  return { result: { profile, mesocycles: fixed, logs, lifts, reviews }, summary };
+  return { result: { profile, mesocycles: fixed, logs, lifts: replayLiftStates(lifts, logs, fixed, profile), reviews }, summary };
+}
+
+const MONTH_MS = 30.44 * 24 * 3600 * 1000;
+
+/**
+ * Recompute each lift's state by replaying `updateLiftState` over the logs in chronological order,
+ * starting from the lift's recorded origin (baseline). Lifts without an origin (older records), or
+ * whose logs reference a cycle or session that is missing, keep the newest-wins state.
+ */
+export function replayLiftStates(lifts: LiftState[], logs: LoggedSession[], mesocycles: Mesocycle[], profile: StoredProfile | null): LiftState[] {
+  const mesos = new Map(mesocycles.map((m) => [m.id, m]));
+  const ordered = [...logs].sort((a, b) => (a.date === b.date ? (a.id < b.id ? -1 : 1) : a.date < b.date ? -1 : 1));
+  return lifts.map((lift) => {
+    if (!lift.origin) return lift;
+    let s = initLiftState(lift.exerciseId, lift.origin.track, lift.origin.baseline, lift.origin.at);
+    for (const log of ordered) {
+      const session = mesos.get(log.mesoId)?.sessions.find((x) => x.id === log.plannedSessionId);
+      if (!session) return lift;
+      const pe = session.exercises.find((e) => e.exerciseId === lift.exerciseId);
+      if (!pe) continue;
+      const months = profile ? profile.experienceMonths + Math.max(0, (Date.parse(log.date) - Date.parse(profile.createdAt)) / MONTH_MS) : 12;
+      const rx = prescribe(pe, s, { deload: session.deload });
+      s = updateLiftState(s, rx, log.sets.filter((x) => x.exerciseId === lift.exerciseId), {
+        date: log.date, experienceMonths: months, deload: session.deload,
+      });
+    }
+    return s;
+  });
 }
 
 /** CSV of all logged working and warm-up sets. */
