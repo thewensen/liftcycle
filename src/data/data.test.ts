@@ -860,15 +860,29 @@ describe('FitRPG import conflicts: older exports never overwrite newer data', ()
     expect(after.mesocycles).toEqual(before.mesocycles);
   });
 
-  it('a newer file that adds sets adds them without removing or replacing older stored sets it lacks', async () => {
+  it('a newer file that adds sets adds them; exercises it lacks are kept', async () => {
     const db = await setup(24);
-    await importText(db, exportOf('2026-04-07T00:00:00.000Z', '2026-04-06T09:00:00.000Z', squat(100, [5, 5, 5])), day(1));
-    // Newer source has only two squat sets (third missing from its export) plus a new exercise.
-    await importText(db, exportOf('2026-04-20T00:00:00.000Z', '2026-04-06T19:00:00.000Z', [...squat(100, [5, 5]), { exercise: 'Cable crunch', load_kg: 30, reps: 15 }]), day(2));
+    await importText(db, exportOf('2026-04-07T00:00:00.000Z', '2026-04-06T09:00:00.000Z', [...squat(100, [5, 5]), { exercise: 'Romanian deadlift', load_kg: 80, reps: 8 }]), day(1));
+    await importText(db, exportOf('2026-04-20T00:00:00.000Z', '2026-04-06T19:00:00.000Z', [...squat(100, [5, 5, 5]), { exercise: 'Cable crunch', load_kg: 30, reps: 15 }]), day(2));
     const log = (await db.logs.get(ID))!;
-    expect(log.sets.filter((s) => s.exerciseId === 'squat')).toHaveLength(3); // never removed
+    expect(log.sets.filter((s) => s.exerciseId === 'squat')).toHaveLength(3);
     expect(log.sets.filter((s) => s.exerciseId === 'cable_crunch')).toHaveLength(1);
+    expect(log.sets.filter((s) => s.exerciseId === 'rdl')).toHaveLength(1); // not in the newer source: kept
     expect((await readSnapshot(db)).logs.filter((l) => l.id === ID)).toHaveLength(1); // no duplicate
+  });
+
+  it('a set deleted in FitRPG: a newer export replaces that exercise\'s sets (no shifted, stale set)', async () => {
+    const db = await setup(24);
+    const loads = (xs: number[]) => xs.map((kg) => ({ exercise: 'Barbell squat', load_kg: kg, reps: 5, rir: 2 }));
+    const older = exportOf('2026-04-07T00:00:00.000Z', '2026-04-06T09:00:00.000Z', loads([100, 105, 110]));
+    await importText(db, older, day(1));
+    // The 105 set was deleted in FitRPG afterwards.
+    const counts = await importText(db, exportOf('2026-04-20T00:00:00.000Z', '2026-04-06T19:00:00.000Z', loads([100, 110])), day(2));
+    expect(counts.updated).toBe(1);
+    expect((await db.logs.get(ID))!.sets.map((s) => s.load)).toEqual([100, 110]); // not [100, 110, 110]
+    // Re-importing the older export afterwards removes nothing and changes nothing.
+    expect((await importText(db, older, day(3))).skippedOlder).toBe(1);
+    expect((await db.logs.get(ID))!.sets.map((s) => s.load)).toEqual([100, 110]);
   });
 
   it('without per-doc `updated`, the export time decides', async () => {

@@ -316,7 +316,8 @@ function setKeys(sets: LoggedSet[]): string[] {
 }
 
 /**
- * Decide, session by session, what an import may change. Pure.
+ * Decide, session by session, what an import may change. Pure. (A newer source replaces each of its
+ * exercises' sets wholesale; see below.)
  * - Not stored yet: added.
  * - Source older than the stored copy (`sourceUpdatedAt`): skipped, nothing changes.
  * - Same source time (e.g. the same file again): only sets the stored copy lacks are added
@@ -342,8 +343,19 @@ export function resolveImport(local: { logs: LoggedSession[]; mesocycles: Mesocy
     const curByKey = new Map(curKeys.map((k, i) => [k, cur.sets[i]]));
     const incByKey = new Map(incKeys.map((k, i) => [k, inc.sets[i]]));
     const newer = incT > curT;
-    const sets = curKeys.map((k) => (newer && incByKey.has(k) ? incByKey.get(k)! : curByKey.get(k)!));
-    for (const k of incKeys) if (!curByKey.has(k)) sets.push(incByKey.get(k)!);
+    let sets: LoggedSet[];
+    if (newer) {
+      // Newer source: for every exercise it has, its sets replace ours wholesale. Matching by position
+      // would shift after a set deleted in FitRPG ([100,105,110] -> [100,110] left a stale 110), and
+      // FitRPG's own `set` numbers are not stable either (a delete does not renumber). Exercises the
+      // source lacks (e.g. matched only by an older import) are kept.
+      const srcIds = new Set(inc.sets.map((s) => s.exerciseId));
+      sets = [...inc.sets, ...cur.sets.filter((s) => !srcIds.has(s.exerciseId))];
+    } else {
+      // Same source time: only add sets the stored copy lacks; never change or remove stored ones.
+      sets = curKeys.map((k) => curByKey.get(k)!);
+      for (const k of incKeys) if (!curByKey.has(k)) sets.push(incByKey.get(k)!);
+    }
     if (JSON.stringify(sets) === JSON.stringify(cur.sets)) { counts.unchanged++; continue; }
     counts.updated++;
     changedIds.add(inc.id);
