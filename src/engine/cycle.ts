@@ -5,7 +5,7 @@ import type {
   Adjustments, BlockPhase, EquipmentProfile, Goals, LiftState, Mesocycle, Model, PlannedExercise, PlannedSession, Scheme, Track,
 } from './types';
 
-export const ENGINE_VERSION = '1.2.0';
+export const ENGINE_VERSION = '1.3.0';
 
 export const EMPTY_ADJUSTMENTS: Adjustments = { swaps: {}, added: [], extraSets: {}, repShift: [] };
 

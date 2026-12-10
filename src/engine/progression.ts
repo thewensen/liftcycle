@@ -34,6 +34,31 @@ export function progressedLoad(ex: Exercise, eq: EquipmentProfile, load: number,
   return null;
 }
 
+/**
+ * Small single-joint accessories on dumbbells or a cable/machine stack (curls, raises, flyes,
+ * extensions, pushdowns, face pulls, leg curls/extensions, calf raises). Once the hold-and-add-reps
+ * path has maxed out, these may take the smallest available step even past the % cap (user decision).
+ * Barbell lifts, main lifts and compound patterns (squat, hinge, presses, rows, pulls, lunges) never do.
+ */
+export function takesSmallestStep(ex: Exercise): boolean {
+  return !ex.main && ex.pattern === 'isolation' && (ex.loadType === 'dumbbell' || ex.loadType === 'stack');
+}
+
+/** Largest jump the accessory exception may take: max(25% of the current load, 2.5 kg). */
+export function accessoryStepLimit(load: number): number {
+  return Math.max(0.25 * load, 2.5);
+}
+
+/**
+ * The load a small accessory steps up to once its extra reps are used up, or null when it must hold:
+ * not a small accessory, nothing heavier available, or the smallest step is over the accessory limit.
+ */
+export function accessoryStep(ex: Exercise, eq: EquipmentProfile, load: number): number | null {
+  if (!takesSmallestStep(ex)) return null;
+  const up = nextLoad(ex, eq, load, 1);
+  return up > load + EPS && up - load <= accessoryStepLimit(load) + EPS ? up : null;
+}
+
 /** Reason (and UI hint trigger) when a lift is held at the cap with its reps maxed out. */
 export const OUTGROWN_REASON = 'Held: reps maxed and the next jump is over the safety cap';
 
@@ -155,7 +180,10 @@ export function prescribe(
       reasons.push(`Double progression: reach ${repMax} reps on all sets, then add weight`);
     }
     if (extra > 0) reasons.push(repsFirstReason(ex, eq, load));
-    if (extra >= MAX_EXTRA_REPS && isLoadable(ex)) reasons.push(OUTGROWN_REASON);
+    // Outgrown hint only for strictly capped lifts (small accessories step up instead).
+    // Outgrown hint for every lift that will hold: strictly capped lifts, and small accessories whose
+    // smallest step is over the accessory limit (they need smaller dumbbells or plates).
+    if (extra >= MAX_EXTRA_REPS && isLoadable(ex) && accessoryStep(ex, eq, load) === null) reasons.push(OUTGROWN_REASON);
     if (plan.scheme === 'dp') reps = Math.max(plan.repMin, Math.min(repMax, reps));
   }
 
@@ -364,6 +392,12 @@ function progressOrAddReps(next: LiftState, ex: Exercise, eq: EquipmentProfile, 
   } else if (extra < MAX_EXTRA_REPS) {
     next.workingLoad = load;
     next.extraReps = extra + 1;
+    next.outcomes = pushOutcome(next.outcomes, 'progress');
+  } else if (accessoryStep(ex, eq, load) !== null) {
+    // Small accessory with reps maxed (user decision): take the smallest available step even past
+    // the % cap (within the accessory step limit), and start again at the bottom of the rep range.
+    next.workingLoad = accessoryStep(ex, eq, load)!;
+    next.extraReps = 0;
     next.outcomes = pushOutcome(next.outcomes, 'progress');
   } else {
     // Load cannot rise within the cap and reps are maxed: hold (the review can suggest a variation).

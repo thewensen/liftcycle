@@ -157,7 +157,7 @@ describe('equipment in plan generation', () => {
   it('records substitutions and explains them', () => {
     const m = gen({ daysPerWeek: 2, equipment: HOME_DEFAULT });
     expect(m.substitutions!.leg_press).toBe('goblet_squat');
-    expect(m.engineVersion).toBe('1.2.0');
+    expect(m.engineVersion).toBe('1.3.0');
     expect(m.equipmentSnapshot).toEqual(HOME_DEFAULT);
     const goblet = m.sessions[1].exercises.find((e) => e.exerciseId === 'goblet_squat')!;
     expect(goblet.reasons).toContain('Equipment swap: replaces Leg Press');

@@ -175,8 +175,8 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
     const planned = draft.session.exercises.find((x) => x.exerciseId === fromId) ?? { ...p, reasons: [] };
     const now = new Date().toISOString();
     const next = await prescribeSwap(db, planned, toId, { deload: draft.session.deload, lightDay: draft.lightDay, now });
-    // The cycle holds the original planned exercise: after A -> B today, "B -> C for the cycle" means A -> C.
-    if (scope === 'cycle') await swapForCycle(db, rootOf(draft, fromId), toId, now);
+    // Future sessions hold fromId (after a cycle swap) or the root (after a today-only swap); both become toId.
+    if (scope === 'cycle') await swapForCycle(db, fromId, toId, now, rootOf(draft, fromId));
     update((d) => ({
       ...d,
       session: { ...d.session, exercises: d.session.exercises.map((x) => (x.exerciseId === fromId ? swapPlanned(x, toId) : x)) },

@@ -499,6 +499,39 @@ describe('merge replay with what was actually done (PR #2 review)', () => {
     expect((await a.lifts.get('incline_db'))!.outcomes.length + (await a.lifts.get('incline_db'))!.e1rmHistory.length).toBeGreaterThan(0);
   });
 
+  it('chained cycle swaps A -> B then B -> C rewrite future sessions and replay on merge', async () => {
+    const { a, b, meso } = await pair();
+    const withBench = meso.sessions.filter((x) => x.exercises.some((e) => e.exerciseId === 'bench'));
+    expect(withBench.length).toBeGreaterThan(1);
+    await swapForCycle(a, 'bench', 'db_bench', day(1));
+    await swapForCycle(a, 'db_bench', 'incline_db', day(1), 'bench'); // root is the planned exercise
+    const m = (await getActiveMeso(a))!;
+    expect(m.adjustments.swaps).toEqual({ bench: 'incline_db' });
+    for (const id of withBench.map((x) => x.id)) {
+      const ids = m.sessions.find((x) => x.id === id)!.exercises.map((e) => e.exerciseId);
+      expect(ids).toContain('incline_db');
+      expect(ids).not.toContain('bench');
+      expect(ids).not.toContain('db_bench');
+    }
+    // Finish the first of those sessions as the session screen would, then merge into device B.
+    const session = m.sessions.find((x) => x.id === withBench[0].id)!;
+    const rx = await prescribeSession(a, session, { now: day(2) });
+    const draft = { mesoId: m.id, session, prescriptions: rx, readiness: 3, swapsCycle: { bench: 'incline_db' } };
+    expect((await finishDraft(a, draft, { id: 'c1', sets: asPrescribed(rx), now: day(2) })).ok).toBe(true);
+    expect((await a.logs.get('c1'))!.swaps).toEqual({ bench: 'incline_db' });
+    expect(await merged(a, b)).toEqual(sort((await readSnapshot(a)).lifts));
+    expect((await a.lifts.get('incline_db'))!.updatedAt).toBe(day(2));
+  });
+
+  it('a today-only swap A -> B followed by a cycle swap B -> C rewrites the planned A', async () => {
+    const { a, meso } = await pair();
+    const withBench = meso.sessions.filter((x) => x.exercises.some((e) => e.exerciseId === 'bench')).map((x) => x.id);
+    await swapForCycle(a, 'db_bench', 'incline_db', day(1), 'bench'); // meso still holds bench
+    const m = (await getActiveMeso(a))!;
+    expect(m.adjustments.swaps).toEqual({ bench: 'incline_db' });
+    for (const id of withBench) expect(m.sessions.find((x) => x.id === id)!.exercises.map((e) => e.exerciseId)).toContain('incline_db');
+  });
+
   it('a deload chosen on Today is saved on the log and replayed on merge', async () => {
     const { a, b, meso } = await pair();
     const s1 = { ...meso.sessions[0], deload: true };

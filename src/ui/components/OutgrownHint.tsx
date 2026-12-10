@@ -20,7 +20,7 @@ export function OutgrownHint({ rx, onOpen }: { rx: Prescription[]; onOpen?: () =
     <div className="mt12" data-testid="outgrown-hint">
       <Notice tone="info" title="You've outgrown this weight.">
         {held.map((p) => getExercise(p.exerciseId).name).join(', ')}: reps are maxed and the next jump is bigger than the safe step.
-        Smaller plates (e.g. microplates) let you keep progressing.{' '}
+        Smaller dumbbells or plates (e.g. microplates) let you keep progressing.{' '}
         <button type="button" className="link" onClick={() => openEquipmentSettings(onOpen)}>Edit equipment</button>
       </Notice>
     </div>

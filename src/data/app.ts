@@ -251,23 +251,29 @@ export async function impossibleInActive(db: LiftCycleDB, eq: EquipmentProfile):
 
 /**
  * Replace an exercise in the active cycle's remaining sessions (not already logged) and remember the
- * swap so the next cycle keeps it. A session that already has `toId` just drops `fromId`.
+ * swap so the next cycle keeps it. A session that already has `toId` just drops the old one.
+ * `root` is the planned exercise `fromId` came from in this session (after A -> B, swapping B -> C has
+ * root A). Future sessions are rewritten from whatever they hold now: B after an earlier A -> B cycle
+ * swap, or still A after a today-only A -> B. `adjustments.swaps` keeps one entry keyed on the root.
  */
-export async function swapForCycle(db: LiftCycleDB, fromId: string, toId: string, now: string): Promise<void> {
+export async function swapForCycle(db: LiftCycleDB, fromId: string, toId: string, now: string, root: string = fromId): Promise<void> {
   const meso = await getActiveMeso(db);
   if (!meso) return;
   const done = new Set((await getLogs(db, meso.id)).map((l) => l.plannedSessionId));
+  const olds = new Set([fromId, root]);
   const sessions = meso.sessions.map((s) => {
-    if (done.has(s.id) || !s.exercises.some((e) => e.exerciseId === fromId)) return s;
+    if (done.has(s.id) || !s.exercises.some((e) => olds.has(e.exerciseId))) return s;
     const has = s.exercises.some((e) => e.exerciseId === toId);
     const exercises = has
-      ? s.exercises.filter((e) => e.exerciseId !== fromId)
-      : s.exercises.map((e) => (e.exerciseId === fromId ? swapPlanned(e, toId) : e));
+      ? s.exercises.filter((e) => !olds.has(e.exerciseId))
+      : s.exercises.map((e) => (olds.has(e.exerciseId) ? swapPlanned(e, toId) : e));
     return { ...s, exercises };
   });
-  await db.mesocycles.put({
-    ...meso, sessions, adjustments: { ...meso.adjustments, swaps: { ...meso.adjustments.swaps, [fromId]: toId } }, updatedAt: now,
-  });
+  const swaps = { ...meso.adjustments.swaps };
+  if (fromId !== root) delete swaps[fromId];
+  if (toId === root) delete swaps[root];
+  else swaps[root] = toId;
+  await db.mesocycles.put({ ...meso, sessions, adjustments: { ...meso.adjustments, swaps }, updatedAt: now });
 }
 
 /**
