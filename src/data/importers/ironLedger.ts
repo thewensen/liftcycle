@@ -73,6 +73,11 @@ const EXPLICIT: Record<string, string> = {
   'goblet squat': 'goblet_squat', 'walking lunge': 'split_squat', 'dumbbell lunges': 'split_squat',
   'seated cable row': 'cable_row', 'single arm cable row': 'cable_row', 'cable row': 'cable_row',
   'inverted row': 'inverted_row', 'pull up': 'pull_up', 'pull ups': 'pull_up', 'chin up': 'chin_up', 'chin ups': 'chin_up',
+  'incline barbell bench press': 'incline_bench', 'incline bench press': 'incline_bench', 'barbell incline bench press medium grip': 'incline_bench',
+  'cable crunch': 'cable_crunch', 'kneeling cable crunch': 'cable_crunch',
+  'cable crossover fly': 'cable_fly', 'cable crossover': 'cable_fly', 'cable fly': 'cable_fly', 'cable flye': 'cable_fly',
+  'low to high cable fly': 'low_high_fly', 'low to high cable flye': 'low_high_fly', 'low cable fly': 'low_high_fly',
+  'cable rope hammer curl': 'rope_hammer_curl', 'rope hammer curl': 'rope_hammer_curl', 'cable hammer curl': 'rope_hammer_curl',
   'dips': 'bench_dip', 'bench dips': 'bench_dip', 'band pull apart': 'band_pull_apart', 'pike push up': 'pike_push_up',
 };
 

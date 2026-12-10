@@ -365,7 +365,7 @@ export function weeklySetsByMuscle(logs: LoggedSession[], from: string, to: stri
     if (l.date < from || l.date >= to) continue;
     for (const s of l.sets) {
       if (s.warmup || (s.rir !== undefined && s.rir > 4)) continue;
-      for (const m of getExercise(s.exerciseId).muscles) out[m.group] += m.weight;
+      for (const m of getExercise(s.exerciseId).muscles) if (m.group in out) out[m.group] += m.weight; // core is not tracked
     }
   }
   for (const g of ALL_GROUPS) out[g] = Math.round((out[g] / weeks) * 10) / 10;
@@ -427,7 +427,18 @@ export async function applyIronLedger(db: LiftCycleDB, imp: IronLedgerImport, no
     const keepLocal = mine?.origin && mine.origin.at <= l.origin!.at;
     return { ...(keepLocal ? mine : l), updatedAt: now };
   });
-  const { result, summary } = mergeSnapshots(local, { profile: null, mesocycles: [imp.meso], logs: imp.logs, lifts, reviews: [] });
+  // Re-import (e.g. after the library learned more exercises): a log or the import cycle whose content
+  // changed wins over the stored copy, so newly matched sets are added to the same ids, never duplicated.
+  // Unchanged ones keep their timestamps, so importing the same file twice is still a no-op.
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const localLogs = new Map(local.logs.map((l) => [l.id, l]));
+  const logs = imp.logs.map((l) => {
+    const old = localLogs.get(l.id);
+    return old && !same(old.sets, l.sets) ? { ...l, updatedAt: now } : l;
+  });
+  const oldMeso = local.mesocycles.find((m) => m.id === imp.meso!.id);
+  const meso = oldMeso && !same(oldMeso.sessions, imp.meso.sessions) ? { ...imp.meso, updatedAt: now } : imp.meso;
+  const { result, summary } = mergeSnapshots(local, { profile: null, mesocycles: [meso], logs, lifts, reviews: [] });
   await writeSnapshot(db, result);
   return summary;
 }

@@ -28,14 +28,21 @@ describe('Iron Ledger importer: exercise mapping', () => {
     expect(mapExercise('Conventional deadlift')).toBe('deadlift');
     expect(mapExercise('Seated cable row')).toBe('cable_row');
   });
+  it('maps the five exercises the live import could not match', () => {
+    expect(mapExercise('Cable crunch')).toBe('cable_crunch');
+    expect(mapExercise('Incline barbell bench press')).toBe('incline_bench');
+    expect(mapExercise('Cable crossover fly')).toBe('cable_fly');
+    expect(mapExercise('Low-to-high cable fly')).toBe('low_high_fly');
+    expect(mapExercise('Cable rope hammer curl')).toBe('rope_hammer_curl');
+  });
   it('falls back to a fuzzy match that respects equipment and variation words', () => {
     expect(mapExercise('DB Bench Press')).toBe('db_bench');
     expect(mapExercise('Romanian Deadlifts')).toBe('rdl');
     expect(mapExercise('Lat pull-down')).toBe('pulldown');
     expect(mapExercise('Zercher carry')).toBe(null); // nothing close: reported, not guessed
     expect(mapExercise('Dumbbell Romanian Deadlift')).not.toBe('rdl'); // never barbell for a dumbbell name
-    expect(mapExercise('Incline barbell bench press')).toBe(null); // not folded into flat bench
-    expect(mapExercise('Cable crunch')).toBe(null);
+    expect(mapExercise('Decline barbell bench press')).toBe(null); // not folded into flat bench
+    expect(mapExercise('Incline barbell bench press')).toBe('incline_bench');
     expect(mapExercise('')).toBe(null);
   });
 });
@@ -47,7 +54,7 @@ describe('Iron Ledger importer: conversion', () => {
     expect(p.from).toBe('2026-10-26');
     expect(p.to).toBe('2026-12-08');
     expect(p.mapped.map((m) => m.id)).toEqual(expect.arrayContaining(['squat', 'bench', 'ohp', 'deadlift', 'rdl', 'pull_up', 'cable_row', 'calf_raise']));
-    expect(p.unmapped.map((u) => u.name).sort()).toEqual(['Cable crossover fly', 'Cable crunch', 'Incline barbell bench press']);
+    expect(p.unmapped).toEqual([]); // every exercise in the fixture now has a LiftCycle equivalent
     expect(p.ignored).toBeGreaterThan(0); // cardio and skipped entries
   });
 

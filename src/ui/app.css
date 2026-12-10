@@ -13,7 +13,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: var(--accent); }
 
-.app { max-width: 430px; margin: 0 auto; min-height: 100vh; padding: 16px 16px calc(112px + env(safe-area-inset-bottom)); position: relative; }
+.app { max-width: 430px; margin: 0 auto; min-height: 100vh; padding: calc(16px + env(safe-area-inset-top)) 16px calc(112px + env(safe-area-inset-bottom)); position: relative; }
+/* iOS standalone with viewport-fit=cover: an opaque strip behind the status bar so content never scrolls under it (every screen). */
+body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: var(--bg); z-index: 45; pointer-events: none; }
 .app.with-dock { padding-bottom: calc(var(--dock-h) + 24px); }
 /* Pinned button bar = 12 + 52 + 12 px plus the safe-area inset; scroll content clears it with room to spare. */
 .app.with-footer { --footer-bar: 76px; padding-bottom: calc(var(--footer-bar) + 32px + env(safe-area-inset-bottom)); scroll-padding-bottom: calc(var(--footer-bar) + 32px + env(safe-area-inset-bottom)); }
@@ -145,7 +147,7 @@ p { margin: 0; }
 
 /* Sheet and toast */
 .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; justify-content: center; z-index: 50; animation: fade .15s ease; }
-.sheet { background: var(--surface); width: 100%; max-width: 430px; border-radius: 24px 24px 0 0; padding: 8px 16px calc(20px + env(safe-area-inset-bottom)); max-height: 90vh; overflow-y: auto; animation: rise .2s ease; }
+.sheet { background: var(--surface); width: 100%; max-width: 430px; border-radius: 24px 24px 0 0; padding: 8px 16px calc(20px + env(safe-area-inset-bottom)); max-height: min(90vh, calc(100vh - env(safe-area-inset-top) - 16px)); overflow-y: auto; animation: rise .2s ease; }
 .sheet .handle { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 12px; }
 .sheet h2 { margin-bottom: 6px; }
 .sheet .actions { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }

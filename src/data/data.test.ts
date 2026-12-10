@@ -15,7 +15,7 @@ import {
   updateEquipment,
 } from './app';
 import { canDo, DEFAULT_EQUIPMENT, getExercise, HOME_DEFAULT } from '../engine';
-import type { EquipmentProfile, LoggedSet } from '../engine';
+import type { EquipmentProfile, LoggedSession, LoggedSet } from '../engine';
 
 let n = 0;
 const freshDb = () => new LiftCycleDB(`test-${++n}`);
@@ -651,5 +651,36 @@ describe('import from FitRPG / Iron Ledger (app services)', () => {
     expect(bench.e1rm).toBeGreaterThan(70);
     const rx = await prescribeSession(db, (await getActiveMeso(db))!.sessions[0], { now: day(1) });
     expect(rx.find((p) => p.exerciseId === 'bench')!.load).toBeGreaterThan(40);
+  });
+});
+
+describe('re-importing FitRPG history after new exercises were added', () => {
+  it('adds the previously skipped sets to the same logs without duplicating anything', async () => {
+    const NEW = ['cable_crunch', 'incline_bench', 'cable_fly', 'low_high_fly', 'rope_hammer_curl'];
+    const db = await setup(24);
+    const full = readIronLedger(ironLedgerFixture, day(1));
+    // What an older app version produced: the same ids, without the exercises it could not match.
+    const older = structuredClone(full);
+    older.logs = older.logs.map((l) => ({ ...l, sets: l.sets.filter((s) => !NEW.includes(s.exerciseId)) })).filter((l) => l.sets.length);
+    older.meso!.sessions = older.meso!.sessions.map((s) => ({ ...s, exercises: s.exercises.filter((e) => !NEW.includes(e.exerciseId)) }));
+    older.lifts = older.lifts.filter((l) => !NEW.includes(l.exerciseId));
+    await applyIronLedger(db, older, day(1));
+    const before = await readSnapshot(db);
+    const setsIn = (logs: LoggedSession[]) => logs.filter((l) => l.source === 'iron-ledger').reduce((n, l) => n + l.sets.length, 0);
+    const skipped = full.logs.flatMap((l) => l.sets).filter((s) => NEW.includes(s.exerciseId)).length;
+    expect(skipped).toBeGreaterThan(0);
+
+    await applyIronLedger(db, full, day(2));
+    const after = await readSnapshot(db);
+    expect(after.logs).toHaveLength(before.logs.length); // same ids, no new or duplicate logs
+    expect(setsIn(after.logs)).toBe(setsIn(before.logs) + skipped);
+    expect(new Set(after.logs.map((l) => l.id)).size).toBe(after.logs.length);
+    expect((await db.lifts.get('cable_crunch'))).toBeTruthy(); // the new lifts are seeded by replay
+    expect((await db.lifts.get('incline_bench'))!.e1rmHistory.length).toBeGreaterThan(0);
+
+    // Importing the same file again changes nothing.
+    const again = await applyIronLedger(db, readIronLedger(ironLedgerFixture, day(3)), day(3));
+    expect(again.added).toBe(0);
+    expect(setsIn((await readSnapshot(db)).logs)).toBe(setsIn(after.logs));
   });
 });

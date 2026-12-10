@@ -478,8 +478,8 @@ describe('equipment-aware progression', () => {
     const topSets = (id: string, rx: Prescription, extra: Partial<LoggedSet> = {}) => sets(id, rx.load, Array(rx.sets).fill(rx.repMax), rx.targetRir, extra);
 
     it('classifies by metadata: isolation on dumbbells or a stack only', () => {
-      for (const id of ['curl', 'lateral_raise', 'pushdown', 'face_pull', 'leg_curl', 'leg_ext', 'calf_raise', 'db_triceps_ext']) expect(takesSmallestStep(getExercise(id)), id).toBe(true);
-      for (const id of ['squat', 'bench', 'deadlift', 'ohp', 'row', 'db_bench', 'db_ohp', 'db_row', 'incline_db', 'leg_press', 'pulldown', 'cable_row', 'split_squat', 'goblet_squat', 'db_rdl', 'push_up', 'band_curl']) expect(takesSmallestStep(getExercise(id)), id).toBe(false);
+      for (const id of ['curl', 'lateral_raise', 'pushdown', 'face_pull', 'leg_curl', 'leg_ext', 'calf_raise', 'db_triceps_ext', 'cable_crunch', 'cable_fly', 'low_high_fly', 'rope_hammer_curl']) expect(takesSmallestStep(getExercise(id)), id).toBe(true);
+      for (const id of ['squat', 'bench', 'deadlift', 'ohp', 'row', 'db_bench', 'db_ohp', 'db_row', 'incline_db', 'leg_press', 'pulldown', 'cable_row', 'split_squat', 'goblet_squat', 'db_rdl', 'push_up', 'band_curl', 'incline_bench', 'crunch']) expect(takesSmallestStep(getExercise(id)), id).toBe(false);
     });
 
     it('a 5 kg curl at max reps goes to 6 kg with reps reset to the bottom of the range', () => {
@@ -491,6 +491,17 @@ describe('equipment-aware progression', () => {
       expect(s1.extraReps).toBe(0);
       const next = prescribe(dpPlan, s1);
       expect(next).toMatchObject({ load: 6, reps: dpPlan.repMin, repMax: dpPlan.repMax });
+    });
+
+    it('new library exercises: incline bench stays strictly capped, cable isolation steps', () => {
+      const ib: LiftState = { ...initLiftState('incline_bench', 'main', null, NOW), workingLoad: 40, extraReps: MAX_EXTRA_REPS };
+      const plan = { ...dpPlan, exerciseId: 'incline_bench' };
+      const rx = prescribe(plan, ib, {}, BIG_PLATES);
+      expect(rx.reasons).toContain(OUTGROWN_REASON);
+      expect(updateLiftState(ib, rx, topSets('incline_bench', rx), ctx, BIG_PLATES).workingLoad).toBe(40); // 45 would be +12.5%
+      const cc = maxed('cable_crunch', 20);
+      const crx = prescribe({ ...dpPlan, exerciseId: 'cable_crunch' }, cc);
+      expect(updateLiftState(cc, crx, topSets('cable_crunch', crx), ctx).workingLoad).toBe(22.5); // accessory step
     });
 
     it('a 12.5 kg lateral raise goes to 15 kg', () => {

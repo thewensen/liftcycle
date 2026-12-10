@@ -12,7 +12,9 @@ export type Scheme = 'lp' | 'dp' | 'dup' | 'block';
 
 export type MuscleGroup =
   | 'chest' | 'back' | 'shoulders' | 'biceps' | 'triceps'
-  | 'quads' | 'hamstrings' | 'glutes' | 'calves';
+  | 'quads' | 'hamstrings' | 'glutes' | 'calves'
+  /** Abs / trunk. Not volume-tracked (no weekly target, not in ALL_GROUPS). */
+  | 'core';
 
 export type Equipment = 'barbell' | 'rack' | 'flat_bench' | 'adj_bench' | 'dumbbell'
   | 'cable' | 'machine' | 'pullup_bar' | 'band' | 'bodyweight';

@@ -2,7 +2,7 @@ import type { MuscleGroup } from '../../engine';
 
 const NAME: Record<MuscleGroup, string> = {
   chest: 'Chest', back: 'Back', shoulders: 'Shoulders', biceps: 'Biceps', triceps: 'Triceps',
-  quads: 'Quads', hamstrings: 'Hamstrings', glutes: 'Glutes', calves: 'Calves',
+  quads: 'Quads', hamstrings: 'Hamstrings', glutes: 'Glutes', calves: 'Calves', core: 'Core',
 };
 export const muscleName = (g: MuscleGroup) => NAME[g];
 
