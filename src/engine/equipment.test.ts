@@ -64,10 +64,11 @@ describe('snapLoad', () => {
     expect(smallestJump('ohp', eq({ plates: platesFor(5) }), 40)).toBe(10);
   });
   it('dumbbell: nearest in the list, capped at the heaviest pair', () => {
-    expect(snapLoad('curl', DEFAULT_EQUIPMENT, 13)).toBe(14);
-    expect(snapLoad('curl', DEFAULT_EQUIPMENT, 12.9, 'floor')).toBe(12);
+    expect(snapLoad('curl', HOME_DEFAULT, 13)).toBe(14);
+    expect(snapLoad('curl', HOME_DEFAULT, 12.9, 'floor')).toBe(12);
     expect(snapLoad('curl', HOME_DEFAULT, 30)).toBe(20);
-    expect(snapLoad('curl', DEFAULT_EQUIPMENT, 0.5)).toBe(2);
+    expect(snapLoad('curl', HOME_DEFAULT, 0.5)).toBe(2);
+    expect(snapLoad('curl', DEFAULT_EQUIPMENT, 12.6)).toBe(13);
   });
   it('dumbbell: an explicit uneven list wins over step and max', () => {
     const custom = eq({ dumbbells: { step: 2, max: 10, custom: [12.5, 2, 4, 6, 8, 10, 15] } });

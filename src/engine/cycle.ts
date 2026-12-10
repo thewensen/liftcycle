@@ -1,10 +1,11 @@
 import { blendParams, chooseModel, normaliseGoals } from './goals';
+import { DEFAULT_EQUIPMENT, substitute } from './equipment';
 import { getExercise } from './exercises';
 import type {
-  Adjustments, BlockPhase, Goals, LiftState, Mesocycle, Model, PlannedExercise, PlannedSession, Scheme, Track,
+  Adjustments, BlockPhase, EquipmentProfile, Goals, LiftState, Mesocycle, Model, PlannedExercise, PlannedSession, Scheme, Track,
 } from './types';
 
-export const ENGINE_VERSION = '1.0.0';
+export const ENGINE_VERSION = '1.1.0';
 
 export const EMPTY_ADJUSTMENTS: Adjustments = { swaps: {}, added: [], extraSets: {}, repShift: [] };
 
@@ -44,23 +45,53 @@ export const TEMPLATES: Record<number, string[][]> = {
 
 const MAX_PER_DAY = 7;
 
-/** Apply swaps and added exercises to a template. Added exercises go to the shortest day. */
-export function buildDays(daysPerWeek: number, adj: Adjustments): string[][] {
+export interface DayPlan {
+  days: string[][];
+  /** Exercise the program asked for -> the one used because of the equipment. */
+  substitutions: Record<string, string>;
+  /** Exercises with no possible substitute for the equipment. */
+  dropped: string[];
+}
+
+/**
+ * Apply swaps and added exercises to a template, then replace anything the equipment cannot do with
+ * its best alternative (never duplicating an exercise within a day). Added exercises go to the
+ * shortest day.
+ */
+export function planDays(daysPerWeek: number, adj: Adjustments, eq: EquipmentProfile = DEFAULT_EQUIPMENT): DayPlan {
   const base = TEMPLATES[Math.min(6, Math.max(2, Math.round(daysPerWeek)))];
+  const substitutions: Record<string, string> = {};
+  const dropped = new Set<string>();
+  const place = (id: string, day: string[]) => {
+    const sub = substitute(id, eq, day);
+    if (sub === null) {
+      dropped.add(id);
+      return null;
+    }
+    if (sub !== id) substitutions[id] = sub;
+    return sub;
+  };
   const days = base.map((d) => {
     const out: string[] = [];
     for (const id of d) {
       const swapped = adj.swaps[id] ?? id;
-      if (!out.includes(swapped)) out.push(swapped);
+      if (out.includes(swapped)) continue;
+      const used = place(swapped, out);
+      if (used !== null && !out.includes(used)) out.push(used);
     }
     return out;
   });
   for (const id of adj.added) {
-    if (days.some((d) => d.includes(id))) continue;
     const target = days.reduce((best, d) => (d.length < best.length ? d : best), days[0]);
-    if (target.length < MAX_PER_DAY) target.push(id);
+    const used = place(id, target);
+    if (used === null || days.some((d) => d.includes(used))) continue;
+    if (target.length < MAX_PER_DAY) target.push(used);
   }
-  return days;
+  return { days, substitutions, dropped: [...dropped] };
+}
+
+export function buildDays(daysPerWeek: number, adj: Adjustments, eq: EquipmentProfile = DEFAULT_EQUIPMENT): string[][] {
+  return planDays(daysPerWeek, adj, eq).days;
 }
 
 const BLOCK_REPS: Record<BlockPhase, [number, number]> = {
@@ -89,6 +120,8 @@ export interface GenerateInput {
   blockPhase?: BlockPhase;
   liftStates: LiftState[];
   now: string;
+  /** Absent = commercial gym (DEFAULT_EQUIPMENT). */
+  equipment?: EquipmentProfile;
 }
 
 /** Overall model: novice LP until 3+ main lifts have graduated. */
@@ -103,7 +136,9 @@ export function generateMesocycle(input: GenerateInput): Mesocycle {
   const track = overallTrack(input);
   const model: Model = chooseModel(goals, track);
   const params = blendParams(goals);
-  const days = buildDays(input.daysPerWeek, input.adjustments);
+  const eq = input.equipment ?? DEFAULT_EQUIPMENT;
+  const { days, substitutions, dropped } = planDays(input.daysPerWeek, input.adjustments, eq);
+  const subFrom = new Map(Object.entries(substitutions).map(([from, to]) => [to, from]));
   const blockPhase = model === 'block' ? input.blockPhase ?? 'accumulation' : undefined;
 
   const weeks = model === 'lp' ? 4 : model === 'block' ? BLOCK_WEEKS[blockPhase!] : 5;
@@ -128,6 +163,8 @@ export function generateMesocycle(input: GenerateInput): Mesocycle {
         let sets: number;
         let targetRir: number;
         const reasons: string[] = [];
+        const from = subFrom.get(id);
+        if (from) reasons.push(`Equipment swap: replaces ${getExercise(from).name}`);
         if (ex.main && liftTrack === 'novice') {
           scheme = 'lp';
           repMin = repMax = 5;
@@ -185,6 +222,9 @@ export function generateMesocycle(input: GenerateInput): Mesocycle {
     engineVersion: ENGINE_VERSION,
     startE1rm,
     adjustments: input.adjustments,
+    equipmentSnapshot: input.equipment,
+    substitutions,
+    dropped,
     status: 'active',
     createdAt: input.now,
     updatedAt: input.now,

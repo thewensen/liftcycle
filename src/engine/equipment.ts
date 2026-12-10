@@ -17,14 +17,17 @@ export function platesFor(smallest: number): number[] {
   return [...s].sort((a, b) => b - a);
 }
 
-/** Commercial gym: everything, 1.25 kg plates, dumbbells in 2 kg steps to 40 kg, 2.5 kg stacks. */
+/**
+ * Commercial gym: everything, 1.25 kg plates, dumbbells in 1 kg steps to 50 kg, 2.5 kg stacks.
+ * These reproduce engine 1.0's fixed increments exactly, so v1 data behaves the same after migration.
+ */
 export const DEFAULT_EQUIPMENT: EquipmentProfile = {
   gymType: 'commercial',
   available: [...ALL_EQUIPMENT],
   barWeight: 20,
   plates: [...STANDARD_PLATES],
   microplates: false,
-  dumbbells: { step: 2, max: 40 },
+  dumbbells: { step: 1, max: 50 },
   stackStep: 2.5,
 };
 

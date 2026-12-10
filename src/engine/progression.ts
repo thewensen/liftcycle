@@ -1,6 +1,7 @@
-import { estimate1RM, floorLoad, pctOf1RM, roundLoad, sessionE1RM, updateTrend } from './e1rm';
-import { atLeastMin, getExercise } from './exercises';
-import type { LiftState, LoggedSet, Outcome, PlannedExercise, Prescription, Track } from './types';
+import { estimate1RM, pctOf1RM, sessionE1RM, updateTrend } from './e1rm';
+import { DEFAULT_EQUIPMENT, isLoadable, nextLoad, smallestJump, snapLoad } from './equipment';
+import { getExercise } from './exercises';
+import type { EquipmentProfile, Exercise, LiftState, LoggedSet, Outcome, PlannedExercise, Prescription, Track } from './types';
 
 /** Hard cap on engine-prescribed load increase per session (plan 2.5). */
 export function loadJumpCap(lower: boolean): number {
@@ -11,6 +12,35 @@ export function loadJumpCap(lower: boolean): number {
 export const CALIBRATION_E1RM_GROWTH = 1.5;
 /** While calibrating, prescribed load may be at most this factor of the last working load. */
 export const CALIBRATION_LOAD_CAP = 1.5;
+
+/** Reps that may be added on top of the target while the next load jump is too big. */
+export const MAX_EXTRA_REPS = 5;
+
+const EPS = 1e-6;
+
+/**
+ * Next load after a successful session, or null when the lifter should add reps instead.
+ * The scheme's nominal step (novice step, the exercise's usual increment) is always allowed, as in
+ * engine 1.0. If the equipment only offers a bigger jump, it is taken only when it is within the
+ * per-session load cap; otherwise the load holds.
+ */
+export function progressedLoad(ex: Exercise, eq: EquipmentProfile, load: number, nominal: number): number | null {
+  if (!isLoadable(ex)) return null;
+  const allowed = Math.max(nominal, load * loadJumpCap(ex.lower));
+  const near = snapLoad(ex, eq, load + nominal, 'round');
+  if (near > load + EPS && near - load <= allowed + EPS) return near;
+  const up = nextLoad(ex, eq, load, 1);
+  if (up > load + EPS && up - load <= allowed + EPS) return up;
+  return null;
+}
+
+/** Reason shown when the load holds and reps go up instead. */
+export function repsFirstReason(ex: Exercise, eq: EquipmentProfile, load: number): string {
+  if (!isLoadable(ex)) return 'No added weight on this exercise: progress by adding reps.';
+  const j = smallestJump(ex, eq, load);
+  if (j === null) return 'This is the heaviest weight your equipment allows: adding reps.';
+  return `Your smallest jump is ${Number(j.toFixed(2))} kg; adding reps first.`;
+}
 
 /** Novice LP step in kg. Halves after the first reset. */
 export function noviceStep(lower: boolean, resets: number): number {
@@ -23,17 +53,18 @@ export function initLiftState(
   track: Track,
   baseline: { load: number; reps: number; rir?: number } | null,
   now: string,
+  eq: EquipmentProfile = DEFAULT_EQUIPMENT,
 ): LiftState {
   const ex = getExercise(exerciseId);
   let e1rm: number | null = null;
-  let workingLoad = atLeastMin(exerciseId, ex.increment * 4); // conservative default; calibrated by the first sessions
+  let workingLoad = snapLoad(ex, eq, ex.increment * 4); // conservative default; calibrated by the first sessions
   if (baseline && baseline.load > 0 && baseline.reps > 0) {
     e1rm = estimate1RM(baseline.load, baseline.reps, baseline.rir ?? 0);
     if (track === 'novice' || !ex.main) {
       // Start novices and accessories well below the tested set so technique comes first.
-      workingLoad = atLeastMin(exerciseId, floorLoad(baseline.load * 0.8, ex.increment));
+      workingLoad = snapLoad(ex, eq, baseline.load * 0.8, 'floor');
     } else {
-      workingLoad = baseline.load;
+      workingLoad = snapLoad(ex, eq, baseline.load, 'floor');
     }
   }
   return {
@@ -67,32 +98,52 @@ export function prescribe(
   plan: PlannedExercise,
   state: LiftState,
   opts: { deload?: boolean; lightDay?: boolean } = {},
+  eq: EquipmentProfile = DEFAULT_EQUIPMENT,
 ): Prescription {
   const ex = getExercise(plan.exerciseId);
   const reasons = [...plan.reasons];
   let sets = plan.sets;
   let reps = targetReps(plan);
+  let repMax = plan.repMax;
   let rir = plan.targetRir;
   let load: number;
+  const extra = Math.min(MAX_EXTRA_REPS, state.extraReps ?? 0);
 
   if ((plan.scheme === 'dup' || plan.scheme === 'block') && state.e1rm !== null) {
-    load = roundLoad(state.e1rm * pctOf1RM(reps, rir), ex.increment);
-    const cap = floorLoad(state.workingLoad * (1 + loadJumpCap(ex.lower)), ex.increment);
-    const calCap = floorLoad(state.workingLoad * CALIBRATION_LOAD_CAP, ex.increment);
+    load = snapLoad(ex, eq, state.e1rm * pctOf1RM(reps, rir));
+    const working = snapLoad(ex, eq, state.workingLoad, 'floor');
+    const cap = snapLoad(ex, eq, working * (1 + loadJumpCap(ex.lower)), 'floor');
+    const calCap = snapLoad(ex, eq, working * CALIBRATION_LOAD_CAP, 'floor');
     if (!isCalibrating(state) && load > cap) {
       load = cap;
       reasons.push('Capped: max load jump per session');
+      if (cap <= working + EPS && isLoadable(ex)) {
+        // The smallest jump is bigger than the cap: hold the load and earn it with reps.
+        const repsAtLoad = Math.floor(30 * (state.e1rm / working - 1) - rir + EPS);
+        const r = Math.min(plan.repMax, repsAtLoad);
+        if (r > reps) {
+          reps = r;
+          reasons.push(repsFirstReason(ex, eq, working));
+        }
+      }
     } else if (isCalibrating(state) && load > calCap) {
       load = calCap;
       reasons.push('Capped: calibration load sanity limit');
     }
     reasons.push(`From e1RM ${state.e1rm.toFixed(1)} kg: ${reps} reps @ RIR ${rir}`);
   } else {
-    load = state.workingLoad;
-    if (plan.scheme === 'lp') reasons.push('Linear progression: add weight when all reps are made');
-    else if (plan.scheme !== 'dp') reasons.push('Calibration: start light; enter honest RIR so the app can learn your level');
-    else reasons.push(`Double progression: reach ${plan.repMax} reps on all sets, then add weight`);
-    if (plan.scheme === 'dp') reps = Math.max(plan.repMin, Math.min(plan.repMax, reps));
+    // Re-snap in case the equipment changed since the load was set.
+    load = snapLoad(ex, eq, state.workingLoad, 'floor');
+    if (plan.scheme === 'lp') {
+      reps += extra;
+      reasons.push('Linear progression: add weight when all reps are made');
+    } else if (plan.scheme !== 'dp') reasons.push('Calibration: start light; enter honest RIR so the app can learn your level');
+    else {
+      repMax += extra;
+      reasons.push(`Double progression: reach ${repMax} reps on all sets, then add weight`);
+    }
+    if (extra > 0) reasons.push(repsFirstReason(ex, eq, load));
+    if (plan.scheme === 'dp') reps = Math.max(plan.repMin, Math.min(repMax, reps));
   }
 
   if (state.painFlag) {
@@ -101,7 +152,7 @@ export function prescribe(
   }
   if (opts.deload) {
     sets = Math.max(1, Math.ceil(sets / 2));
-    load = floorLoad(load * 0.875, ex.increment);
+    load = snapLoad(ex, eq, load * 0.875, 'floor');
     rir = Math.max(rir, 4);
     reasons.push('Deload: half the sets, lighter load');
   } else if (opts.lightDay) {
@@ -110,7 +161,7 @@ export function prescribe(
     reasons.push('Lighter day (low readiness): -1 set, +1 RIR');
   }
 
-  load = atLeastMin(plan.exerciseId, load);
+  load = snapLoad(ex, eq, load, 'floor');
 
   return {
     exerciseId: plan.exerciseId,
@@ -118,7 +169,7 @@ export function prescribe(
     sets,
     reps,
     repMin: plan.repMin,
-    repMax: plan.repMax,
+    repMax,
     targetRir: rir,
     load,
     reasons,
@@ -129,21 +180,24 @@ export function prescribe(
 export function autoregulate(
   target: { load: number; reps: number; targetRir: number; exerciseId: string },
   done: { reps: number; rir?: number },
+  eq: EquipmentProfile = DEFAULT_EQUIPMENT,
 ): { load: number; message: string | null; kind: 'down' | 'offer_up' | 'none' } {
   const ex = getExercise(target.exerciseId);
   if (done.reps < target.reps || (done.rir !== undefined && done.rir < target.targetRir - 1)) {
+    if (!isLoadable(ex)) {
+      return { load: target.load, message: 'Harder than planned: stop a rep earlier on the remaining sets', kind: 'down' };
+    }
     return {
-      load: floorLoad(target.load * 0.95, ex.increment),
+      load: snapLoad(ex, eq, target.load * 0.95, 'floor'),
       message: 'Harder than planned: remaining sets reduced about 5%',
       kind: 'down',
     };
   }
-  if (done.rir !== undefined && done.rir > target.targetRir + 2) {
-    return {
-      load: roundLoad(target.load * 1.025, ex.increment),
-      message: 'Easier than planned: you can add a little weight to the remaining sets',
-      kind: 'offer_up',
-    };
+  if (done.rir !== undefined && done.rir > target.targetRir + 2 && isLoadable(ex)) {
+    const up = snapLoad(ex, eq, target.load * 1.025);
+    if (up > target.load + EPS && up <= target.load * (1 + loadJumpCap(ex.lower)) + EPS) {
+      return { load: up, message: 'Easier than planned: you can add a little weight to the remaining sets', kind: 'offer_up' };
+    }
   }
   return { load: target.load, message: null, kind: 'none' };
 }
@@ -188,6 +242,7 @@ export function updateLiftState(
   plan: Prescription,
   sets: LoggedSet[],
   ctx: { date: string; experienceMonths: number; deload?: boolean },
+  eq: EquipmentProfile = DEFAULT_EQUIPMENT,
 ): LiftState {
   const ex = getExercise(state.exerciseId);
   const work = sets.filter((s) => !s.warmup);
@@ -225,14 +280,12 @@ export function updateLiftState(
 
   if (plan.scheme === 'lp') {
     if (allSetsMet(work, plan.reps, 1, plan.sets)) {
-      const step = noviceStep(ex.lower, state.resets);
-      next.workingLoad = roundLoad(plan.load + step, ex.increment);
+      progressOrAddReps(next, ex, eq, plan.load, noviceStep(ex.lower, state.resets));
       next.missStreak = 0;
-      next.outcomes = pushOutcome(next.outcomes, 'progress');
     } else {
       next.missStreak = state.missStreak + 1;
       if (next.missStreak >= 2) {
-        next.workingLoad = floorLoad(plan.load * 0.9, ex.increment);
+        resetDown(next, ex, eq, plan.load, 0.9);
         next.resets = state.resets + 1;
         next.missStreak = 0;
         next.outcomes = pushOutcome(next.outcomes, 'reset');
@@ -246,13 +299,12 @@ export function updateLiftState(
 
   if (plan.scheme === 'dp') {
     if (allSetsMet(work, plan.repMax, plan.targetRir, plan.sets)) {
-      next.workingLoad = roundLoad(plan.load + ex.increment, ex.increment);
+      progressOrAddReps(next, ex, eq, plan.load, ex.increment);
       next.missStreak = 0;
-      next.outcomes = pushOutcome(next.outcomes, 'progress');
     } else if (!minRepsHit) {
       next.missStreak = state.missStreak + 1;
       if (next.missStreak >= 2) {
-        next.workingLoad = floorLoad(plan.load * 0.95, ex.increment);
+        resetDown(next, ex, eq, plan.load, 0.95);
         next.resets = state.resets + 1;
         next.missStreak = 0;
         next.outcomes = pushOutcome(next.outcomes, 'reset');
@@ -286,6 +338,36 @@ export function updateLiftState(
     next.outcomes = pushOutcome(next.outcomes, improved ? 'progress' : 'repeat');
   }
   return next;
+}
+
+/** Successful session: add load if the equipment allows a safe jump, else add a rep. */
+function progressOrAddReps(next: LiftState, ex: Exercise, eq: EquipmentProfile, load: number, nominal: number) {
+  const up = progressedLoad(ex, eq, load, nominal);
+  const extra = next.extraReps ?? 0;
+  if (up !== null) {
+    next.workingLoad = up;
+    next.extraReps = 0;
+    next.outcomes = pushOutcome(next.outcomes, 'progress');
+  } else if (extra < MAX_EXTRA_REPS) {
+    next.workingLoad = load;
+    next.extraReps = extra + 1;
+    next.outcomes = pushOutcome(next.outcomes, 'progress');
+  } else {
+    // Load cannot rise within the cap and reps are maxed: hold (the review can suggest a variation).
+    next.workingLoad = load;
+    next.outcomes = pushOutcome(next.outcomes, 'repeat');
+  }
+}
+
+/** Reset after repeated misses: drop the added reps first, else the load by `factor` (loadable). */
+function resetDown(next: LiftState, ex: Exercise, eq: EquipmentProfile, load: number, factor: number) {
+  if ((next.extraReps ?? 0) > 0) {
+    next.extraReps = 0;
+    next.workingLoad = load;
+    return;
+  }
+  const down = snapLoad(ex, eq, load * factor, 'floor');
+  next.workingLoad = down < load - EPS ? down : nextLoad(ex, eq, load, -1);
 }
 
 /** Novice lifts graduate after 2 resets or >= 2 repeats/resets in the last 4 sessions. */

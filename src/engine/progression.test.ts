@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  autoregulate, checkOverride, initLiftState, isStalled, prescribe, shouldGraduate, shouldReactiveDeload, updateLiftState,
+  autoregulate, checkOverride, initLiftState, isStalled, MAX_EXTRA_REPS, prescribe, progressedLoad, shouldGraduate,
+  shouldReactiveDeload, updateLiftState,
 } from './progression';
+import { DEFAULT_EQUIPMENT, platesFor } from './equipment';
+import { getExercise } from './exercises';
 import type { LiftState, LoggedSet, PlannedExercise, Prescription } from './types';
 
 const NOW = '2027-01-01';
@@ -283,5 +286,102 @@ describe('stalls and reactive deloads', () => {
     expect(shouldReactiveDeload({ stalledLifts: 0, recentReadiness: [4, 2, 1, 2], painFlaggedExercises: 0 }).deload).toBe(true);
     expect(shouldReactiveDeload({ stalledLifts: 0, recentReadiness: [], painFlaggedExercises: 2 }).deload).toBe(true);
     expect(shouldReactiveDeload({ stalledLifts: 1, recentReadiness: [2, 2, 3], painFlaggedExercises: 1 }).deload).toBe(false);
+  });
+});
+
+describe('equipment-aware progression', () => {
+  const BIG_PLATES = { ...DEFAULT_EQUIPMENT, plates: platesFor(2.5) }; // smallest barbell jump 5 kg
+  const ohpLp: PlannedExercise = { ...lpPlan, exerciseId: 'ohp' };
+  const ohp40: LiftState = { ...initLiftState('ohp', 'novice', null, NOW), workingLoad: 40 };
+  const lpCtx = { date: NOW, experienceMonths: 2 };
+
+  it('adds reps instead of a 5 kg jump that would break the cap', () => {
+    const rx = prescribe(ohpLp, ohp40, {}, BIG_PLATES);
+    const s = updateLiftState(ohp40, rx, sets('ohp', 40, [5, 5, 5], 2), lpCtx, BIG_PLATES);
+    expect(s.workingLoad).toBe(40);
+    expect(s.extraReps).toBe(1);
+    expect(s.outcomes).toEqual(['progress']);
+    const next = prescribe(ohpLp, s, {}, BIG_PLATES);
+    expect(next.reps).toBe(6);
+    expect(next.load).toBe(40);
+    expect(next.reasons).toContain('Your smallest jump is 5 kg; adding reps first.');
+  });
+
+  it('never jumps past the cap, even with reps maxed', () => {
+    let s: LiftState = { ...ohp40, extraReps: MAX_EXTRA_REPS };
+    const rx = prescribe(ohpLp, s, {}, BIG_PLATES);
+    expect(rx.reps).toBe(5 + MAX_EXTRA_REPS);
+    s = updateLiftState(s, rx, sets('ohp', 40, [10, 10, 10], 2), lpCtx, BIG_PLATES);
+    expect(s.workingLoad).toBe(40);
+    expect(s.extraReps).toBe(MAX_EXTRA_REPS);
+    expect(s.outcomes).toEqual(['repeat']);
+  });
+
+  it('takes a bigger-than-nominal jump only when it is within the cap', () => {
+    // 100 kg squat, smallest jump 5 kg (5%) <= 7.5% lower-body cap, novice step after a reset is 2.5.
+    const sq: LiftState = { ...initLiftState('squat', 'novice', null, NOW), workingLoad: 100, resets: 1 };
+    const rx = prescribe(lpPlan, sq, {}, BIG_PLATES);
+    expect(updateLiftState(sq, rx, sets('squat', 100, [5, 5, 5], 2), lpCtx, BIG_PLATES).workingLoad).toBe(105);
+    expect(progressedLoad(getExercise('ohp'), BIG_PLATES, 40, 2.5)).toBeNull();
+    expect(progressedLoad(getExercise('ohp'), DEFAULT_EQUIPMENT, 40, 2.5)).toBe(42.5);
+  });
+
+  it('a reset drops the added reps before the load', () => {
+    const s0: LiftState = { ...ohp40, extraReps: 2, missStreak: 1 };
+    const rx = prescribe(ohpLp, s0, {}, BIG_PLATES);
+    const s = updateLiftState(s0, rx, sets('ohp', 40, [5, 4, 4], 2), lpCtx, BIG_PLATES);
+    expect(s.extraReps).toBe(0);
+    expect(s.workingLoad).toBe(40);
+    const s2 = updateLiftState({ ...s, missStreak: 1 }, prescribe(ohpLp, s, {}, BIG_PLATES), sets('ohp', 40, [3, 3, 3], 2), lpCtx, BIG_PLATES);
+    expect(s2.workingLoad).toBe(35); // 90% of 40 = 36, floored to what the plates allow
+  });
+
+  it('bodyweight exercises progress by reps only', () => {
+    const plan: PlannedExercise = { exerciseId: 'push_up', scheme: 'dp', sets: 3, repMin: 10, repMax: 15, targetRir: 1, reasons: [] };
+    const s0 = initLiftState('push_up', 'main', null, NOW);
+    expect(s0.workingLoad).toBe(0);
+    const rx = prescribe(plan, s0);
+    const s = updateLiftState(s0, rx, sets('push_up', 0, [15, 15, 15], 1), ctx);
+    expect(s.extraReps).toBe(1);
+    const rx2 = prescribe(plan, s);
+    expect(rx2.load).toBe(0);
+    expect(rx2.repMax).toBe(16);
+    expect(rx2.reasons).toContain('No added weight on this exercise: progress by adding reps.');
+  });
+
+  it('stops at the heaviest dumbbell and adds reps', () => {
+    const home = { ...DEFAULT_EQUIPMENT, dumbbells: { step: 2, max: 20 } };
+    const s0: LiftState = { ...initLiftState('curl', 'main', null, NOW), workingLoad: 20 };
+    const rx = prescribe(dpPlan, s0, {}, home);
+    const s = updateLiftState(s0, rx, sets('curl', 20, [12, 12, 12], 1), ctx, home);
+    expect(s.workingLoad).toBe(20);
+    expect(prescribe(dpPlan, s, {}, home).reasons).toContain('This is the heaviest weight your equipment allows: adding reps.');
+  });
+
+  it('e1RM lifts hold the load and add reps when the cap allows no jump', () => {
+    const b: LiftState = {
+      ...initLiftState('bench', 'main', null, NOW), workingLoad: 40, e1rm: 60,
+      e1rmHistory: [1, 2, 3].map((i) => ({ date: `d${i}`, value: 60 })),
+    };
+    const rx = prescribe(dupPlan, b, {}, BIG_PLATES);
+    expect(rx.load).toBe(40);
+    expect(rx.reps).toBe(8); // capped at the top of the range
+    expect(rx.reasons).toContain('Your smallest jump is 5 kg; adding reps first.');
+    // With microplates the normal 5% cap is loadable: 40 * 1.05 = 42.
+    expect(prescribe(dupPlan, b, {}, { ...DEFAULT_EQUIPMENT, microplates: true }).load).toBe(42);
+  });
+
+  it('re-snaps old loads to new equipment and snaps deloads', () => {
+    const s: LiftState = { ...ohp40, workingLoad: 42.5 };
+    expect(prescribe(ohpLp, s, {}, BIG_PLATES).load).toBe(40);
+    expect(prescribe(ohpLp, { ...s, workingLoad: 60 }, { deload: true }, BIG_PLATES).load).toBe(50); // 52.5 -> 50
+  });
+
+  it('autoregulation snaps and never offers a jump past the cap', () => {
+    const t = { exerciseId: 'ohp', load: 40, reps: 5, targetRir: 2 };
+    expect(autoregulate(t, { reps: 5, rir: 5 }, BIG_PLATES).kind).toBe('none');
+    expect(autoregulate(t, { reps: 5, rir: 5 }, { ...DEFAULT_EQUIPMENT, microplates: true })).toMatchObject({ kind: 'offer_up', load: 41 });
+    expect(autoregulate(t, { reps: 3, rir: 0 }, BIG_PLATES)).toMatchObject({ kind: 'down', load: 35 });
+    expect(autoregulate({ ...t, exerciseId: 'push_up', load: 0 }, { reps: 3 }).load).toBe(0);
   });
 });

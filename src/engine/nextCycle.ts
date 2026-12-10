@@ -1,6 +1,7 @@
 import { ACCESSORY_FOR, getExercise, MAIN_LIFTS } from './exercises';
 import { buildDays, EMPTY_ADJUSTMENTS, generateMesocycle, nextBlockPhase, weeklySets } from './cycle';
-import type { Adjustments, CycleChange, Goals, LiftState, Mesocycle, MuscleGroup, Track, Weakness } from './types';
+import { canDo, DEFAULT_EQUIPMENT } from './equipment';
+import type { Adjustments, CycleChange, EquipmentProfile, Goals, LiftState, Mesocycle, MuscleGroup, Track, Weakness } from './types';
 
 export interface NextCycleInput {
   prev: Mesocycle;
@@ -13,6 +14,13 @@ export interface NextCycleInput {
   now: string;
   /** Max weaknesses acted on (keep changes focused). */
   maxTargets?: number;
+  /** Absent = commercial gym. */
+  equipment?: EquipmentProfile;
+}
+
+/** Best accessory for a muscle that the equipment allows and the program does not already have. */
+export function accessoryFor(group: MuscleGroup, eq: EquipmentProfile, have: string[] = []): string | null {
+  return ACCESSORY_FOR[group].find((id) => canDo(id, eq) && !have.includes(id)) ?? null;
 }
 
 export interface NextCycleResult {
@@ -46,6 +54,7 @@ function directExercise(days: string[][], group: MuscleGroup): string | null {
  */
 export function planNextCycle(input: NextCycleInput): NextCycleResult {
   const { prev, liftStates } = input;
+  const eq = input.equipment ?? DEFAULT_EQUIPMENT;
   const changes: CycleChange[] = [];
   const adj = cloneAdj(prev.adjustments ?? EMPTY_ADJUSTMENTS);
   const tracks = liftTracks(liftStates);
@@ -72,6 +81,7 @@ export function planNextCycle(input: NextCycleInput): NextCycleResult {
     blockPhase: prev.model === 'block' ? nextBlockPhase(prev.blockPhase) : undefined,
     liftStates,
     now: input.now,
+    equipment: input.equipment,
   });
 
   const baseline = gen(adj);
@@ -91,7 +101,7 @@ export function planNextCycle(input: NextCycleInput): NextCycleResult {
     .slice(0, input.maxTargets ?? 3);
 
   for (const w of targets) {
-    const days = buildDays(input.daysPerWeek, adj);
+    const days = buildDays(input.daysPerWeek, adj, eq);
     if (w.type === 'volume' || w.type === 'balance') {
       const group = w.target as MuscleGroup;
       if (adherenceIssue) continue;
@@ -103,12 +113,16 @@ export function planNextCycle(input: NextCycleInput): NextCycleResult {
       const trial = cloneAdj(adj);
       trial.extraSets = { ...adj.extraSets };
       let change: CycleChange;
+      const acc = ex ? null : accessoryFor(group, eq, days.flat());
       if (ex) {
         trial.extraSets[ex] = (trial.extraSets[ex] ?? 0) + 1;
         change = { kind: 'add_sets', target: ex, detail: `+1 set per session of ${getExercise(ex).name}`, reason: w.evidence };
+      } else if (acc) {
+        trial.added.push(acc);
+        change = { kind: 'add_exercise', target: acc, detail: `Add ${getExercise(acc).name}`, reason: w.evidence };
       } else {
-        trial.added.push(ACCESSORY_FOR[group][0]);
-        change = { kind: 'add_exercise', target: ACCESSORY_FOR[group][0], detail: `Add ${getExercise(ACCESSORY_FOR[group][0]).name}`, reason: w.evidence };
+        changes.push({ kind: 'note', target: group, detail: `No ${group} exercise fits your equipment`, reason: w.evidence });
+        continue;
       }
       if (withinBudget(trial)) {
         Object.assign(adj, trial);
@@ -123,7 +137,7 @@ export function planNextCycle(input: NextCycleInput): NextCycleResult {
       } else if (ex.main && tracks[ex.id] === 'main' && !adj.repShift.includes(ex.id)) {
         adj.repShift.push(ex.id);
         changes.push({ kind: 'rep_zone', target: ex.id, detail: `${ex.name}: swap heavy and moderate rep zones`, reason: w.evidence });
-      } else if (ex.variation && !days.flat().includes(ex.variation) && !ex.main) {
+      } else if (ex.variation && !days.flat().includes(ex.variation) && !ex.main && canDo(ex.variation, eq)) {
         adj.swaps[ex.id] = ex.variation;
         changes.push({ kind: 'swap_exercise', target: ex.id, detail: `${ex.name} -> ${getExercise(ex.variation).name} for this cycle`, reason: w.evidence });
       } else if (ex.main && tracks[ex.id] === 'novice') {
