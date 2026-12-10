@@ -4,7 +4,7 @@ import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { getExercise } from '../engine';
 import type { EquipmentProfile, Goals } from '../engine';
 import {
-  applyIronLedger, getProfile, impossibleInActive, readIronLedger, saveSettings, updateEquipment, updateProfile,
+  applyIronLedger, previewIronLedgerAgainst, getProfile, impossibleInActive, readIronLedger, saveSettings, updateEquipment, updateProfile,
 } from '../data/app';
 import { ImportError } from '../data/importers/ironLedger';
 import type { IronLedgerImport } from '../data/importers/ironLedger';
@@ -189,6 +189,7 @@ function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () =
   const [erase, setErase] = useState(false);
   const [eraseText, setEraseText] = useState('');
   const [il, setIl] = useState<IronLedgerImport | null>(null);
+  const [ilCounts, setIlCounts] = useState<Awaited<ReturnType<typeof previewIronLedgerAgainst>> | null>(null);
   useEffect(() => {
     getMeta<string>(db, 'lastBackupAt').then(setLastBackup);
     navigator.storage?.persisted?.().then(setPersisted).catch(() => setPersisted(null));
@@ -215,16 +216,19 @@ function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () =
     setError(null);
     if (!f) return;
     try {
-      setIl(readIronLedger(await f.text(), new Date().toISOString()));
+      const imp = readIronLedger(await f.text(), new Date().toISOString());
+      setIlCounts(await previewIronLedgerAgainst(db, imp));
+      setIl(imp);
     } catch (e) {
       setError(e instanceof ImportError ? e.message : "Couldn't read that file.");
     }
   }
+  const changes = ilCounts ? ilCounts.added + ilCounts.updated : il?.preview.sessions ?? 0;
   async function applyIl() {
     if (!il) return;
     await applyIronLedger(db, il, new Date().toISOString());
     setIl(null);
-    toast({ message: `Imported ${il.preview.sessions} sessions` });
+    toast({ message: `Imported ${changes} session${changes === 1 ? '' : 's'}` });
     onChanged();
   }
   async function apply(mode: 'merge' | 'replace') {
@@ -275,8 +279,8 @@ function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () =
       )}
       {il && (
         <Sheet title="Import your FitRPG history?" onClose={() => setIl(null)} actions={
-          <Button variant="primary" block disabled={!il.preview.sessions} onClick={applyIl}>Import {il.preview.sessions} sessions</Button>}>
-          {il.preview.sessions ? <IronLedgerPreview p={il.preview} /> : <p className="muted">No workouts found in this file.</p>}
+          <Button variant="primary" block disabled={!changes} onClick={applyIl}>{changes ? `Import ${changes} session${changes > 1 ? 's' : ''}` : 'Nothing new to import'}</Button>}>
+          {il.preview.sessions ? <IronLedgerPreview p={il.preview} counts={ilCounts ?? undefined} /> : <p className="muted">No workouts found in this file.</p>}
         </Sheet>
       )}
       {erase && (
