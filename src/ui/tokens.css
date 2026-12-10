@@ -1,0 +1,23 @@
+/* Design tokens (spec 1.1-1.3). Source: design/mockups/tokens.css. */
+:root{
+--bg:#F5F6F8;--surface:#FFFFFF;--surface-2:#EEF0F4;--line:#DCE0E7;
+--text:#12151C;--text-2:#535B6B;--accent:#2F5BEA;--accent-ink:#FFFFFF;--accent-soft:#E4EBFF;
+--go:#0E8A55;--go-soft:#DDF3E8;--warn:#9A5B00;--warn-soft:#FFF1D6;--danger:#C2283A;--danger-soft:#FCE3E6;
+--light:#6B4FD8;--light-soft:#ECE7FF;
+--r-sm:10px;--r-md:16px;--r-lg:24px;--shadow:0 1px 2px rgba(16,24,40,.06),0 4px 16px rgba(16,24,40,.06);
+--font:'Inter Variable','Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--num:'Inter Variable','Inter',system-ui,sans-serif;
+}
+
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+--bg:#0D0F14;--surface:#171A21;--surface-2:#21252E;--line:#2C313C;--text:#F2F4F8;--text-2:#A3ABBA;
+--accent:#7C9BFF;--accent-ink:#0D0F14;--accent-soft:#1F2A4D;--go:#3DD68C;--go-soft:#123224;--warn:#F5B94A;--warn-soft:#3A2B10;
+--danger:#FF6B7D;--danger-soft:#3D1820;--light:#B3A1FF;--light-soft:#2A2350;--shadow:none}}
+
+:root[data-theme="dark"]{--bg:#0D0F14;--surface:#171A21;--surface-2:#21252E;--line:#2C313C;--text:#F2F4F8;--text-2:#A3ABBA;
+--accent:#7C9BFF;--accent-ink:#0D0F14;--accent-soft:#1F2A4D;--go:#3DD68C;--go-soft:#123224;--warn:#F5B94A;--warn-soft:#3A2B10;
+--danger:#FF6B7D;--danger-soft:#3D1820;--light:#B3A1FF;--light-soft:#2A2350;--shadow:none}
+
+/* Text-safe green: --go (#0E8A55) is ~4.4:1 on white, below AA for small text (axe). Fills keep --go. */
+:root{--go-ink:#0B7347}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--go-ink:var(--go)}}
+:root[data-theme="dark"]{--go-ink:var(--go)}

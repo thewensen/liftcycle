@@ -1,0 +1,31 @@
+import type { MuscleGroup } from '../../engine';
+
+const NAME: Record<MuscleGroup, string> = {
+  chest: 'Chest', back: 'Back', shoulders: 'Shoulders', biceps: 'Biceps', triceps: 'Triceps',
+  quads: 'Quads', hamstrings: 'Hamstrings', glutes: 'Glutes', calves: 'Calves',
+};
+export const muscleName = (g: MuscleGroup) => NAME[g];
+
+/** Weekly sets per muscle (spec 1.6): green band = target range, fill = sets; below range warns in text too. */
+export function VolumeBars({ data, target }: { data: Record<MuscleGroup, number>; target: [number, number] }) {
+  const max = Math.max(target[1] * 1.25, ...Object.values(data));
+  const pct = (v: number) => `${Math.min(100, (v / max) * 100)}%`;
+  return (
+    <div className="stack" role="list">
+      {(Object.keys(NAME) as MuscleGroup[]).map((g) => {
+        const v = data[g];
+        const low = v < target[0];
+        return (
+          <div key={g} className="vol num" role="listitem" aria-label={`${NAME[g]}: ${v} sets a week, target ${target[0]}–${target[1]}${low ? ', below target' : ''}`}>
+            <span>{NAME[g]}{low && <span className="warn-text small" style={{ display: 'block' }}>Below target</span>}</span>
+            <div className="track" aria-hidden>
+              <i className="band" style={{ left: pct(target[0]), width: `calc(${pct(target[1])} - ${pct(target[0])})` }} />
+              <i className={`fill${low ? ' lo' : ''}`} style={{ width: pct(v) }} />
+            </div>
+            <b style={{ textAlign: 'right' }}>{v}</b>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

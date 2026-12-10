@@ -1,0 +1,192 @@
+import { useEffect, useState } from 'react';
+import { CalendarX, Feather, Info } from 'lucide-react';
+import { getExercise } from '../engine';
+import type { EquipmentProfile, LiftState, LoggedSession, Mesocycle, Prescription } from '../engine';
+import { getActiveMeso, getLogs, lastLoads, loadEquipment, nextPlannedSession, prescribeCycle, swapForCycle } from '../data/app';
+import { db } from '../data/instance';
+import { Badge, Button, Card, EmptyState, Notice, Sheet, Skeleton, useToast } from './components';
+import { LOAD_TYPE_LABEL, MODEL_PLAIN, goalBlend, phaseName, setsReps, whyLine } from './copy';
+import { SwapSheet } from './session/SwapSheet';
+import { fmtShort, useUnits } from './util';
+
+/** Cycle overview (spec 3.4, mockup cycle-overview.html). */
+export function Cycle({ onReview }: { onReview: () => void }) {
+  const u = useUnits();
+  const toast = useToast();
+  const [meso, setMeso] = useState<Mesocycle | null>(null);
+  const [logs, setLogs] = useState<LoggedSession[]>([]);
+  const [rx, setRx] = useState<Record<string, Prescription[]>>({});
+  const [last, setLast] = useState<Record<string, number>>({});
+  const [lifts, setLifts] = useState<Record<string, LiftState>>({});
+  const [history, setHistory] = useState<Mesocycle[]>([]);
+  const [eq, setEq] = useState<EquipmentProfile | null>(null);
+  const [week, setWeek] = useState<number | null>(null);
+  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [detail, setDetail] = useState<string | null>(null);
+  const [swap, setSwap] = useState<string | null>(null);
+  const [endEarly, setEndEarly] = useState(false);
+
+  async function load() {
+    setState('loading');
+    try {
+      const m = await getActiveMeso(db);
+      setMeso(m);
+      setHistory((await db.mesocycles.toArray()).filter((x) => x.status !== 'active').sort((a, b) => b.index - a.index));
+      setEq(await loadEquipment(db));
+      setLifts(Object.fromEntries((await db.lifts.toArray()).map((l) => [l.exerciseId, l])));
+      if (m) {
+        const l = await getLogs(db, m.id);
+        setLogs(l);
+        setLast(lastLoads(l));
+        setRx(await prescribeCycle(db, m, new Date().toISOString()));
+        const next = nextPlannedSession(m, l);
+        setWeek((w) => w ?? next?.week ?? m.weeks);
+      }
+      setState('ready');
+    } catch {
+      setState('error');
+    }
+  }
+  useEffect(() => { load(); }, []);
+
+  if (state === 'loading') return <main className="app"><h1>Your cycle</h1><Skeleton blocks={[180, 72, 72, 72]} /></main>;
+  if (state === 'error') {
+    return <main className="app"><h1>Your cycle</h1><Notice tone="danger" title="Couldn't load your cycle." action={<Button onClick={load}>Try again</Button>}>Your data is safe on this device.</Notice></main>;
+  }
+  if (!meso) {
+    return <main className="app"><EmptyState icon={<CalendarX aria-hidden />} title="No active cycle" help="Start a new cycle from your review." action={<Button variant="primary" onClick={onReview}>Start a new cycle</Button>} /></main>;
+  }
+
+  const done = new Set(logs.map((l) => l.plannedSessionId));
+  const next = nextPlannedSession(meso, logs);
+  const nowWeek = next?.week ?? meso.weeks;
+  const w = week ?? nowWeek;
+  const weekSessions = meso.sessions.filter((s) => s.week === w);
+  const deloadWeek = meso.sessions.find((s) => s.deload)?.week;
+  const calibrating = Object.values(lifts).some((l) => getExercise(l.exerciseId).main && l.e1rm === null);
+  const peakWeek = meso.model === 'dup' ? (deloadWeek ? deloadWeek - 1 : meso.weeks) : null;
+  const weeks = Array.from({ length: meso.weeks }, (_, i) => i + 1);
+  const detailLift = detail ? lifts[detail] : undefined;
+  const recent = detail ? logs.filter((l) => l.sets.some((s) => s.exerciseId === detail)).slice(-3).reverse() : [];
+
+  return (
+    <main className="app">
+      <p className="eyebrow">Cycle {meso.index} · {goalBlend(meso.goals)}</p>
+      <h1>Your cycle</h1>
+      <Card hero>
+        <div className="row between" style={{ alignItems: 'flex-end' }}>
+          <div>
+            <div className="muted" style={{ fontSize: 14, fontWeight: 600 }}>Week {nowWeek} of {meso.weeks}</div>
+            <h2 style={{ fontSize: 24 }}>{next ? `${phaseName(meso, nowWeek)} week` : 'Cycle complete'}</h2>
+          </div>
+          <div className="num" style={{ fontWeight: 700 }}>{done.size} / {meso.sessions.length} sessions</div>
+        </div>
+        <p className="muted small mt8">{MODEL_PLAIN[meso.model]}</p>
+        <div className="weeks num" role="group" aria-label="Weeks" style={{ gridTemplateColumns: `repeat(${meso.weeks}, 1fr)` }}>
+          {weeks.map((n) => {
+            const past = meso.sessions.filter((s) => s.week === n).every((s) => done.has(s.id));
+            const label = past ? '✓' : n === nowWeek && next ? 'now' : n === deloadWeek ? 'deload' : n === peakWeek ? 'peak' : '';
+            return (
+              <button type="button" key={n} className={`wk${past ? ' past' : ''}${n === deloadWeek ? ' dl' : ''}`} aria-pressed={n === w}
+                aria-label={`Week ${n}${past ? ', done' : ''}${n === deloadWeek ? ', deload' : n === peakWeek ? ', peak' : ''}`} onClick={() => setWeek(n)}>
+                {n}<small aria-hidden>{label}</small>
+              </button>
+            );
+          })}
+        </div>
+      </Card>
+
+      {!next && <div className="mt12"><Notice tone="go" title={`Cycle ${meso.index} complete`} action={<Button variant="primary" onClick={onReview}>See your review</Button>}>Your review builds a better next cycle.</Notice></div>}
+      {deloadWeek && next && (
+        <div className="mt12"><Notice tone="light" title={`Deload in week ${deloadWeek}`}>Fewer sets and lighter weights for a week so you recover and come back stronger. Then your end-of-cycle review.</Notice></div>
+      )}
+      {meso.model === 'lp' && <div className="mt12"><Notice tone="info" title="Beginner plan">Add 2.5 kg each session while you hit your reps.</Notice></div>}
+      {calibrating && <div className="mt12"><Notice tone="info" title="Learning your level">Weights firm up after your first sessions.</Notice></div>}
+      {meso.substitutions && Object.keys(meso.substitutions).length > 0 && (
+        <p className="muted small mt12">Swapped for your equipment: {Object.entries(meso.substitutions).map(([a, b]) => `${getExercise(a).name} → ${getExercise(b).name}`).join(', ')}.</p>
+      )}
+
+      <div className="row between" style={{ margin: '20px 0 8px' }}>
+        <h3>Week {w} plan</h3>
+        {w === deloadWeek && <Badge tone="light" icon={<Feather size={14} aria-hidden />}>Deload</Badge>}
+        {w === peakWeek && <Badge tone="accent">Peak</Badge>}
+      </div>
+      <div className="stack">
+        {weekSessions.map((s) => {
+          const isDone = done.has(s.id);
+          const isNext = next?.id === s.id;
+          const sx = rx[s.id] ?? [];
+          const future = s.week > nowWeek;
+          return (
+            <details key={s.id} className="card day" open={isNext} style={{ padding: 0 }}>
+              <summary>
+                <span className={`dot${isDone ? ' ok' : isNext ? ' next' : ''}`} aria-hidden>{isDone ? '✓' : s.day}</span>
+                <div className="grow">
+                  <b>Day {s.day}</b>
+                  <div className="muted">{isDone ? 'Done' : isNext ? 'Next up' : 'Upcoming'} · {s.exercises.length} exercises</div>
+                </div>
+              </summary>
+              {sx.map((p) => {
+                const prev = last[p.exerciseId];
+                const diff = prev !== undefined && p.load > 0 ? Math.round((p.load - prev) * 100) / 100 : null;
+                return (
+                  <button type="button" key={p.exerciseId} className="ex" onClick={() => setDetail(p.exerciseId)} aria-label={`${getExercise(p.exerciseId).name}: details`}>
+                    <div><b>{getExercise(p.exerciseId).name}</b><p className="why">{whyLine(p)}</p></div>
+                    <div className="num">
+                      <b>{setsReps(p)}</b><br />
+                      <span className="muted">{p.load > 0 ? `${future ? 'about ' : ''}${u.fmt(p.load)}` : 'bodyweight'}</span><br />
+                      {diff !== null && !isDone && (diff > 0 ? <span className="go-text">+{u.num(diff)}</span> : diff < 0 ? <span className="muted">{u.num(diff)}</span> : <span className="muted small">same</span>)}
+                    </div>
+                  </button>
+                );
+              })}
+            </details>
+          );
+        })}
+      </div>
+
+      {history.length > 0 && (
+        <section className="mt24">
+          <h3>Past cycles</h3>
+          <Card flush className="mt8"><ul className="list">
+            {history.map((h) => <li key={h.id} className="list-row"><span className="grow">{h.source ? 'Imported history (FitRPG)' : `Cycle ${h.index} · ${goalBlend(h.goals)}`}</span><span className="val num">{fmtShort(h.createdAt)}</span></li>)}
+          </ul></Card>
+        </section>
+      )}
+
+      {next && <button type="button" className="link mt16" onClick={() => setEndEarly(true)}>End this cycle early and review</button>}
+
+      {endEarly && (
+        <Sheet title="End this cycle early?" onClose={() => setEndEarly(false)} actions={<Button variant="primary" block onClick={onReview}>Review now</Button>}>
+          <p className="muted">Your review looks at the sessions you've done so far and builds the next cycle. Nothing changes until you confirm.</p>
+        </Sheet>
+      )}
+      {detail && !swap && (
+        <Sheet title={getExercise(detail).name} onClose={() => setDetail(null)} actions={next && eq ? <Button block onClick={() => setSwap(detail)}>Swap for the rest of this cycle</Button> : undefined}>
+          <p className="muted"><Info size={16} aria-hidden style={{ verticalAlign: 'middle' }} /> {LOAD_TYPE_LABEL[getExercise(detail).loadType]}</p>
+          {detailLift?.e1rm && <p className="mt8">Estimated max: <b className="num">{u.fmt(Math.round(detailLift.e1rm * 2) / 2)}</b></p>}
+          <h3 className="mt16">Last sessions</h3>
+          {recent.length === 0 ? <p className="muted">Not trained yet this cycle.</p> : (
+            <ul className="list">{recent.map((l) => (
+              <li key={l.id} className="row between" style={{ minHeight: 44 }}>
+                <span>{fmtShort(l.date)}</span>
+                <span className="num muted">{l.sets.filter((s) => s.exerciseId === detail && !s.warmup).map((s) => (s.load > 0 ? `${u.num(s.load)}×${s.reps}` : `${s.reps}`)).join(', ')}</span>
+              </li>
+            ))}</ul>
+          )}
+        </Sheet>
+      )}
+      {swap && eq && (() => {
+        const pe = meso.sessions.flatMap((s) => s.exercises).find((e) => e.exerciseId === swap)!;
+        return (
+          <SwapSheet planned={pe} eq={eq} exclude={[]} opts={{}} cycleOnly onClose={() => { setSwap(null); setDetail(null); }}
+            onPick={async (to) => {
+              await swapForCycle(db, swap, to, new Date().toISOString());
+              toast({ message: `${getExercise(swap).name} swapped for ${getExercise(to).name}` });
+              setSwap(null); setDetail(null); load();
+            }} />
+        );
+      })()}
+    </main>
+  );
+}

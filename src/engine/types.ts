@@ -14,11 +14,38 @@ export type MuscleGroup =
   | 'chest' | 'back' | 'shoulders' | 'biceps' | 'triceps'
   | 'quads' | 'hamstrings' | 'glutes' | 'calves';
 
+export type Equipment = 'barbell' | 'rack' | 'flat_bench' | 'adj_bench' | 'dumbbell'
+  | 'cable' | 'machine' | 'pullup_bar' | 'band' | 'bodyweight';
+export type GymType = 'commercial' | 'home' | 'custom';
+export type LoadType = 'barbell' | 'dumbbell' | 'stack' | 'bodyweight' | 'band';
+export type Pattern = 'squat' | 'hinge' | 'h_push' | 'v_push' | 'h_pull' | 'v_pull' | 'lunge' | 'isolation';
+
+export interface EquipmentProfile {
+  gymType: GymType;
+  /** 'bodyweight' is always present. */
+  available: Equipment[];
+  /** kg, default 20. */
+  barWeight: number;
+  /** Single-plate sizes available (kg), e.g. [25, 20, 15, 10, 5, 2.5, 1.25]. Unlimited pairs of each. */
+  plates: number[];
+  /** Adds 0.5 and 0.25 kg plates. */
+  microplates: boolean;
+  /** Per-dumbbell loads: `custom` (explicit list) wins over step/max. */
+  dumbbells: { step: number; max: number; custom?: number[] };
+  /** Machine / cable stack increment, kg. */
+  stackStep: number;
+  stackMax?: number;
+}
+
 export interface Exercise {
   id: string;
   name: string;
+  /** Any-of groups: the exercise is possible if every item of at least one group is available. */
+  requires: Equipment[][];
+  loadType: LoadType;
+  pattern: Pattern;
   muscles: { group: MuscleGroup; weight: number }[]; // primary 1.0, secondary 0.5
-  /** Smallest practical load step in kg. */
+  /** Nominal load step in kg (fallback; real steps come from the equipment profile). */
   increment: number;
   lower: boolean;
   /** Main (e1RM-tracked) lift vs accessory. */
@@ -37,6 +64,8 @@ export interface Profile {
   /** Red flag on the pre-exercise screen and not yet cleared. */
   healthFlag: boolean;
   createdAt: string; // ISO date
+  /** Absent = commercial-gym defaults (DEFAULT_EQUIPMENT). */
+  equipment?: EquipmentProfile;
 }
 
 export interface LoggedSet {
@@ -56,6 +85,16 @@ export interface LoggedSession {
   plannedSessionId: string;
   date: string; // ISO
   readiness?: number; // 1..5
+  /** Session was prescribed as a light day (low readiness). Absent on older logs = false. */
+  lightDay?: boolean;
+  /** Session was run as a deload (planned, or chosen on Today). Absent = the planned session's flag. */
+  deload?: boolean;
+  /** Exercise swaps used in this session (planned id -> done id), incl. today-only ones, for replay. */
+  swaps?: Record<string, string>;
+  /** Equipment at the time of the session, for replay. Absent on older logs = current equipment. */
+  equipment?: EquipmentProfile;
+  /** Where the log came from when not logged in LiftCycle (e.g. 'iron-ledger'). */
+  source?: string;
   sets: LoggedSet[];
   updatedAt: string;
 }
@@ -92,6 +131,13 @@ export interface Mesocycle {
   /** Persistent program edits (swaps, added exercises) plus this cycle's extra sets. */
   adjustments: Adjustments;
   status: 'active' | 'complete' | 'archived';
+  /** Equipment the cycle was generated for (absent on cycles made before equipment existed). */
+  equipmentSnapshot?: EquipmentProfile;
+  /** Template exercises replaced for the equipment (from -> to), and ones with no possible substitute. */
+  substitutions?: Record<string, string>;
+  dropped?: string[];
+  /** Set on cycles created by an importer (e.g. 'iron-ledger'): imported history, not a real plan. */
+  source?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -110,6 +156,8 @@ export interface LiftState {
   outcomes: Outcome[];
   missStreak: number;
   resets: number;
+  /** Reps added on top of the rep target while the smallest load jump is too big (absent = 0). */
+  extraReps?: number;
   painFlag: boolean;
   graduatedAt?: string;
   updatedAt: string;

@@ -1,16 +1,45 @@
 // Application services: glue between the pure engine and IndexedDB.
 import {
-  detectWeaknesses, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
-  normaliseGoals, planNextCycle, prescribe, updateLiftState,
+  ALL_GROUPS, blendParams, canDo, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
+  normaliseEquipment, normaliseGoals, planNextCycle, prescribe, substitute, swapPlanned, updateLiftState,
 } from '../engine';
 import type {
-  CycleChange, Goals, LiftState, LoggedSession, LoggedSet, Mesocycle, PlannedSession, Prescription, Track, Weakness,
+  CycleChange, EquipmentProfile, Goals, LiftState, MuscleGroup, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
+  Track, Weakness,
 } from '../engine';
-import type { Review, StoredProfile } from './backup';
-import { DRAFT_KEY } from './db';
-import type { LiftCycleDB } from './db';
+import { getEquipment, mergeSnapshots, replayLiftStates } from './backup';
+import type { MergeSummary, Review, StoredProfile } from './backup';
+import { DEFAULT_SETTINGS, DRAFT_KEY, readSnapshot, SETTINGS_KEY, writeSnapshot } from './db';
+import { convertIronLedger, parseIronLedger } from './importers/ironLedger';
+import type { IronLedgerImport } from './importers/ironLedger';
+import type { LiftCycleDB, Settings } from './db';
 
-export { DRAFT_KEY };
+export { DRAFT_KEY, getEquipment };
+
+export async function getSettings(db: LiftCycleDB): Promise<Settings> {
+  const s = (await db.kv.get(SETTINGS_KEY))?.value as Partial<Settings> | undefined;
+  return { ...DEFAULT_SETTINGS, ...s, restDefaults: { ...DEFAULT_SETTINGS.restDefaults, ...s?.restDefaults } };
+}
+
+export async function saveSettings(db: LiftCycleDB, patch: Partial<Settings>): Promise<Settings> {
+  const next = { ...(await getSettings(db)), ...patch };
+  await db.kv.put({ key: SETTINGS_KEY, value: next });
+  return next;
+}
+
+/** Main lifts (or what replaces them for this equipment) that get a starting point at onboarding. */
+export function baselineLifts(eq: EquipmentProfile): string[] {
+  const out: string[] = [];
+  for (const id of MAIN_LIFTS) {
+    const sub = substitute(id, eq, out);
+    if (sub && !out.includes(sub)) out.push(sub);
+  }
+  return out;
+}
+
+export async function loadEquipment(db: LiftCycleDB): Promise<EquipmentProfile> {
+  return getEquipment(await getProfile(db));
+}
 
 export interface OnboardInput {
   experienceMonths: number;
@@ -21,6 +50,8 @@ export interface OnboardInput {
   baselines: Record<string, { load: number; reps: number; rir?: number } | null>;
   now: string;
   mesoId: string;
+  /** Absent = commercial gym defaults. */
+  equipment?: EquipmentProfile;
 }
 
 const tracksOf = (lifts: LiftState[]) =>
@@ -29,7 +60,9 @@ const tracksOf = (lifts: LiftState[]) =>
 export async function onboard(db: LiftCycleDB, input: OnboardInput): Promise<Mesocycle> {
   const goals = normaliseGoals(input.goals);
   const track = initialTrack(input.experienceMonths);
+  const equipment = normaliseEquipment(input.equipment ?? getEquipment(null));
   const profile: StoredProfile = {
+    equipment,
     experienceMonths: input.experienceMonths,
     goals,
     daysPerWeek: input.daysPerWeek,
@@ -39,10 +72,10 @@ export async function onboard(db: LiftCycleDB, input: OnboardInput): Promise<Mes
     updatedAt: input.now,
     disclaimerAcceptedAt: input.now,
   };
-  const lifts = MAIN_LIFTS.map((id) => initLiftState(id, track, input.baselines[id] ?? null, input.now));
+  const lifts = baselineLifts(equipment).map((id) => initLiftState(id, track, input.baselines[id] ?? null, input.now, equipment));
   const meso = generateMesocycle({
     id: input.mesoId, index: 1, goals, daysPerWeek: input.daysPerWeek, liftTracks: tracksOf(lifts),
-    defaultTrack: track, adjustments: EMPTY_ADJUSTMENTS, liftStates: lifts, now: input.now,
+    defaultTrack: track, adjustments: EMPTY_ADJUSTMENTS, liftStates: lifts, now: input.now, equipment,
   });
   await db.transaction('rw', [db.kv, db.mesocycles, db.lifts], async () => {
     await db.kv.put({ key: 'profile', value: profile });
@@ -70,34 +103,51 @@ export function nextPlannedSession(meso: Mesocycle, logs: LoggedSession[]): Plan
 }
 
 /** Lift state for an exercise, creating a default one for exercises new to the program. */
-export async function liftStatesFor(db: LiftCycleDB, ids: string[], now: string): Promise<Map<string, LiftState>> {
+export async function liftStatesFor(db: LiftCycleDB, ids: string[], now: string, eq?: EquipmentProfile): Promise<Map<string, LiftState>> {
   const found = await db.lifts.bulkGet(ids);
+  const equipment = eq ?? await loadEquipment(db);
   const map = new Map<string, LiftState>();
-  ids.forEach((id, i) => map.set(id, found[i] ?? initLiftState(id, 'main', null, now)));
+  ids.forEach((id, i) => map.set(id, found[i] ?? initLiftState(id, 'main', null, now, equipment)));
   return map;
 }
 
 export async function prescribeSession(
   db: LiftCycleDB, session: PlannedSession, opts: { lightDay?: boolean; now: string },
 ): Promise<Prescription[]> {
-  const states = await liftStatesFor(db, session.exercises.map((e) => e.exerciseId), opts.now);
-  return session.exercises.map((e) => prescribe(e, states.get(e.exerciseId)!, { deload: session.deload, lightDay: opts.lightDay }));
+  const eq = await loadEquipment(db);
+  const states = await liftStatesFor(db, session.exercises.map((e) => e.exerciseId), opts.now, eq);
+  return session.exercises.map((e) => prescribe(e, states.get(e.exerciseId)!, { deload: session.deload, lightDay: opts.lightDay }, eq));
+}
+
+/** Prescription for a swapped exercise, from the planned exercise it replaces and this session's options. */
+export async function prescribeSwap(
+  db: LiftCycleDB, planned: PlannedExercise, toId: string, opts: { deload?: boolean; lightDay?: boolean; now: string },
+): Promise<Prescription> {
+  const eq = await loadEquipment(db);
+  const state = (await liftStatesFor(db, [toId], opts.now, eq)).get(toId)!;
+  return prescribe(swapPlanned(planned, toId), state, { deload: opts.deload, lightDay: opts.lightDay }, eq);
 }
 
 export async function completeSession(db: LiftCycleDB, input: {
   id: string; meso: Mesocycle; session: PlannedSession; prescriptions: Prescription[];
-  sets: LoggedSet[]; readiness?: number; now: string; clearDraftKey?: string;
+  sets: LoggedSet[]; readiness?: number; lightDay?: boolean; now: string; clearDraftKey?: string;
+  /** Swaps used in this session (planned id -> done id); today-only ones exist nowhere else. */
+  swaps?: Record<string, string>;
 }): Promise<LiftState[]> {
   const profile = await getProfile(db);
+  const eq = getEquipment(profile);
   const months = profile ? profile.experienceMonths + monthsSince(profile.createdAt, input.now) : 12;
-  const states = await liftStatesFor(db, input.prescriptions.map((p) => p.exerciseId), input.now);
+  const states = await liftStatesFor(db, input.prescriptions.map((p) => p.exerciseId), input.now, eq);
   const updated = input.prescriptions.map((p) =>
     updateLiftState(states.get(p.exerciseId)!, p, input.sets.filter((s) => s.exerciseId === p.exerciseId), {
       date: input.now, experienceMonths: months, deload: input.session.deload,
-    }));
+    }, eq));
   const log: LoggedSession = {
     id: input.id, mesoId: input.meso.id, plannedSessionId: input.session.id, date: input.now,
-    readiness: input.readiness, sets: input.sets, updatedAt: input.now,
+    readiness: input.readiness, lightDay: input.lightDay || undefined, sets: input.sets, updatedAt: input.now,
+    // Saved so merge replay reproduces this session: deload chosen on Today, swaps and equipment.
+    deload: input.session.deload, equipment: eq,
+    ...(input.swaps && Object.keys(input.swaps).length ? { swaps: { ...input.swaps } } : {}),
   };
   await db.transaction('rw', [db.logs, db.lifts, db.kv], async () => {
     await db.logs.put(log);
@@ -113,6 +163,11 @@ export interface SessionDraftRef {
   session: PlannedSession;
   prescriptions: Prescription[];
   readiness: number;
+  lightDay?: boolean;
+  /** Exercise swaps made for today only (planned id -> done id). */
+  swapsToday?: Record<string, string>;
+  /** Swaps made in this session for the rest of the cycle (planned id -> done id). */
+  swapsCycle?: Record<string, string>;
 }
 
 export type FinishResult = { ok: true } | { ok: false; message: string };
@@ -128,7 +183,8 @@ export async function finishDraft(db: LiftCycleDB, draft: SessionDraftRef, input
   }
   await completeSession(db, {
     id: input.id, meso, session: draft.session, prescriptions: draft.prescriptions, sets: input.sets,
-    readiness: draft.readiness, now: input.now, clearDraftKey: DRAFT_KEY,
+    readiness: draft.readiness, lightDay: draft.lightDay, now: input.now, clearDraftKey: DRAFT_KEY,
+    swaps: { ...draft.swapsCycle, ...draft.swapsToday },
   });
   return { ok: true };
 }
@@ -148,7 +204,11 @@ export interface ReviewDraft {
   next: Mesocycle;
 }
 
-export async function draftReview(db: LiftCycleDB, opts: { goals?: Goals; now: string; nextId: string }): Promise<ReviewDraft | null> {
+/**
+ * Draft the end-of-cycle review. `skip` lists weakness evidence lines the user switched off: those
+ * weaknesses are not acted on (their changes disappear) but are still reported.
+ */
+export async function draftReview(db: LiftCycleDB, opts: { goals?: Goals; now: string; nextId: string; skip?: string[] }): Promise<ReviewDraft | null> {
   const prev = await getActiveMeso(db);
   const profile = await getProfile(db);
   if (!prev || !profile) return null;
@@ -160,7 +220,8 @@ export async function draftReview(db: LiftCycleDB, opts: { goals?: Goals; now: s
   const weaknesses = detectWeaknesses({ meso: prev, logs, liftStates: lifts, goals, novice });
   const { meso: next, changes } = planNextCycle({
     prev, goals, daysPerWeek: profile.daysPerWeek, defaultTrack: initialTrack(profile.experienceMonths),
-    liftStates: lifts, weaknesses, id: opts.nextId, now: opts.now,
+    liftStates: lifts, weaknesses: weaknesses.filter((w) => !opts.skip?.includes(w.evidence)), id: opts.nextId, now: opts.now,
+    equipment: getEquipment(profile),
   });
   return { prev, weaknesses, changes, next };
 }
@@ -177,4 +238,190 @@ export async function acceptReview(db: LiftCycleDB, draft: ReviewDraft, opts: { 
     await db.reviews.put(review);
     if (profile && opts.goals) await db.kv.put({ key: 'profile', value: { ...profile, goals: normaliseGoals(opts.goals), updatedAt: opts.now } });
   });
+}
+
+/** Exercises in the active cycle's remaining sessions that the equipment cannot do. */
+export async function impossibleInActive(db: LiftCycleDB, eq: EquipmentProfile): Promise<string[]> {
+  const meso = await getActiveMeso(db);
+  if (!meso) return [];
+  const done = new Set((await getLogs(db, meso.id)).map((l) => l.plannedSessionId));
+  const ids = meso.sessions.filter((s) => !done.has(s.id)).flatMap((s) => s.exercises.map((e) => e.exerciseId));
+  return [...new Set(ids)].filter((id) => !canDo(id, eq));
+}
+
+/**
+ * Replace an exercise in the active cycle's remaining sessions (not already logged) and remember the
+ * swap so the next cycle keeps it. A session that already has `toId` just drops `fromId`.
+ */
+export async function swapForCycle(db: LiftCycleDB, fromId: string, toId: string, now: string): Promise<void> {
+  const meso = await getActiveMeso(db);
+  if (!meso) return;
+  const done = new Set((await getLogs(db, meso.id)).map((l) => l.plannedSessionId));
+  const sessions = meso.sessions.map((s) => {
+    if (done.has(s.id) || !s.exercises.some((e) => e.exerciseId === fromId)) return s;
+    const has = s.exercises.some((e) => e.exerciseId === toId);
+    const exercises = has
+      ? s.exercises.filter((e) => e.exerciseId !== fromId)
+      : s.exercises.map((e) => (e.exerciseId === fromId ? swapPlanned(e, toId) : e));
+    return { ...s, exercises };
+  });
+  await db.mesocycles.put({
+    ...meso, sessions, adjustments: { ...meso.adjustments, swaps: { ...meso.adjustments.swaps, [fromId]: toId } }, updatedAt: now,
+  });
+}
+
+/**
+ * Save new equipment. Optionally swap every now-impossible exercise in the rest of the active cycle
+ * for its best alternative. Loads re-snap to the new increments from the next session.
+ */
+export async function updateEquipment(db: LiftCycleDB, eq: EquipmentProfile, opts: { now: string; swapActive: boolean }): Promise<Record<string, string>> {
+  const profile = await getProfile(db);
+  if (!profile) return {};
+  const equipment = normaliseEquipment(eq);
+  await db.kv.put({ key: 'profile', value: { ...profile, equipment, updatedAt: opts.now } });
+  const swapped: Record<string, string> = {};
+  if (!opts.swapActive) return swapped;
+  for (const id of await impossibleInActive(db, equipment)) {
+    const to = substitute(id, equipment);
+    if (!to) continue;
+    await swapForCycle(db, id, to, opts.now);
+    swapped[id] = to;
+  }
+  return swapped;
+}
+
+// ---- Read models for Today, Cycle, Progress and the session summary ----
+
+export async function getAllLogs(db: LiftCycleDB): Promise<LoggedSession[]> {
+  return (await db.logs.toArray()).sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+/** Prescriptions for every session of a cycle with today's lift states (future weeks are estimates). */
+export async function prescribeCycle(db: LiftCycleDB, meso: Mesocycle, now: string): Promise<Record<string, Prescription[]>> {
+  const eq = await loadEquipment(db);
+  const ids = [...new Set(meso.sessions.flatMap((s) => s.exercises.map((e) => e.exerciseId)))];
+  const states = await liftStatesFor(db, ids, now, eq);
+  return Object.fromEntries(meso.sessions.map((s) => [s.id, s.exercises.map((e) => prescribe(e, states.get(e.exerciseId)!, { deload: s.deload }, eq))]));
+}
+
+/** Heaviest working-set load last logged per exercise (for "+2.5" change markers). */
+export function lastLoads(logs: LoggedSession[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const l of [...logs].sort((a, b) => (a.date < b.date ? -1 : 1))) {
+    const top: Record<string, number> = {};
+    for (const s of l.sets) if (!s.warmup) top[s.exerciseId] = Math.max(top[s.exerciseId] ?? 0, s.load);
+    Object.assign(out, top);
+  }
+  return out;
+}
+
+/** Best e1RM of a set list (working sets, RIR assumed 2 when not given). */
+export function bestE1rm(sets: LoggedSet[]): number | null {
+  let best: number | null = null;
+  for (const s of sets) {
+    if (s.warmup || s.override) continue;
+    const e = estimate1RM(s.load, s.reps, s.rir ?? 2);
+    if (e !== null && (best === null || e > best)) best = e;
+  }
+  return best;
+}
+
+export interface PR { exerciseId: string; kind: 'e1rm' | 'load'; value: number; previous: number }
+
+/**
+ * New bests in `sets` versus earlier logs: estimated max and heaviest working load per exercise.
+ * Only exercises with earlier history count (a first session is a baseline, not a PR).
+ */
+export function findPRs(previous: LoggedSession[], sets: LoggedSet[]): PR[] {
+  const out: PR[] = [];
+  for (const id of [...new Set(sets.map((s) => s.exerciseId))]) {
+    const before = previous.flatMap((l) => l.sets).filter((s) => s.exerciseId === id && !s.warmup);
+    const now = sets.filter((s) => s.exerciseId === id && !s.warmup);
+    if (!before.length || !now.length) continue;
+    const e0 = bestE1rm(before);
+    const e1 = bestE1rm(now);
+    if (e0 !== null && e1 !== null && e1 > e0 + 1e-6) out.push({ exerciseId: id, kind: 'e1rm', value: e1, previous: e0 });
+    const l0 = Math.max(...before.map((s) => s.load));
+    const l1 = Math.max(...now.filter((s) => !s.override).map((s) => s.load), 0);
+    if (l1 > l0 && l1 > 0) out.push({ exerciseId: id, kind: 'load', value: l1, previous: l0 });
+  }
+  return out;
+}
+
+/**
+ * Hard sets per muscle per week over logs dated in [from, to): primary movers count 1, secondary
+ * 0.5; sets with more than 4 reps left and warm-ups do not count.
+ */
+export function weeklySetsByMuscle(logs: LoggedSession[], from: string, to: string): Record<MuscleGroup, number> {
+  const out = Object.fromEntries(ALL_GROUPS.map((g) => [g, 0])) as Record<MuscleGroup, number>;
+  const weeks = Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / (7 * 86400000)));
+  for (const l of logs) {
+    if (l.date < from || l.date >= to) continue;
+    for (const s of l.sets) {
+      if (s.warmup || (s.rir !== undefined && s.rir > 4)) continue;
+      for (const m of getExercise(s.exerciseId).muscles) out[m.group] += m.weight;
+    }
+  }
+  for (const g of ALL_GROUPS) out[g] = Math.round((out[g] / weeks) * 10) / 10;
+  return out;
+}
+
+/** Weekly hard-set target band per muscle for the goals. */
+export function setsTarget(goals: Goals): [number, number] {
+  return blendParams(normaliseGoals(goals)).setsBand;
+}
+
+/** Delete a logged session and recompute lift states from the remaining logs. Returns the log for undo. */
+export async function deleteLog(db: LiftCycleDB, id: string, now: string): Promise<LoggedSession | null> {
+  const log = await db.logs.get(id);
+  if (!log) return null;
+  await db.logs.delete(id);
+  await recomputeLifts(db, now);
+  return log;
+}
+
+export async function restoreLog(db: LiftCycleDB, log: LoggedSession, now: string): Promise<void> {
+  await db.logs.put(log);
+  await recomputeLifts(db, now);
+}
+
+async function recomputeLifts(db: LiftCycleDB, now: string) {
+  const [lifts, logs, mesos, profile] = await Promise.all([db.lifts.toArray(), db.logs.toArray(), db.mesocycles.toArray(), getProfile(db)]);
+  const replayed = replayLiftStates(lifts, logs, mesos, profile).map((l, i) => (l === lifts[i] ? l : { ...l, updatedAt: now }));
+  await db.lifts.bulkPut(replayed);
+}
+
+export async function updateProfile(db: LiftCycleDB, patch: Partial<Pick<StoredProfile, 'goals' | 'daysPerWeek' | 'healthFlag' | 'bodyweight'>>, now: string): Promise<StoredProfile | null> {
+  const p = await getProfile(db);
+  if (!p) return null;
+  const next = { ...p, ...patch, goals: patch.goals ? normaliseGoals(patch.goals) : p.goals, updatedAt: now };
+  await db.kv.put({ key: 'profile', value: next });
+  return next;
+}
+
+// ---- Import from FitRPG / Iron Ledger ----
+
+/** Parse and convert an Iron Ledger export for preview. Throws ImportError with a user-facing message. */
+export function readIronLedger(text: string, now: string): IronLedgerImport {
+  return convertIronLedger(parseIronLedger(text), now);
+}
+
+/**
+ * Merge imported history into local data (never replaces). Lift states are recomputed by the normal
+ * replay, so imported history goes through the same caps and override rules as logged sessions.
+ */
+export async function applyIronLedger(db: LiftCycleDB, imp: IronLedgerImport, now: string): Promise<MergeSummary> {
+  if (!imp.meso) return { added: 0, updated: 0, unchanged: 0, archivedPlans: 0 };
+  const local = await readSnapshot(db);
+  // Per lift keep whichever origin is earlier (local baseline or imported first workout); replay then
+  // runs every log, local and imported, from that origin. Local sessions before the import survive.
+  const byId = new Map(local.lifts.map((l) => [l.exerciseId, l]));
+  const lifts = imp.lifts.map((l) => {
+    const mine = byId.get(l.exerciseId);
+    const keepLocal = mine?.origin && mine.origin.at <= l.origin!.at;
+    return { ...(keepLocal ? mine : l), updatedAt: now };
+  });
+  const { result, summary } = mergeSnapshots(local, { profile: null, mesocycles: [imp.meso], logs: imp.logs, lifts, reviews: [] });
+  await writeSnapshot(db, result);
+  return summary;
 }

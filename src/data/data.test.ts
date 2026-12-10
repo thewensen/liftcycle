@@ -1,13 +1,21 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
+import Dexie from 'dexie';
 import backupV1 from './fixtures/backup-v1.json?raw';
-import { DRAFT_KEY, getMeta, LiftCycleDB, readSnapshot, setMeta, writeSnapshot } from './db';
-import { BackupError, logsToCsv, mergeSnapshots, parseBackup, toBackup } from './backup';
+import backupV2 from './fixtures/backup-v2.json?raw';
+import ironLedgerFixture from './importers/fixtures/iron-ledger-export.json?raw';
+import { recentBest } from './importers/ironLedger';
+import { DEFAULT_SETTINGS, DRAFT_KEY, getMeta, LiftCycleDB, readSnapshot, setMeta, SETTINGS_KEY, writeSnapshot } from './db';
+import { BackupError, logsToCsv, mergeSnapshots, parseBackup, SCHEMA_VERSION, toBackup } from './backup';
 import type { Snapshot } from './backup';
 import {
-  acceptReview, completeSession, draftReview, finishDraft, getActiveMeso, getLogs, getProfile, nextPlannedSession, onboard, prescribeSession,
+  acceptReview, applyIronLedger, readIronLedger, baselineLifts, completeSession, deleteLog, draftReview, findPRs, finishDraft, lastLoads, prescribeCycle,
+  restoreLog, setsTarget, weeklySetsByMuscle, getActiveMeso, getEquipment, getLogs, getProfile,
+  getSettings, impossibleInActive, nextPlannedSession, onboard, prescribeSession, prescribeSwap, saveSettings, swapForCycle,
+  updateEquipment,
 } from './app';
-import type { LoggedSet } from '../engine';
+import { canDo, DEFAULT_EQUIPMENT, getExercise, HOME_DEFAULT } from '../engine';
+import type { EquipmentProfile, LoggedSet } from '../engine';
 
 let n = 0;
 const freshDb = () => new LiftCycleDB(`test-${++n}`);
@@ -194,8 +202,10 @@ describe('import', () => {
   });
 
   it('migration: a schema v1 backup still parses and imports', async () => {
+    expect(JSON.parse(backupV1).schemaVersion).toBe(1);
     const file = parseBackup(backupV1);
-    expect(file.schemaVersion).toBe(1);
+    expect(file.schemaVersion).toBe(2); // upgraded on parse
+    expect(file.profile!.equipment).toEqual(DEFAULT_EQUIPMENT); // v1 users get commercial-gym defaults
     const db = freshDb();
     await writeSnapshot(db, file);
     const snap = await readSnapshot(db);
@@ -236,5 +246,377 @@ describe('multi-device merge', () => {
     );
     // Merging again is a no-op.
     expect(mergeSnapshots(result, await readSnapshot(b)).result).toEqual(result);
+  });
+});
+
+describe('schema v2', () => {
+  it('SCHEMA_VERSION is 2', () => expect(SCHEMA_VERSION).toBe(2));
+
+  it('a v2 backup parses, imports and round-trips with its equipment and light day', async () => {
+    const file = parseBackup(backupV2);
+    expect(file.schemaVersion).toBe(2);
+    expect(file.profile!.equipment!.gymType).toBe('home');
+    expect(file.logs[0].lightDay).toBe(true);
+    const db = freshDb();
+    await writeSnapshot(db, file);
+    const snap = await readSnapshot(db);
+    expect(snap.profile).toEqual(file.profile);
+    expect(parseBackup(JSON.stringify(toBackup(snap, file.exportedAt)))).toEqual(file);
+    // The imported plan only uses exercises the home gym allows.
+    const meso = (await getActiveMeso(db))!;
+    for (const s of meso.sessions) for (const e of s.exercises) expect(canDo(e.exerciseId, HOME_DEFAULT)).toBe(true);
+  });
+
+  it('rejects a backup from a newer schema', () => {
+    const v3 = { ...JSON.parse(backupV2), schemaVersion: 3 };
+    expect(() => parseBackup(JSON.stringify(v3))).toThrow(/newer version/);
+  });
+
+  it('Dexie v1 -> v2 upgrade defaults equipment and adds settings', async () => {
+    const name = `upgrade-${++n}`;
+    const old = new Dexie(name);
+    old.version(1).stores({ kv: 'key', mesocycles: 'id, status, index', logs: 'id, mesoId, plannedSessionId, date', lifts: 'exerciseId', reviews: 'id, mesoId' });
+    const v1Profile = JSON.parse(backupV1).profile;
+    await old.table('kv').put({ key: 'profile', value: v1Profile });
+    old.close();
+    const db = new LiftCycleDB(name);
+    const profile = (await getProfile(db))!;
+    expect(profile.equipment).toEqual(DEFAULT_EQUIPMENT);
+    expect(profile.daysPerWeek).toBe(v1Profile.daysPerWeek);
+    expect(await getMeta(db, SETTINGS_KEY)).toEqual(DEFAULT_SETTINGS);
+    expect(db.verno).toBe(2);
+  });
+
+  it('getEquipment falls back to commercial defaults', () => {
+    expect(getEquipment(null)).toEqual(DEFAULT_EQUIPMENT);
+    expect(getEquipment({ equipment: HOME_DEFAULT })).toEqual(HOME_DEFAULT);
+  });
+
+  it('settings default and merge', async () => {
+    const db = freshDb();
+    expect(await getSettings(db)).toEqual(DEFAULT_SETTINGS);
+    await saveSettings(db, { theme: 'dark' });
+    expect((await getSettings(db)).theme).toBe('dark');
+    expect((await getSettings(db)).units).toBe('kg');
+  });
+});
+
+describe('equipment in the app', () => {
+  const homeSetup = async () => {
+    const db = freshDb();
+    await onboard(db, {
+      experienceMonths: 24, goals: { hyp: 1 }, daysPerWeek: 3, healthFlag: false, equipment: HOME_DEFAULT,
+      baselines: { squat: { load: 80, reps: 5 } }, now: day(0), mesoId: 'm1',
+    });
+    return db;
+  };
+
+  it('onboarding with a home gym plans only possible exercises and lists possible baseline lifts', async () => {
+    const noRack: EquipmentProfile = { ...HOME_DEFAULT, available: ['barbell', 'dumbbell', 'flat_bench', 'bodyweight'] };
+    expect(baselineLifts(noRack)).toEqual(['goblet_squat', 'deadlift', 'db_bench', 'db_ohp', 'row']);
+    expect(baselineLifts(DEFAULT_EQUIPMENT)).toEqual(['squat', 'deadlift', 'bench', 'ohp', 'row']);
+    const db = await homeSetup();
+    expect((await getProfile(db))!.equipment).toEqual(HOME_DEFAULT);
+    const meso = (await getActiveMeso(db))!;
+    expect(meso.sessions.flatMap((s) => s.exercises).every((e) => canDo(e.exerciseId, HOME_DEFAULT))).toBe(true);
+  });
+
+  it('prescribes loads the equipment can make', async () => {
+    const db = freshDb();
+    const bigPlates: EquipmentProfile = { ...HOME_DEFAULT, plates: [20, 10, 5, 2.5] };
+    await onboard(db, {
+      experienceMonths: 24, goals: { hyp: 1 }, daysPerWeek: 3, healthFlag: false, equipment: bigPlates,
+      baselines: { squat: { load: 83, reps: 5 }, bench: { load: 61, reps: 5 } }, now: day(0), mesoId: 'm1',
+    });
+    const meso = (await getActiveMeso(db))!;
+    for (const s of meso.sessions.slice(0, 3)) {
+      for (const p of await prescribeSession(db, s, { now: day(1) })) {
+        if (p.exerciseId === 'squat' || p.exerciseId === 'bench') expect(p.load % 5).toBe(0);
+        if (p.exerciseId === 'curl') expect(p.load).toBeLessThanOrEqual(20);
+      }
+    }
+  });
+
+  it('stores lightDay on the log and merge replay honours it', async () => {
+    const a = await homeSetup();
+    const base = await readSnapshot(a);
+    const b = freshDb();
+    await writeSnapshot(b, base);
+    const meso = (await getActiveMeso(a))!;
+    const s1 = meso.sessions[0];
+    const rx = await prescribeSession(a, s1, { now: day(1), lightDay: true });
+    const sets = rx.flatMap((p) => Array.from({ length: p.sets }, () => ({ exerciseId: p.exerciseId, load: p.load, reps: p.scheme === 'dp' ? p.repMax : p.reps, rir: p.targetRir })));
+    await completeSession(a, { id: 'x1', meso, session: s1, prescriptions: rx, sets, lightDay: true, now: day(1) });
+    expect((await a.logs.get('x1'))!.lightDay).toBe(true);
+    // Merging into a device that never saw the session must reproduce device A's lift states.
+    const { result } = mergeSnapshots(await readSnapshot(b), await readSnapshot(a));
+    const sort = <T extends { exerciseId: string }>(xs: T[]) => [...xs].sort((x, y) => (x.exerciseId < y.exerciseId ? -1 : 1));
+    expect(sort(result.lifts)).toEqual(sort((await readSnapshot(a)).lifts));
+  });
+
+  it('updateEquipment can swap now-impossible exercises for the rest of the cycle', async () => {
+    const db = await setup(24);
+    expect(await impossibleInActive(db, HOME_DEFAULT)).toContain('pulldown');
+    const swapped = await updateEquipment(db, HOME_DEFAULT, { now: day(2), swapActive: true });
+    expect(swapped.pulldown).toBeDefined();
+    expect(await impossibleInActive(db, HOME_DEFAULT)).toEqual([]);
+    const meso = (await getActiveMeso(db))!;
+    expect(meso.adjustments.swaps.pulldown).toBe(swapped.pulldown);
+    expect((await getProfile(db))!.equipment).toEqual(HOME_DEFAULT);
+  });
+
+  it('updateEquipment without swapping only saves the profile', async () => {
+    const db = await setup(24);
+    await updateEquipment(db, HOME_DEFAULT, { now: day(2), swapActive: false });
+    expect(await impossibleInActive(db, HOME_DEFAULT)).toContain('pulldown');
+  });
+
+  it('swapForCycle leaves logged sessions alone', async () => {
+    const db = await setup(24);
+    const meso = (await getActiveMeso(db))!;
+    const s1 = meso.sessions[0];
+    const rx = await prescribeSession(db, s1, { now: day(1) });
+    await completeSession(db, { id: 'c1', meso, session: s1, prescriptions: rx, sets: [], now: day(1) });
+    await swapForCycle(db, 'bench', 'db_bench', day(2));
+    const after = (await getActiveMeso(db))!;
+    expect(after.sessions[0].exercises.map((e) => e.exerciseId)).toContain('bench');
+    expect(after.sessions.slice(1).flatMap((s) => s.exercises.map((e) => e.exerciseId))).not.toContain('bench');
+  });
+
+  it('prescribeSwap prescribes the new exercise with the session options', async () => {
+    const db = await setup(24);
+    const meso = (await getActiveMeso(db))!;
+    const pe = meso.sessions[0].exercises.find((e) => e.exerciseId === 'bench')!;
+    const rx = await prescribeSwap(db, pe, 'db_bench', { now: day(1), lightDay: true });
+    expect(rx.exerciseId).toBe('db_bench');
+    expect(rx.scheme).toBe('dp');
+    expect(rx.sets).toBe(pe.sets - 1);
+  });
+});
+
+describe('read models', () => {
+  const L = (id: string, date: string, sets: LoggedSet[]) => ({ id, mesoId: 'm', plannedSessionId: id, date, updatedAt: date, sets });
+
+  it('findPRs reports new best estimated max and load, not first sessions', () => {
+    const prev = [L('a', day(1), [{ exerciseId: 'squat', load: 100, reps: 5, rir: 2 }])];
+    const prs = findPRs(prev, [{ exerciseId: 'squat', load: 102.5, reps: 5, rir: 2 }, { exerciseId: 'bench', load: 80, reps: 5 }]);
+    expect(prs.map((p) => [p.exerciseId, p.kind])).toEqual([['squat', 'e1rm'], ['squat', 'load']]);
+    expect(findPRs(prev, [{ exerciseId: 'squat', load: 100, reps: 4, rir: 2 }])).toEqual([]);
+    expect(findPRs(prev, [{ exerciseId: 'squat', load: 150, reps: 5, override: true }])).toEqual([]);
+  });
+
+  it('weeklySetsByMuscle counts primary 1, secondary 0.5, skips easy and warm-up sets', () => {
+    const logs = [
+      L('a', day(1), [{ exerciseId: 'bench', load: 60, reps: 8, rir: 2 }, { exerciseId: 'bench', load: 20, reps: 10, warmup: true }, { exerciseId: 'curl', load: 10, reps: 10, rir: 6 }]),
+      L('b', day(20), [{ exerciseId: 'bench', load: 60, reps: 8 }]),
+    ];
+    const v = weeklySetsByMuscle(logs, day(0), day(7));
+    expect(v.chest).toBe(1);
+    expect(v.triceps).toBe(0.5);
+    expect(v.biceps).toBe(0);
+    expect(setsTarget({ hyp: 1, str: 0, fit: 0, fat: 0 })).toEqual([10, 20]);
+  });
+
+  it('lastLoads keeps the heaviest working load of the latest session per exercise', () => {
+    expect(lastLoads([L('b', day(2), [{ exerciseId: 'squat', load: 60, reps: 5 }]), L('a', day(1), [{ exerciseId: 'squat', load: 80, reps: 5 }])])).toEqual({ squat: 60 });
+  });
+
+  it('deleteLog recomputes lift state and restoreLog undoes it', async () => {
+    const db = await setup(24);
+    const before = (await db.lifts.get('squat'))!;
+    const meso = (await getActiveMeso(db))!;
+    const s1 = meso.sessions[0];
+    const rx = await prescribeSession(db, s1, { now: day(1) });
+    await completeSession(db, { id: 'd1', meso, session: s1, prescriptions: rx, sets: fixedSets(rx.map((p) => p.exerciseId), 60, 7), now: day(1) });
+    const after = (await db.lifts.get('squat'))!;
+    expect(after.e1rmHistory.length).toBe(before.e1rmHistory.length + 1);
+    const removed = (await deleteLog(db, 'd1', day(2)))!;
+    expect(await db.logs.count()).toBe(0);
+    expect((await db.lifts.get('squat'))!.e1rmHistory).toEqual(before.e1rmHistory);
+    await restoreLog(db, removed, day(3));
+    expect((await db.lifts.get('squat'))!.e1rmHistory).toEqual(after.e1rmHistory);
+  });
+
+  it('prescribeCycle covers every session', async () => {
+    const db = await setup(24);
+    const meso = (await getActiveMeso(db))!;
+    const all = await prescribeCycle(db, meso, day(1));
+    expect(Object.keys(all)).toHaveLength(meso.sessions.length);
+  });
+
+  it('draftReview can skip a weakness the user switched off', async () => {
+    const db = await setup(24);
+    await runCycle(db, 1);
+    const full = (await draftReview(db, { now: day(60), nextId: 'm2' }))!;
+    const acted = full.changes.find((c) => c.kind === 'add_sets' || c.kind === 'add_exercise')!;
+    expect(acted).toBeDefined();
+    const fewer = (await draftReview(db, { now: day(60), nextId: 'm2', skip: [acted.reason] }))!;
+    expect(fewer.changes.some((c) => c.reason === acted.reason)).toBe(false);
+    expect(fewer.weaknesses).toEqual(full.weaknesses);
+  });
+});
+
+describe('merge replay with what was actually done (PR #2 review)', () => {
+  const sort = <T extends { exerciseId: string }>(xs: T[]) => [...xs].sort((x, y) => (x.exerciseId < y.exerciseId ? -1 : 1));
+  const asPrescribed = (rx: { exerciseId: string; sets: number; load: number; reps: number; repMax: number; scheme: string; targetRir: number }[]) =>
+    rx.flatMap((p) => Array.from({ length: p.sets }, () => ({ exerciseId: p.exerciseId, load: p.load, reps: p.scheme === 'dp' ? p.repMax : p.reps, rir: p.targetRir })));
+  async function pair() {
+    const a = await setup(24);
+    const b = freshDb();
+    await writeSnapshot(b, await readSnapshot(a));
+    return { a, b, meso: (await getActiveMeso(a))! };
+  }
+  const merged = async (a: LiftCycleDB, b: LiftCycleDB) => sort(mergeSnapshots(await readSnapshot(b), await readSnapshot(a)).result.lifts);
+
+  it('a today-only swap is saved on the log and replayed on merge', async () => {
+    const { a, b, meso } = await pair();
+    const s1 = meso.sessions[0];
+    const from = s1.exercises.find((e) => e.exerciseId === 'bench')!;
+    const swapped = { ...s1, exercises: s1.exercises.map((e) => (e === from ? { ...e, exerciseId: 'db_bench' } : e)) };
+    const rx = await prescribeSession(a, s1, { now: day(1) });
+    rx[s1.exercises.indexOf(from)] = await prescribeSwap(a, from, 'db_bench', { now: day(1) });
+    const draft = { mesoId: meso.id, session: swapped, prescriptions: rx, readiness: 3, swapsToday: { bench: 'db_bench' } };
+    expect((await finishDraft(a, draft, { id: 'x1', sets: asPrescribed(rx), now: day(1) })).ok).toBe(true);
+    expect((await a.logs.get('x1'))!.swaps).toEqual({ bench: 'db_bench' });
+    // The cycle itself is unchanged (today only).
+    expect((await getActiveMeso(a))!.sessions[0].exercises.some((e) => e.exerciseId === 'bench')).toBe(true);
+    const local = sort((await readSnapshot(a)).lifts);
+    expect(await merged(a, b)).toEqual(local);
+    expect(local.find((l) => l.exerciseId === 'db_bench')!.e1rmHistory.length + local.find((l) => l.exerciseId === 'db_bench')!.outcomes.length).toBeGreaterThan(0);
+  });
+
+  it('a chained same-day swap (A -> B -> C) is saved and replayed as A -> C', async () => {
+    const { a, b, meso } = await pair();
+    const s1 = meso.sessions[0];
+    const from = s1.exercises.find((e) => e.exerciseId === 'bench')!;
+    const swapped = { ...s1, exercises: s1.exercises.map((e) => (e === from ? { ...e, exerciseId: 'incline_db' } : e)) };
+    const rx = await prescribeSession(a, s1, { now: day(1) });
+    rx[s1.exercises.indexOf(from)] = await prescribeSwap(a, from, 'incline_db', { now: day(1) });
+    const draft = { mesoId: meso.id, session: swapped, prescriptions: rx, readiness: 3, swapsToday: { bench: 'incline_db' } };
+    await finishDraft(a, draft, { id: 'x1', sets: asPrescribed(rx), now: day(1) });
+    expect((await a.logs.get('x1'))!.swaps).toEqual({ bench: 'incline_db' });
+    expect(await merged(a, b)).toEqual(sort((await readSnapshot(a)).lifts));
+    expect((await a.lifts.get('incline_db'))!.outcomes.length + (await a.lifts.get('incline_db'))!.e1rmHistory.length).toBeGreaterThan(0);
+  });
+
+  it('a deload chosen on Today is saved on the log and replayed on merge', async () => {
+    const { a, b, meso } = await pair();
+    const s1 = { ...meso.sessions[0], deload: true };
+    expect(meso.sessions[0].deload).toBe(false);
+    const rx = await prescribeSession(a, s1, { now: day(1) });
+    await completeSession(a, { id: 'x1', meso, session: s1, prescriptions: rx, sets: asPrescribed(rx), now: day(1) });
+    expect((await a.logs.get('x1'))!.deload).toBe(true);
+    expect(await merged(a, b)).toEqual(sort((await readSnapshot(a)).lifts));
+  });
+
+  it('replays each log against the equipment it was done with', async () => {
+    const { a, b, meso } = await pair();
+    const [s1, s2] = meso.sessions;
+    const rx1 = await prescribeSession(a, s1, { now: day(1) });
+    await completeSession(a, { id: 'x1', meso, session: s1, prescriptions: rx1, sets: asPrescribed(rx1), now: day(1) });
+    await updateEquipment(a, { ...DEFAULT_EQUIPMENT, plates: [20, 10, 5], stackStep: 5, dumbbells: { step: 2.5, max: 30 } }, { now: day(2), swapActive: false });
+    const rx2 = await prescribeSession(a, s2, { now: day(3) });
+    await completeSession(a, { id: 'x2', meso, session: s2, prescriptions: rx2, sets: asPrescribed(rx2), now: day(3) });
+    expect((await a.logs.get('x1'))!.equipment).toEqual(DEFAULT_EQUIPMENT);
+    expect((await a.logs.get('x2'))!.equipment!.stackStep).toBe(5);
+    expect(await merged(a, b)).toEqual(sort((await readSnapshot(a)).lifts));
+  });
+
+  it('v1 logs with readiness <= 2 become light days (backup and Dexie upgrade), not misses', async () => {
+    const v1 = JSON.parse(backupV1);
+    v1.logs.push({ ...v1.logs[0], id: 'l2', readiness: 2, date: '2027-01-04T00:00:00.000Z', updatedAt: '2027-01-04T00:00:00.000Z' });
+    v1.logs.push({ ...v1.logs[0], id: 'l3', readiness: 4, date: '2027-01-06T00:00:00.000Z', updatedAt: '2027-01-06T00:00:00.000Z' });
+    const file = parseBackup(JSON.stringify(v1));
+    expect(file.logs.find((l) => l.id === 'l2')!.lightDay).toBe(true);
+    expect(file.logs.find((l) => l.id === 'l3')!.lightDay).toBeUndefined();
+
+    const name = `upgrade-${++n}`;
+    const old = new Dexie(name);
+    old.version(1).stores({ kv: 'key', mesocycles: 'id, status, index', logs: 'id, mesoId, plannedSessionId, date', lifts: 'exerciseId', reviews: 'id, mesoId' });
+    await old.table('mesocycles').bulkPut(v1.mesocycles);
+    await old.table('logs').bulkPut(v1.logs);
+    old.close();
+    const db = new LiftCycleDB(name);
+    expect((await db.logs.get('l2'))!.lightDay).toBe(true);
+    expect((await db.logs.get('l3'))!.lightDay).toBeUndefined();
+  });
+
+  it('parseBackup repairs bad equipment instead of prescribing 0 kg or NaN', async () => {
+    const v2 = JSON.parse(backupV2);
+    v2.profile.equipment = { ...v2.profile.equipment, barWeight: null, stackStep: 0, plates: [], dumbbells: { step: 0, max: 20, custom: [] } };
+    v2.logs[0].equipment = { barWeight: 'x' };
+    const file = parseBackup(JSON.stringify(v2));
+    const eq = file.profile!.equipment!;
+    expect(eq.barWeight).toBe(20);
+    expect(eq.stackStep).toBeGreaterThan(0);
+    expect(eq.plates.length).toBeGreaterThan(0);
+    expect(eq.gymType).toBe('home');
+    expect(file.logs[0].equipment!.barWeight).toBe(20);
+    const db = freshDb();
+    await writeSnapshot(db, file);
+    const meso = (await getActiveMeso(db))!;
+    const rx = await prescribeSession(db, meso.sessions[0], { now: day(5) });
+    for (const p of rx) expect(Number.isFinite(p.load)).toBe(true);
+    for (const p of rx.filter((x) => ['barbell', 'dumbbell', 'stack'].includes(getExercise(x.exerciseId).loadType))) expect(p.load).toBeGreaterThan(0);
+  });
+});
+
+describe('import from FitRPG / Iron Ledger (app services)', () => {
+  it('Settings path: merges history into existing data without replacing it', async () => {
+    const db = await setup(24);
+    const before = await readSnapshot(db);
+    const imp = readIronLedger(ironLedgerFixture, day(1));
+    const summary = await applyIronLedger(db, imp, day(1));
+    expect(summary.added).toBeGreaterThan(25);
+    const after = await readSnapshot(db);
+    expect(after.logs).toHaveLength(before.logs.length + 25);
+    expect((await getActiveMeso(db))!.id).toBe('m1'); // the plan is untouched
+    expect(after.mesocycles.find((m) => m.source === 'iron-ledger')!.status).toBe('archived');
+    const squat = (await db.lifts.get('squat'))!;
+    expect(squat.e1rmHistory.length).toBeGreaterThan(5); // seeded from history
+    // Re-importing adds nothing.
+    expect((await applyIronLedger(db, readIronLedger(ironLedgerFixture, day(2)), day(2))).added).toBe(0);
+    expect((await readSnapshot(db)).logs).toHaveLength(after.logs.length);
+  });
+
+  it('keeps the earlier origin: LiftCycle from March, imported history April to June', async () => {
+    const db = freshDb();
+    const march = '2026-03-02T08:00:00.000Z';
+    await onboard(db, {
+      experienceMonths: 24, goals: { hyp: 1 }, daysPerWeek: 3, healthFlag: false,
+      baselines: { squat: { load: 80, reps: 5, rir: 2 } }, now: march, mesoId: 'm1',
+    });
+    const meso = (await getActiveMeso(db))!;
+    const s1 = meso.sessions[0];
+    const rx = await prescribeSession(db, s1, { now: '2026-03-04T08:00:00.000Z' });
+    await completeSession(db, { id: 'mar1', meso, session: s1, prescriptions: rx, sets: fixedSets(rx.map((p) => p.exerciseId), 80, 5), now: '2026-03-04T08:00:00.000Z' });
+    const docs: Record<string, unknown> = {};
+    for (const [i, d] of ['2026-04-06', '2026-05-04', '2026-06-01'].entries()) {
+      docs[`sessions/${d}_LowerA`] = { date: d, session: 'Lower A', sets: [1, 2, 3].map((n) => ({ exercise: 'Barbell squat', set: n, load_kg: 85 + i * 2.5, reps: 5, rir: 2 })) };
+    }
+    const imp = readIronLedger(JSON.stringify({ app: 'Iron Ledger', exported: '2026-06-02T00:00:00.000Z', docs }), '2026-06-03T00:00:00.000Z');
+    await applyIronLedger(db, imp, '2026-06-03T00:00:00.000Z');
+    const squat = (await db.lifts.get('squat'))!;
+    expect(squat.origin!.at).toBe(march); // the March baseline survives
+    expect(squat.origin!.baseline).toEqual({ load: 80, reps: 5, rir: 2 });
+    expect((await db.logs.get('mar1'))).toBeTruthy(); // the March session survives
+    // Replay covers March and the imported April-June sessions.
+    expect(squat.e1rmHistory.map((h) => h.date.slice(0, 7))).toEqual(expect.arrayContaining(['2026-03', '2026-04', '2026-05', '2026-06']));
+  });
+
+  it('onboarding path: baselines from recent history, then history replayed', async () => {
+    const db = freshDb();
+    const imp = readIronLedger(ironLedgerFixture, day(0));
+    const ids = baselineLifts(DEFAULT_EQUIPMENT);
+    await onboard(db, {
+      experienceMonths: 24, goals: { hyp: 1 }, daysPerWeek: 4, healthFlag: false,
+      baselines: recentBest(imp, ids), now: day(0), mesoId: 'm1',
+    });
+    await applyIronLedger(db, imp, '2027-01-01T00:00:00.001Z'); // just after onboarding, as the UI does
+    const bench = (await db.lifts.get('bench'))!;
+    expect(bench.origin!.at < day(0)).toBe(true); // imported origin won
+    expect(bench.e1rm).toBeGreaterThan(70);
+    const rx = await prescribeSession(db, (await getActiveMeso(db))!.sessions[0], { now: day(1) });
+    expect(rx.find((p) => p.exerciseId === 'bench')!.load).toBeGreaterThan(40);
   });
 });

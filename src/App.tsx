@@ -1,51 +1,96 @@
-import { useEffect, useState } from 'react';
-import { getProfile } from './data/app';
-import { getMeta } from './data/db';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { getProfile, getSettings } from './data/app';
+import { DEFAULT_SETTINGS, DRAFT_KEY, getMeta } from './data/db';
+import type { Settings as AppSettings } from './data/db';
 import { db } from './data/instance';
-import { DataScreen } from './ui/DataScreen';
-import { Onboarding } from './ui/Onboarding';
+import { ToastProvider } from './ui/components';
+import { Cycle } from './ui/Cycle';
+import { Onboarding } from './ui/onboarding/Onboarding';
 import { Progress } from './ui/Progress';
 import { Review } from './ui/Review';
-import { DRAFT_KEY, Session } from './ui/Session';
-import type { Draft } from './ui/Session';
+import { Session } from './ui/session/Session';
+import { Summary } from './ui/session/Summary';
+import type { SummaryData } from './ui/session/Summary';
+import { normaliseDraft } from './ui/session/draft';
+import type { Draft } from './ui/session/draft';
+import { Settings } from './ui/Settings';
+import { TabBar } from './ui/TabBar';
+import type { Tab } from './ui/TabBar';
 import { Today } from './ui/Today';
+import { UnitsContext, unitsApi } from './ui/util';
 
-type Tab = 'today' | 'progress' | 'data';
-type View = { kind: 'loading' } | { kind: 'onboarding' } | { kind: 'tab'; tab: Tab } | { kind: 'session'; draft: Draft } | { kind: 'review' };
+type View =
+  | { kind: 'loading' } | { kind: 'onboarding' } | { kind: 'tab' }
+  | { kind: 'session'; draft: Draft } | { kind: 'summary'; data: SummaryData } | { kind: 'review' };
+
+const TABS: Tab[] = ['today', 'cycle', 'progress', 'settings'];
+const tabFromHash = (): Tab => {
+  const t = location.hash.replace(/^#\/?/, '') as Tab;
+  return TABS.includes(t) ? t : 'today';
+};
+
+/** Apply the theme override (System / Light / Dark) to the document. */
+export function applyTheme(theme: AppSettings['theme']) {
+  const root = document.documentElement;
+  if (theme === 'system') delete root.dataset.theme;
+  else root.dataset.theme = theme;
+}
 
 export function App() {
   const [view, setView] = useState<View>({ kind: 'loading' });
+  const [tab, setTab] = useState<Tab>(tabFromHash);
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const [key, setKey] = useState(0);
 
+  const refresh = useCallback(async () => {
+    const [profile, s, d] = await Promise.all([getProfile(db), getSettings(db), getMeta<Draft>(db, DRAFT_KEY)]);
+    setSettings(s);
+    applyTheme(s.theme);
+    setDraft(d ? normaliseDraft(d) : null);
+    setKey((k) => k + 1);
+    setView((v) => (!profile ? { kind: 'onboarding' } : v.kind === 'loading' || v.kind === 'onboarding' ? { kind: 'tab' } : v));
+  }, []);
+
+  useEffect(() => { refresh(); }, [refresh]);
   useEffect(() => {
-    (async () => {
-      const profile = await getProfile(db);
-      if (!profile) return setView({ kind: 'onboarding' });
-      const draft = await getMeta<Draft>(db, DRAFT_KEY);
-      setView(draft ? { kind: 'session', draft } : { kind: 'tab', tab: 'today' });
-    })();
-  }, [key]);
+    const on = () => { setTab(tabFromHash()); setView((v) => (v.kind === 'tab' ? v : v.kind === 'session' || v.kind === 'review' ? v : { kind: 'tab' })); };
+    addEventListener('hashchange', on);
+    return () => removeEventListener('hashchange', on);
+  }, []);
+  useEffect(() => { window.scrollTo(0, 0); }, [tab, view.kind]);
 
-  const reload = () => setKey((k) => k + 1);
-  const tab = (t: Tab) => setView({ kind: 'tab', tab: t });
+  const units = useMemo(() => unitsApi(settings.units), [settings.units]);
+  const goTab = (t: Tab) => { if (location.hash !== `#/${t}`) location.hash = `/${t}`; setTab(t); setView({ kind: 'tab' }); };
+  const resume = draft ? () => setView({ kind: 'session', draft }) : undefined;
 
-  if (view.kind === 'loading') return <main className="screen"><p className="muted">Loading…</p></main>;
-  if (view.kind === 'onboarding') return <Onboarding onDone={reload} />;
-  if (view.kind === 'session') return <Session draft={view.draft} onExit={() => tab('today')} />;
-  if (view.kind === 'review') return <Review onDone={() => tab('today')} onCancel={() => tab('today')} />;
-
+  let body;
+  if (view.kind === 'loading') body = <main className="app" aria-busy="true" />;
+  else if (view.kind === 'onboarding') body = <Onboarding onDone={() => { goTab('today'); refresh(); }} />;
+  else if (view.kind === 'session') {
+    body = (
+      <Session
+        draft={view.draft} settings={settings}
+        onPause={() => { goTab('today'); refresh(); }}
+        onFinished={(data) => { setView({ kind: 'summary', data }); refresh(); }}
+      />
+    );
+  } else if (view.kind === 'summary') body = <Summary data={view.data} onDone={() => { goTab('today'); refresh(); }} />;
+  else if (view.kind === 'review') body = <Review onDone={() => { goTab('today'); refresh(); }} onCancel={() => setView({ kind: 'tab' })} />;
+  else {
+    body = (
+      <>
+        {tab === 'today' && <Today key={key} draft={draft} onStart={(d) => setView({ kind: 'session', draft: d })} onReview={() => setView({ kind: 'review' })} onChanged={refresh} />}
+        {tab === 'cycle' && <Cycle key={key} onReview={() => setView({ kind: 'review' })} />}
+        {tab === 'progress' && <Progress key={key} onGoToday={() => goTab('today')} />}
+        {tab === 'settings' && <Settings key={key} settings={settings} onChanged={refresh} onReview={() => setView({ kind: 'review' })} />}
+        <TabBar tab={tab} onResume={resume} />
+      </>
+    );
+  }
   return (
-    <>
-      {view.tab === 'today' && <Today key={key} onStart={(draft) => setView({ kind: 'session', draft })} onReview={() => setView({ kind: 'review' })} />}
-      {view.tab === 'progress' && <Progress />}
-      {view.tab === 'data' && <DataScreen onChanged={reload} />}
-      <nav className="tabs" aria-label="Main">
-        {(['today', 'progress', 'data'] as Tab[]).map((t) => (
-          <button key={t} aria-current={view.tab === t ? 'page' : undefined} onClick={() => tab(t)}>
-            {t === 'today' ? 'Today' : t === 'progress' ? 'Progress' : 'Data'}
-          </button>
-        ))}
-      </nav>
-    </>
+    <UnitsContext.Provider value={units}>
+      <ToastProvider>{body}</ToastProvider>
+    </UnitsContext.Provider>
   );
 }

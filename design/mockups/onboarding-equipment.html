@@ -1,0 +1,68 @@
+<!doctype html><html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Onboarding: Equipment</title><link rel="stylesheet" href="tokens.css">
+<style>
+.top{display:flex;align-items:center;gap:8px;margin-bottom:12px}.top .btn{min-height:44px;width:44px;padding:0;background:transparent}
+.opt{display:flex;gap:14px;align-items:center;width:100%;text-align:left;padding:16px;border-radius:var(--r-md);border:2px solid var(--line);background:var(--surface);color:var(--text);font:inherit;cursor:pointer;min-height:72px}
+.opt[aria-checked="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.opt .ic{width:44px;height:44px;border-radius:12px;background:var(--surface-2);display:grid;place-items:center;flex:none}
+.opt[aria-checked="true"] .ic{background:var(--accent);color:var(--accent-ink)}
+.opt b{display:block;font-size:17px}.opt span{font-size:14px;color:var(--text-2)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tog{min-height:56px;justify-content:flex-start;border-radius:14px;width:100%}
+.tog[aria-pressed="true"]::after{content:"";margin-left:auto;width:20px;height:20px;border-radius:50%;background:var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center/14px no-repeat}
+.seg{display:flex;background:var(--surface-2);border-radius:12px;padding:4px;gap:4px}
+.seg button{flex:1;min-height:44px;border:0;border-radius:9px;background:transparent;font:600 15px var(--font);color:var(--text-2);cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--text);box-shadow:var(--shadow)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.lbl{font-weight:650;font-size:15px;margin:0 0 6px}
+.footer{position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 30%)}
+.footer .inner{max-width:430px;margin:0 auto}
+.plates{display:flex;gap:6px;flex-wrap:wrap}
+.pl{min-width:52px;min-height:44px;border-radius:10px;border:1.5px solid var(--line);background:var(--surface);font:650 15px var(--font);color:var(--text);cursor:pointer}
+.pl[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.panel[hidden]{display:none}
+</style></head><body>
+<script src="icons.js"></script>
+<main class="app">
+ <div class="top"><button class="btn" aria-label="Back"><svg class="ico"><use href="#i-back"/></svg></button>
+  <div style="flex:1"><p class="eyebrow">Step 4 of 7 · Equipment</p><div class="progress" aria-hidden="true"><i style="width:57%"></i></div></div></div>
+ <h1>Where do you train?</h1>
+ <p class="muted">We only plan exercises and weights you can actually do with your kit.</p>
+ <div class="stack" role="radiogroup" aria-label="Gym type" id="gym">
+  <button class="opt" role="radio" aria-checked="true" data-k="commercial"><span class="ic"><svg class="ico"><use href="#i-building"/></svg></span><span><b>Commercial gym</b><span>Barbells, racks, dumbbells, machines and cables</span></span></button>
+  <button class="opt" role="radio" aria-checked="false" data-k="home"><span class="ic"><svg class="ico"><use href="#i-home"/></svg></span><span><b>Home gym</b><span>Tell us what you've got</span></span></button>
+  <button class="opt" role="radio" aria-checked="false" data-k="custom"><span class="ic"><svg class="ico"><use href="#i-list"/></svg></span><span><b>Custom list</b><span>Pick each item yourself</span></span></button>
+ </div>
+
+ <section class="card stack panel" style="margin-top:16px" id="kit" hidden>
+  <h3>Your equipment</h3>
+  <div class="grid">
+   <button class="btn tog" aria-pressed="true">Barbell + plates</button><button class="btn tog" aria-pressed="true">Squat rack</button>
+   <button class="btn tog" aria-pressed="true">Flat bench</button><button class="btn tog" aria-pressed="false">Adjustable bench</button>
+   <button class="btn tog" aria-pressed="true">Dumbbells</button><button class="btn tog" aria-pressed="false">Cable / pulley</button>
+   <button class="btn tog" aria-pressed="false">Machines</button><button class="btn tog" aria-pressed="false">Pull-up bar</button>
+   <button class="btn tog" aria-pressed="false">Bands</button><button class="btn tog" aria-pressed="true">Bodyweight</button>
+  </div>
+ </section>
+
+ <section class="card stack" style="margin-top:16px">
+  <div class="row"><h3>Weight steps</h3><span class="badge go">Typical for AU gyms</span></div>
+  <div><p class="lbl">Smallest plates you can load (pair)</p>
+   <div class="plates" role="group" aria-label="Smallest plate">
+    <button class="pl" aria-pressed="false">0.5</button><button class="pl" aria-pressed="false">1</button><button class="pl" aria-pressed="true">1.25</button><button class="pl" aria-pressed="false">2.5</button><button class="pl" aria-pressed="false">5</button></div>
+   <p class="muted" id="jump" style="margin:6px 0 0">Smallest barbell jump: <b class="num">2.5 kg</b></p></div>
+  <div><p class="lbl">Dumbbells go up by</p><div class="seg" role="group" aria-label="Dumbbell step"><button aria-pressed="true">1 kg</button><button aria-pressed="false">2 kg</button><button aria-pressed="false">2.5 kg</button><button aria-pressed="false">5 kg</button></div>
+   <p class="muted" style="margin:6px 0 0">Commercial rack: 1 kg steps to 10 kg, then 2.5 kg steps · heaviest pair <b class="num">50 kg</b> · <a href="#" style="color:var(--accent)">Edit</a></p></div>
+  <div><p class="lbl">Machine and cable stacks go up by</p><div class="seg" role="group" aria-label="Stack step"><button aria-pressed="true">2.5 kg</button><button aria-pressed="false">5 kg</button><button aria-pressed="false">7 kg</button><button aria-pressed="false">Other</button></div></div>
+  <label class="row" style="min-height:44px"><span><b style="font-size:15px">I have microplates</b><br><span class="muted">0.25–0.5 kg plates for small jumps</span></span><input type="checkbox" style="width:24px;height:24px;accent-color:var(--accent)"></label>
+ </section>
+ <p class="muted" style="margin-top:12px">Not sure? Keep the defaults. You can change all of this later in Settings, Equipment.</p>
+</main>
+<div class="footer"><div class="inner"><button class="btn primary block">Continue</button></div></div>
+<script>
+const opts=[...document.querySelectorAll('#gym .opt')],kit=document.getElementById('kit');
+opts.forEach(o=>o.onclick=()=>{opts.forEach(x=>x.setAttribute('aria-checked',x===o));kit.hidden=o.dataset.k==='commercial';});
+document.querySelectorAll('.tog').forEach(b=>b.onclick=()=>b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true'));
+document.querySelectorAll('[role=group]').forEach(g=>g.querySelectorAll('button').forEach(b=>b.onclick=()=>{g.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));
+ if(g.classList.contains('plates'))document.querySelector('#jump b').textContent=(parseFloat(b.textContent)*2)+' kg';}));
+</script></body></html>

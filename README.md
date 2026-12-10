@@ -11,6 +11,34 @@ An installable, offline-first strength-training web app. It plans your training 
 
 > LiftCycle provides general fitness information, not medical advice. Train at your own risk and stop any exercise that causes pain.
 
+## Importing your FitRPG (Iron Ledger) history
+
+1. Open FitRPG and sign in, so your latest sessions sync.
+2. Go to **Settings → Your data → Export my data**. FitRPG downloads `iron-ledger-YYYY-MM-DD.json`
+   (`{ "app": "Iron Ledger", "exported": …, "docs": { … } }`).
+3. In LiftCycle, either pick **Import history from FitRPG** on the onboarding "Your starting point" step
+   (skips baseline testing), or go to **Settings → Backup and data → Import from FitRPG / Iron Ledger**.
+4. Check the preview (sessions, date range, matched and unmatched exercises), then confirm. History is
+   merged into what you already have; nothing is replaced, and importing the same file twice adds nothing.
+
+If the export button isn't available (for example an older FitRPG build), open FitRPG in a desktop
+browser while signed in, open the developer console on that page and run:
+
+```js
+const s = await import('./js/store.js');
+const j = await s.exportAll();
+const a = Object.assign(document.createElement('a'), {
+  href: URL.createObjectURL(new Blob([JSON.stringify(j)], { type: 'application/json' })),
+  download: 'iron-ledger-export.json',
+});
+a.click();
+```
+
+What is imported: lifting sessions (`sessions/<date>_<name>`) with each set's weight, reps and RIR (or
+RPE, converted as RIR = 10 − RPE). Runs, cardio and skipped exercises are left out. Exercises without a
+LiftCycle equivalent are listed in the preview and not imported. Lift states and estimated maxes are
+rebuilt by replaying the history through the normal progression rules, so the safety caps apply.
+
 ## Development
 
 Requires Node 22+.

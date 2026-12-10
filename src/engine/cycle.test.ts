@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { blendParams, chooseModel, initialTrack, normaliseGoals, weaknessWeight } from './goals';
-import { buildDays, EMPTY_ADJUSTMENTS, generateMesocycle, nextBlockPhase, TEMPLATES, weeklySets } from './cycle';
+import { buildDays, EMPTY_ADJUSTMENTS, generateMesocycle, nextBlockPhase, swapPlanned, TEMPLATES, weeklySets } from './cycle';
+import { canDo, DEFAULT_EQUIPMENT, HOME_DEFAULT } from './equipment';
 import { getExercise } from './exercises';
-import type { Goals } from './types';
+import type { Equipment, Goals } from './types';
 
 const HYP: Goals = { hyp: 1, str: 0, fit: 0, fat: 0 };
 const STR: Goals = { hyp: 0, str: 1, fit: 0, fat: 0 };
@@ -137,5 +138,66 @@ describe('generateMesocycle', () => {
     expect(nextBlockPhase('accumulation')).toBe('intensification');
     expect(nextBlockPhase('intensification')).toBe('realisation');
     expect(nextBlockPhase('realisation')).toBe('accumulation');
+  });
+});
+
+describe('equipment in plan generation', () => {
+  const allIds = (m: ReturnType<typeof gen>) => [...new Set(m.sessions.flatMap((s) => s.exercises.map((e) => e.exerciseId)))];
+
+  it('a home gym never gets machine or cable exercises, on any template', () => {
+    for (const daysPerWeek of [2, 3, 4, 5, 6]) {
+      const m = gen({ daysPerWeek, equipment: HOME_DEFAULT });
+      for (const id of allIds(m)) expect(canDo(id, HOME_DEFAULT), `${daysPerWeek}d ${id}`).toBe(true);
+      expect(allIds(m)).not.toContain('leg_press');
+      expect(allIds(m)).not.toContain('pulldown');
+      for (const s of m.sessions) expect(new Set(s.exercises.map((e) => e.exerciseId)).size).toBe(s.exercises.length);
+    }
+  });
+
+  it('records substitutions and explains them', () => {
+    const m = gen({ daysPerWeek: 2, equipment: HOME_DEFAULT });
+    expect(m.substitutions!.leg_press).toBe('goblet_squat');
+    expect(m.engineVersion).toBe('1.2.0');
+    expect(m.equipmentSnapshot).toEqual(HOME_DEFAULT);
+    const goblet = m.sessions[1].exercises.find((e) => e.exerciseId === 'goblet_squat')!;
+    expect(goblet.reasons).toContain('Equipment swap: replaces Leg Press');
+    expect(goblet.scheme).toBe('dp');
+  });
+
+  it('builds a bodyweight-and-bands plan and drops nothing it can replace', () => {
+    const bands = { ...HOME_DEFAULT, gymType: 'custom' as const, available: ['bodyweight', 'band'] as Equipment[] };
+    const m = gen({ daysPerWeek: 3, equipment: bands });
+    expect(m.dropped).toEqual([]);
+    for (const id of allIds(m)) expect(['bodyweight', 'band']).toContain(getExercise(id).loadType);
+  });
+
+  it('drops exercises with no substitute and notes them', () => {
+    const bw = { ...HOME_DEFAULT, gymType: 'custom' as const, available: ['bodyweight'] as Equipment[] };
+    const m = gen({ daysPerWeek: 3, equipment: bw });
+    expect(m.dropped).toContain('row');
+    expect(m.sessions.every((s) => s.exercises.length > 0)).toBe(true);
+  });
+
+  it('default equipment gives the same plan as no equipment', () => {
+    const a = gen();
+    const b = gen({ equipment: DEFAULT_EQUIPMENT });
+    expect(b.sessions).toEqual(a.sessions);
+    expect(b.substitutions).toEqual({});
+  });
+
+  it('maps swaps and added exercises through the equipment too', () => {
+    const days = buildDays(3, { ...EMPTY_ADJUSTMENTS, swaps: { row: 'pulldown' }, added: ['leg_curl'] }, HOME_DEFAULT);
+    expect(days.flat()).not.toContain('pulldown');
+    expect(days.flat()).not.toContain('leg_curl');
+    expect(days.flat()).toContain('db_leg_curl');
+  });
+});
+
+describe('swapPlanned', () => {
+  const pe = { exerciseId: 'bench', scheme: 'dup' as const, sets: 3, repMin: 6, repMax: 8, targetRir: 2, reasons: [] };
+  it('accessory swaps use double progression, main-for-main keeps the scheme', () => {
+    expect(swapPlanned(pe, 'db_bench')).toMatchObject({ exerciseId: 'db_bench', scheme: 'dp', sets: 3, repMin: 6 });
+    expect(swapPlanned(pe, 'cg_bench').scheme).toBe('dup');
+    expect(swapPlanned(pe, 'db_bench').reasons).toEqual(['Swapped in for Bench Press']);
   });
 });

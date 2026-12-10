@@ -1,0 +1,167 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import path from 'node:path';
+
+const OUT = path.resolve('design/screens-v2');
+const SEED = path.resolve('e2e/seed-backup.json');
+const FITRPG = path.resolve('src/data/importers/fixtures/iron-ledger-export.json');
+const violations: string[] = [];
+
+async function shot(page: Page, name: string, theme: string, fullPage = true) {
+  await page.waitForTimeout(250);
+  const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+  for (const v of axe.violations) violations.push(`${theme}/${name}: ${v.id} (${v.impact}) ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`);
+  await page.screenshot({ path: `${OUT}/${name}-${theme}.png`, fullPage });
+}
+
+const btn = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`every screen, ${theme}`, async ({ browser }) => {
+    const ctx = await browser.newContext({ colorScheme: theme, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+    const page = await ctx.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto('./');
+
+    // Onboarding
+    await shot(page, '01-onboarding-welcome', theme);
+    await btn(page, 'Get started').click();
+    for (const g of await page.getByRole('group').all()) await g.getByRole('button', { name: 'No', exact: true }).click();
+    await page.getByLabel('I understand and accept').check();
+    await shot(page, '02-onboarding-safety', theme);
+    await btn(page, 'Continue').click();
+    await page.getByRole('radio', { name: /Balanced/ }).click();
+    await shot(page, '03-onboarding-goals', theme);
+    await btn(page, 'Continue').click();
+    await shot(page, '04-onboarding-equipment', theme);
+    await page.getByRole('radio', { name: /Home gym/ }).click();
+    await shot(page, '04b-onboarding-equipment-home', theme);
+    await page.getByRole('radio', { name: /Commercial gym/ }).click();
+    await btn(page, 'Continue').click();
+    await page.getByRole('radio', { name: /1–3 years/ }).click();
+    await shot(page, '05-onboarding-about', theme);
+    await btn(page, 'Continue').click();
+    await shot(page, '06-onboarding-baseline', theme);
+    await page.getByRole('radio', { name: /Import history from FitRPG/ }).click();
+    await page.locator('input[type=file]').setInputFiles(FITRPG);
+    await expect(page.getByTestId('il-preview')).toBeVisible();
+    await expect(page.getByText(/not matched/)).toBeVisible();
+    await shot(page, '06b-onboarding-import', theme);
+    await page.getByRole('radio', { name: /I know a recent set/ }).click();
+    await btn(page, 'Build my plan').click();
+    await expect(page.getByRole('heading', { name: 'Your plan is ready' })).toBeVisible();
+    await shot(page, '07-onboarding-plan', theme);
+    await btn(page, 'Start training').click();
+
+    // Today
+    await expect(btn(page, /Start session/)).toBeEnabled();
+    await shot(page, '10-today', theme);
+    await page.getByRole('group', { name: 'Readiness' }).getByRole('button', { name: /Low/ }).click();
+    await shot(page, '11-today-light-day', theme);
+
+    // Session
+    await btn(page, /Start session/).click();
+    await expect(btn(page, /Log set 1/)).toBeVisible();
+    await shot(page, '20-session', theme, false);
+    await btn(page, /Swap/).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await shot(page, '21-session-swap', theme, false);
+    // Second step: scope, defaulting to today only.
+    await page.getByRole('dialog').getByRole('button', { name: /^Use / }).first().click();
+    await expect(page.getByRole('radio', { name: /Today only/ })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radio', { name: /For the rest of this cycle/ })).toHaveAttribute('aria-checked', 'false');
+    await shot(page, '21b-session-swap-scope', theme, false);
+    await page.getByRole('dialog').getByRole('button', { name: 'Swap', exact: true }).click();
+    await expect(page.getByText(/for today/)).toBeVisible();
+    await btn(page, /Log set 1/).click();
+    await expect(page.getByRole('timer')).toBeVisible();
+    await shot(page, '22-session-rest', theme, false);
+    await btn(page, 'Skip').click();
+    // Swap is hidden once a set of this exercise is logged (logged sets stay with their exercise).
+    await expect(btn(page, /Log set 2/)).toBeVisible();
+    await expect(btn(page, 'Swap')).toHaveCount(0);
+    await btn(page, /Increase weight/).click();
+    await btn(page, /Increase weight/).click();
+    await btn(page, /Increase weight/).click();
+    await btn(page, /Increase weight/).click();
+    await btn(page, /Increase weight/).click();
+    await btn(page, /Log set 2/).click();
+    if (await page.getByRole('dialog').isVisible()) {
+      await shot(page, '23-session-override', theme, false);
+      await btn(page, /^Use /).click();
+    }
+    await page.waitForTimeout(700);
+    if (await btn(page, 'Skip').isVisible()) await btn(page, 'Skip').click();
+    await btn(page, /Flag pain/).click();
+    await shot(page, '24-session-pain', theme, false);
+    await page.keyboard.press('Escape');
+    await btn(page, 'Finish').click();
+    await shot(page, '25-session-finish-confirm', theme, false);
+    await page.getByRole('dialog').getByRole('button', { name: 'Finish session' }).click();
+    await expect(page.getByRole('heading', { name: 'Session done' })).toBeVisible();
+    await shot(page, '26-session-summary', theme);
+    await btn(page, 'Done').click();
+
+    // Load a richer history, then the tabs
+    await page.goto('./#/settings');
+    await shot(page, '40-settings', theme);
+    await page.getByRole('button', { name: /Equipment and weights/ }).click();
+    await page.getByRole('radio', { name: /Home gym/ }).click();
+    await shot(page, '41-settings-equipment', theme);
+    await btn(page, 'Back to settings').click();
+    await page.getByRole('button', { name: /Backup and data/ }).click();
+    await page.getByLabel('Import backup').setInputFiles(SEED);
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await shot(page, '42-settings-import-preview', theme, false);
+    await btn(page, 'Replace everything').click();
+    await expect(page.getByText('Import complete')).toBeVisible();
+    await expect(page.getByText('Import complete')).toBeHidden({ timeout: 10_000 }); // the screen remounts after an import
+    await page.getByLabel('Import from FitRPG / Iron Ledger').setInputFiles(FITRPG);
+    await expect(page.getByTestId('il-preview')).toBeVisible();
+    await shot(page, '43-settings-import-fitrpg', theme, false);
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+    await btn(page, 'Back to settings').click();
+
+    await page.goto('./#/today');
+    await page.reload();
+    await expect(btn(page, /Start session/)).toBeVisible();
+    await shot(page, '12-today-with-history', theme);
+    // Strict cap: a lift held at max reps shows the "outgrown" hint linking to Settings -> Equipment.
+    const hint = page.getByTestId('outgrown-hint');
+    await expect(hint).toBeVisible();
+    await expect(hint).toContainText("You've outgrown this weight");
+    await expect(hint.getByRole('button', { name: 'Edit equipment' })).toBeVisible();
+    await hint.scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy(0, 120));
+    await shot(page, '13-today-outgrown-hint', theme, false);
+    await page.goto('./#/cycle');
+    await expect(page.getByRole('heading', { name: 'Your cycle' })).toBeVisible();
+    await shot(page, '30-cycle', theme);
+    await page.goto('./#/progress');
+    await expect(page.getByRole('heading', { name: 'Progress' })).toBeVisible();
+    await shot(page, '35-progress', theme);
+
+    // Review
+    await page.goto('./#/cycle');
+    await btn(page, /End this cycle early/).click();
+    await btn(page, 'Review now').click();
+    await expect(page.getByRole('heading', { name: 'Report card' })).toBeVisible();
+    await shot(page, '50-review-report', theme);
+    await btn(page, 'Continue').click();
+    await shot(page, '51-review-findings', theme);
+    await btn(page, 'Continue').click();
+    await shot(page, '52-review-changes', theme);
+    await btn(page, 'Continue').click();
+    await shot(page, '53-review-confirm', theme);
+
+    expect(errors).toEqual([]);
+    await ctx.close();
+  });
+}
+
+test.afterAll(() => {
+  if (violations.length) console.log(`axe violations:\n${violations.join('\n')}`);
+  expect(violations).toEqual([]);
+});

@@ -1,8 +1,34 @@
 import Dexie, { type EntityTable } from 'dexie';
+import { DEFAULT_EQUIPMENT } from '../engine';
 import type { LiftState, LoggedSession, Mesocycle } from '../engine';
+import { inferLightDay } from './backup';
 import type { Review, Snapshot, StoredProfile } from './backup';
 
 export const DRAFT_KEY = 'draft';
+export const SETTINGS_KEY = 'settings';
+
+export interface Settings {
+  units: 'kg' | 'lb';
+  theme: 'system' | 'light' | 'dark';
+  /** Default rest in seconds for main lifts and accessories. */
+  restDefaults: { main: number; accessory: number };
+  /** Tone and vibration when the rest timer ends. */
+  sound: boolean;
+  /** Preferred session length in minutes (asked at onboarding). */
+  sessionMinutes: number;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  units: 'kg', theme: 'system', restDefaults: { main: 150, accessory: 90 }, sound: true, sessionMinutes: 60,
+};
+
+const STORES = {
+  kv: 'key',
+  mesocycles: 'id, status, index',
+  logs: 'id, mesoId, plannedSessionId, date',
+  lifts: 'exerciseId',
+  reviews: 'id, mesoId',
+};
 
 interface KV {
   key: string;
@@ -18,12 +44,21 @@ export class LiftCycleDB extends Dexie {
 
   constructor(name = 'liftcycle') {
     super(name);
-    this.version(1).stores({
-      kv: 'key',
-      mesocycles: 'id, status, index',
-      logs: 'id, mesoId, plannedSessionId, date',
-      lifts: 'exerciseId',
-      reviews: 'id, mesoId',
+    this.version(1).stores(STORES);
+    // v2: equipment profile (absent = commercial gym defaults) and app settings.
+    this.version(2).stores(STORES).upgrade(async (tx) => {
+      const kv = tx.table<KV, string>('kv');
+      const row = await kv.get('profile');
+      const profile = row?.value as StoredProfile | undefined;
+      if (profile && !profile.equipment) await kv.put({ key: 'profile', value: { ...profile, equipment: DEFAULT_EQUIPMENT } });
+      if (!(await kv.get(SETTINGS_KEY))) await kv.put({ key: SETTINGS_KEY, value: DEFAULT_SETTINGS });
+      // v1 logs have no lightDay flag: readiness <= 2 outside a deload was a light day.
+      const mesos = await tx.table<Mesocycle, string>('mesocycles').toArray();
+      const deloads = new Map(mesos.flatMap((m) => m.sessions.map((s) => [`${m.id}/${s.id}`, s.deload] as const)));
+      await tx.table<LoggedSession, string>('logs').toCollection().modify((l) => {
+        const fixed = inferLightDay(l, deloads.get(`${l.mesoId}/${l.plannedSessionId}`) ?? false);
+        if (fixed.lightDay) l.lightDay = true;
+      });
     });
   }
 }

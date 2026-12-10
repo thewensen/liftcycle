@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  autoregulate, checkOverride, initLiftState, isStalled, prescribe, shouldGraduate, shouldReactiveDeload, updateLiftState,
+  autoregulate, CALIBRATION_LOAD_CAP, checkOverride, initLiftState, isCalibrating, isStalled, MAX_EXTRA_REPS, OUTGROWN_REASON, prescribe, progressedLoad, shouldGraduate,
+  shouldReactiveDeload, updateLiftState,
 } from './progression';
+import { DEFAULT_EQUIPMENT, HOME_DEFAULT, platesFor } from './equipment';
+import { getExercise } from './exercises';
 import type { LiftState, LoggedSet, PlannedExercise, Prescription } from './types';
 
 const NOW = '2027-01-01';
@@ -54,7 +57,8 @@ describe('calibration safety', () => {
     expect(s.workingLoad).toBe(s0.workingLoad);
   });
   it('applies a load sanity cap in prescribe while calibrating', () => {
-    const s: LiftState = { ...base(), e1rm: 1300 };
+    // No baseline: the looser calibration limit applies (with a baseline the strict cap does).
+    const s: LiftState = { ...base(), origin: { track: 'main', baseline: null, at: NOW }, e1rm: 1300 };
     const p = prescribe(dupPlan, s);
     expect(p.load).toBe(150); // 100 * 1.5
     expect(p.reasons.join(' ')).toMatch(/calibration load sanity/);
@@ -81,7 +85,9 @@ describe('prescribe', () => {
   });
   it('does not cap load jumps while calibrating (no baseline)', () => {
     const s: LiftState = { ...initLiftState('bench', 'main', { load: 100, reps: 5 }, NOW), workingLoad: 70, outcomes: ['progress'] };
-    expect(prescribe(dupPlan, s).load).toBe(90);
+    expect(prescribe(dupPlan, { ...s, origin: { ...s.origin!, baseline: null } }).load).toBe(90);
+    // With the baseline kept, calibration is strict: at most +5% on the working load.
+    expect(prescribe(dupPlan, s).load).toBeLessThanOrEqual(70 * 1.05);
   });
   it('calibrates quickly from a light first session without a baseline', () => {
     const s0 = initLiftState('bench', 'main', null, NOW);
@@ -120,9 +126,15 @@ describe('novice linear progression', () => {
     expect(s.outcomes).toEqual(['progress']);
   });
   it('adds 2.5 kg to an upper-body lift', () => {
-    const b = initLiftState('bench', 'novice', { load: 50, reps: 5 }, NOW);
+    // 50 -> 52.5 is exactly the 5% upper-body cap.
+    const b = { ...initLiftState('bench', 'novice', { load: 60, reps: 5 }, NOW), workingLoad: 50 };
     const p = prescribe({ ...lpPlan, exerciseId: 'bench' }, b);
-    expect(updateLiftState(b, p, sets('bench', 40, [5, 5, 5], 2), ctx).workingLoad).toBe(42.5);
+    expect(updateLiftState(b, p, sets('bench', 50, [5, 5, 5], 2), ctx).workingLoad).toBe(52.5);
+    // 40 -> 42.5 would be 6.25%: strict cap holds the load and adds a rep instead.
+    const b40 = { ...b, workingLoad: 40 };
+    const s40 = updateLiftState(b40, prescribe({ ...lpPlan, exerciseId: 'bench' }, b40), sets('bench', 40, [5, 5, 5], 2), ctx);
+    expect(s40.workingLoad).toBe(40);
+    expect(s40.extraReps).toBe(1);
   });
   it('does not progress when a set reaches failure (RIR 0)', () => {
     const s = updateLiftState(start, plan, sets('squat', 80, [5, 5, 5], 0), ctx);
@@ -174,23 +186,31 @@ describe('graduation', () => {
 });
 
 describe('double progression', () => {
-  const start: LiftState = { ...initLiftState('curl', 'main', null, NOW), workingLoad: 12 };
+  const start: LiftState = { ...initLiftState('curl', 'main', null, NOW), workingLoad: 8 };
   const plan = prescribe(dpPlan, start);
-  it('adds one increment when all sets hit the top of the range at target RIR', () => {
-    expect(updateLiftState(start, plan, sets('curl', 12, [12, 12, 12], 1), ctx).workingLoad).toBe(13);
+  it('adds one increment when all sets hit the top of the range at target RIR (within the cap)', () => {
+    // 20 -> 21 kg is exactly 5%; needs a rack with 1 kg steps there.
+    const fine = { ...DEFAULT_EQUIPMENT, dumbbells: { step: 1, max: 50 } };
+    const s20 = { ...start, workingLoad: 20 };
+    expect(updateLiftState(s20, prescribe(dpPlan, s20, {}, fine), sets('curl', 20, [12, 12, 12], 1), ctx, fine).workingLoad).toBe(21);
+  });
+  it('holds an 8 kg dumbbell (8 -> 9 is 12.5%) and adds a rep instead', () => {
+    const s = updateLiftState(start, plan, sets('curl', 8, [12, 12, 12], 1), ctx);
+    expect(s.workingLoad).toBe(8);
+    expect(s.extraReps).toBe(1);
   });
   it('holds load inside the range', () => {
-    const s = updateLiftState(start, plan, sets('curl', 12, [12, 11, 10], 1), ctx);
-    expect(s.workingLoad).toBe(12);
+    const s = updateLiftState(start, plan, sets('curl', 8, [12, 11, 10], 1), ctx);
+    expect(s.workingLoad).toBe(8);
     expect(s.missStreak).toBe(0);
   });
   it('holds when top reps are made below the target RIR', () => {
-    expect(updateLiftState(start, plan, sets('curl', 12, [12, 12, 12], 0), ctx).workingLoad).toBe(12);
+    expect(updateLiftState(start, plan, sets('curl', 8, [12, 12, 12], 0), ctx).workingLoad).toBe(8);
   });
   it('resets 5% after two sessions below the range', () => {
-    const s1 = updateLiftState(start, plan, sets('curl', 12, [9, 8, 8], 0), ctx);
-    const s2 = updateLiftState(s1, plan, sets('curl', 12, [9, 8, 8], 0), ctx);
-    expect(s2.workingLoad).toBe(11);
+    const s1 = updateLiftState(start, plan, sets('curl', 8, [9, 8, 8], 0), ctx);
+    const s2 = updateLiftState(s1, plan, sets('curl', 8, [9, 8, 8], 0), ctx);
+    expect(s2.workingLoad).toBe(7);
     expect(s2.resets).toBe(1);
   });
 });
@@ -283,5 +303,187 @@ describe('stalls and reactive deloads', () => {
     expect(shouldReactiveDeload({ stalledLifts: 0, recentReadiness: [4, 2, 1, 2], painFlaggedExercises: 0 }).deload).toBe(true);
     expect(shouldReactiveDeload({ stalledLifts: 0, recentReadiness: [], painFlaggedExercises: 2 }).deload).toBe(true);
     expect(shouldReactiveDeload({ stalledLifts: 1, recentReadiness: [2, 2, 3], painFlaggedExercises: 1 }).deload).toBe(false);
+  });
+});
+
+describe('equipment-aware progression', () => {
+  const BIG_PLATES = { ...DEFAULT_EQUIPMENT, plates: platesFor(2.5) }; // smallest barbell jump 5 kg
+  const ohpLp: PlannedExercise = { ...lpPlan, exerciseId: 'ohp' };
+  const ohp40: LiftState = { ...initLiftState('ohp', 'novice', null, NOW), workingLoad: 40 };
+  const lpCtx = { date: NOW, experienceMonths: 2 };
+
+  it('adds reps instead of a 5 kg jump that would break the cap', () => {
+    const rx = prescribe(ohpLp, ohp40, {}, BIG_PLATES);
+    const s = updateLiftState(ohp40, rx, sets('ohp', 40, [5, 5, 5], 2), lpCtx, BIG_PLATES);
+    expect(s.workingLoad).toBe(40);
+    expect(s.extraReps).toBe(1);
+    expect(s.outcomes).toEqual(['progress']);
+    const next = prescribe(ohpLp, s, {}, BIG_PLATES);
+    expect(next.reps).toBe(6);
+    expect(next.load).toBe(40);
+    expect(next.reasons).toContain('Your smallest jump is 5 kg; adding reps first.');
+  });
+
+  it('never jumps past the cap, even with reps maxed', () => {
+    let s: LiftState = { ...ohp40, extraReps: MAX_EXTRA_REPS };
+    const rx = prescribe(ohpLp, s, {}, BIG_PLATES);
+    expect(rx.reps).toBe(5 + MAX_EXTRA_REPS);
+    s = updateLiftState(s, rx, sets('ohp', 40, [10, 10, 10], 2), lpCtx, BIG_PLATES);
+    expect(s.workingLoad).toBe(40);
+    expect(s.extraReps).toBe(MAX_EXTRA_REPS);
+    expect(s.outcomes).toEqual(['repeat']);
+  });
+
+  it('takes a bigger-than-nominal jump only when it is within the cap', () => {
+    // 100 kg squat, smallest jump 5 kg (5%) <= 7.5% lower-body cap, novice step after a reset is 2.5.
+    const sq: LiftState = { ...initLiftState('squat', 'novice', null, NOW), workingLoad: 100, resets: 1 };
+    const rx = prescribe(lpPlan, sq, {}, BIG_PLATES);
+    expect(updateLiftState(sq, rx, sets('squat', 100, [5, 5, 5], 2), lpCtx, BIG_PLATES).workingLoad).toBe(105);
+    expect(progressedLoad(getExercise('ohp'), BIG_PLATES, 40, 2.5)).toBeNull();
+    // Strict cap: the nominal 2.5 kg step (6.25% of 40) is no longer allowed past the 5% cap.
+    expect(progressedLoad(getExercise('ohp'), DEFAULT_EQUIPMENT, 40, 2.5)).toBeNull();
+    expect(progressedLoad(getExercise('ohp'), DEFAULT_EQUIPMENT, 50, 2.5)).toBe(52.5);
+  });
+
+  it('strict cap: squat 40 -> 45 stays at 40 and adds reps', () => {
+    // 5 kg is 12.5% of 40 (> 7.5% lower-body cap), even though it is the novice step.
+    const sq: LiftState = { ...initLiftState('squat', 'novice', null, NOW), workingLoad: 40 };
+    const rx = prescribe(lpPlan, sq, {}, BIG_PLATES);
+    const s = updateLiftState(sq, rx, sets('squat', 40, [5, 5, 5], 2), lpCtx, BIG_PLATES);
+    expect(s.workingLoad).toBe(40);
+    expect(s.extraReps).toBe(1);
+    expect(prescribe(lpPlan, s, {}, BIG_PLATES)).toMatchObject({ load: 40, reps: 6 });
+  });
+
+  it('strict cap: dumbbells and a 5 kg stack hold the load on lp/dp too', () => {
+    const fiveStack = { ...DEFAULT_EQUIPMENT, stackStep: 5 };
+    expect(progressedLoad(getExercise('leg_press'), fiveStack, 60, 5)).toBeNull(); // 8.3% > 7.5%
+    expect(progressedLoad(getExercise('leg_press'), fiveStack, 80, 5)).toBe(85); // 6.25%
+    expect(progressedLoad(getExercise('curl'), HOME_DEFAULT, 14, 2)).toBeNull(); // 14.3%
+    const lp: LiftState = { ...initLiftState('leg_press', 'main', null, NOW), workingLoad: 60 };
+    const plan = { ...dpPlan, exerciseId: 'leg_press' };
+    const s = updateLiftState(lp, prescribe(plan, lp, {}, fiveStack), sets('leg_press', 60, [12, 12, 12], 1), ctx, fiveStack);
+    expect(s.workingLoad).toBe(60);
+  });
+
+  it('shows the outgrown hint once a held lift reaches max reps, and keeps holding', () => {
+    let s: LiftState = { ...initLiftState('squat', 'novice', null, NOW), workingLoad: 40 };
+    for (let i = 0; i < MAX_EXTRA_REPS; i++) {
+      expect(prescribe(lpPlan, s, {}, BIG_PLATES).reasons).not.toContain(OUTGROWN_REASON);
+      const rx = prescribe(lpPlan, s, {}, BIG_PLATES);
+      s = updateLiftState(s, rx, sets('squat', 40, Array(3).fill(rx.reps), 2), lpCtx, BIG_PLATES);
+    }
+    const rx = prescribe(lpPlan, s, {}, BIG_PLATES);
+    expect(rx.reasons).toContain(OUTGROWN_REASON);
+    expect(rx.load).toBe(40);
+    s = updateLiftState(s, rx, sets('squat', 40, Array(3).fill(rx.reps), 2), lpCtx, BIG_PLATES);
+    expect(s.workingLoad).toBe(40);
+    // e1RM lifts: held at the cap with reps at the top of the range.
+    const db: LiftState = {
+      ...initLiftState('db_bench', 'main', null, NOW), workingLoad: 14, e1rm: 30, e1rmHistory: [1, 2, 3].map((i) => ({ date: `d${i}`, value: 30 })),
+    };
+    expect(prescribe({ ...dupPlan, exerciseId: 'db_bench' }, db, {}, HOME_DEFAULT).reasons).toContain(OUTGROWN_REASON);
+  });
+
+  it('a reset drops the added reps before the load', () => {
+    const s0: LiftState = { ...ohp40, extraReps: 2, missStreak: 1 };
+    const rx = prescribe(ohpLp, s0, {}, BIG_PLATES);
+    const s = updateLiftState(s0, rx, sets('ohp', 40, [5, 4, 4], 2), lpCtx, BIG_PLATES);
+    expect(s.extraReps).toBe(0);
+    expect(s.workingLoad).toBe(40);
+    const s2 = updateLiftState({ ...s, missStreak: 1 }, prescribe(ohpLp, s, {}, BIG_PLATES), sets('ohp', 40, [3, 3, 3], 2), lpCtx, BIG_PLATES);
+    expect(s2.workingLoad).toBe(35); // 90% of 40 = 36, floored to what the plates allow
+  });
+
+  it('bodyweight exercises progress by reps only', () => {
+    const plan: PlannedExercise = { exerciseId: 'push_up', scheme: 'dp', sets: 3, repMin: 10, repMax: 15, targetRir: 1, reasons: [] };
+    const s0 = initLiftState('push_up', 'main', null, NOW);
+    expect(s0.workingLoad).toBe(0);
+    const rx = prescribe(plan, s0);
+    const s = updateLiftState(s0, rx, sets('push_up', 0, [15, 15, 15], 1), ctx);
+    expect(s.extraReps).toBe(1);
+    const rx2 = prescribe(plan, s);
+    expect(rx2.load).toBe(0);
+    expect(rx2.repMax).toBe(16);
+    expect(rx2.reasons).toContain('No added weight on this exercise: progress by adding reps.');
+  });
+
+  it('stops at the heaviest dumbbell and adds reps', () => {
+    const home = { ...DEFAULT_EQUIPMENT, dumbbells: { step: 2, max: 20 } };
+    const s0: LiftState = { ...initLiftState('curl', 'main', null, NOW), workingLoad: 20 };
+    const rx = prescribe(dpPlan, s0, {}, home);
+    const s = updateLiftState(s0, rx, sets('curl', 20, [12, 12, 12], 1), ctx, home);
+    expect(s.workingLoad).toBe(20);
+    expect(prescribe(dpPlan, s, {}, home).reasons).toContain('This is the heaviest weight your equipment allows: adding reps.');
+  });
+
+  it('e1RM lifts hold the load and add reps when the cap allows no jump', () => {
+    const b: LiftState = {
+      ...initLiftState('bench', 'main', null, NOW), workingLoad: 40, e1rm: 60,
+      e1rmHistory: [1, 2, 3].map((i) => ({ date: `d${i}`, value: 60 })),
+    };
+    const rx = prescribe(dupPlan, b, {}, BIG_PLATES);
+    expect(rx.load).toBe(40);
+    expect(rx.reps).toBe(8); // capped at the top of the range
+    expect(rx.reasons).toContain('Your smallest jump is 5 kg; adding reps first.');
+    // With microplates the normal 5% cap is loadable: 40 * 1.05 = 42.
+    expect(prescribe(dupPlan, b, {}, { ...DEFAULT_EQUIPMENT, microplates: true }).load).toBe(42);
+  });
+
+  it('e1RM hold-and-add-reps path also covers dumbbells and a 5 kg stack (cap <= working)', () => {
+    const settled = (id: string, workingLoad: number, e1rm: number): LiftState => ({
+      ...initLiftState(id, 'main', null, NOW), workingLoad, e1rm, e1rmHistory: [1, 2, 3].map((i) => ({ date: `d${i}`, value: e1rm })),
+    });
+    // Dumbbells in 2 kg steps: 14 kg x 1.05 = 14.7 floors back to 14, so the load holds.
+    const db = prescribe({ ...dupPlan, exerciseId: 'db_bench' }, settled('db_bench', 14, 30), {}, HOME_DEFAULT);
+    expect(db.load).toBe(14);
+    expect(db.reps).toBe(8);
+    expect(db.reasons).toContain('Your smallest jump is 2 kg; adding reps first.');
+    // 5 kg stack: 60 kg x 1.075 = 64.5 floors back to 60.
+    const stack = { ...DEFAULT_EQUIPMENT, stackStep: 5 };
+    const lp = prescribe({ ...dupPlan, exerciseId: 'leg_press', repMin: 8, repMax: 12 }, settled('leg_press', 60, 120), {}, stack);
+    expect(lp.load).toBe(60);
+    expect(lp.reps).toBe(12);
+    expect(lp.reasons).toContain('Your smallest jump is 5 kg; adding reps first.');
+  });
+
+  it('calibration with a baseline: baseline 60 kg plus a strong first session stays within the cap', () => {
+    const plan = { ...dupPlan, exerciseId: 'squat' };
+    let s = initLiftState('squat', 'main', { load: 60, reps: 5, rir: 2 }, NOW);
+    expect(isCalibrating(s)).toBe(true);
+    let prev = s.workingLoad;
+    for (let i = 0; i < 3; i++) {
+      const rx = prescribe(plan, s);
+      expect(rx.load).toBeLessThanOrEqual(prev * 1.075 + 1e-9);
+      // A very strong session: every set with 5 reps in the tank.
+      s = updateLiftState(s, rx, sets('squat', rx.load, [rx.reps + 4, rx.reps + 4, rx.reps + 4], 5), ctx);
+      prev = s.workingLoad;
+    }
+    const upper = initLiftState('bench', 'main', { load: 60, reps: 5, rir: 2 }, NOW);
+    const s1 = updateLiftState(upper, prescribe(dupPlan, upper), sets('bench', 60, [12, 12, 12], 5), ctx);
+    expect(prescribe(dupPlan, s1).load).toBeLessThanOrEqual(60 * 1.05 + 1e-9);
+  });
+
+  it('calibration without any baseline keeps the looser limit (estimates come from logged sets)', () => {
+    // First logged session estimated a much higher max than the light working load.
+    const s1: LiftState = { ...initLiftState('bench', 'main', null, NOW), workingLoad: 40, e1rm: 80, e1rmHistory: [{ date: NOW, value: 80 }] };
+    expect(isCalibrating(s1)).toBe(true);
+    const rx = prescribe(dupPlan, s1);
+    expect(rx.load).toBeGreaterThan(40 * 1.05);
+    expect(rx.load).toBeLessThanOrEqual(40 * CALIBRATION_LOAD_CAP + 1e-9);
+  });
+
+  it('re-snaps old loads to new equipment and snaps deloads', () => {
+    const s: LiftState = { ...ohp40, workingLoad: 42.5 };
+    expect(prescribe(ohpLp, s, {}, BIG_PLATES).load).toBe(40);
+    expect(prescribe(ohpLp, { ...s, workingLoad: 60 }, { deload: true }, BIG_PLATES).load).toBe(50); // 52.5 -> 50
+  });
+
+  it('autoregulation snaps and never offers a jump past the cap', () => {
+    const t = { exerciseId: 'ohp', load: 40, reps: 5, targetRir: 2 };
+    expect(autoregulate(t, { reps: 5, rir: 5 }, BIG_PLATES).kind).toBe('none');
+    expect(autoregulate(t, { reps: 5, rir: 5 }, { ...DEFAULT_EQUIPMENT, microplates: true })).toMatchObject({ kind: 'offer_up', load: 41 });
+    expect(autoregulate(t, { reps: 3, rir: 0 }, BIG_PLATES)).toMatchObject({ kind: 'down', load: 35 });
+    expect(autoregulate({ ...t, exerciseId: 'push_up', load: 0 }, { reps: 3 }).load).toBe(0);
   });
 });
