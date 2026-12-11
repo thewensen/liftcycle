@@ -11,7 +11,7 @@ import type { IronLedgerImport } from '../data/importers/ironLedger';
 import { IronLedgerPreview } from './IronLedgerPreview';
 import { PriorityPicker } from './PriorityPicker';
 import { RebuildSheet, StalePlanNotice } from './RebuildSheet';
-import { BackupError, getEquipment, logsToCsv, mergeSnapshots, parseBackup, toBackup } from '../data/backup';
+import { BackupError, getEquipment, logsToCsv, mergeSnapshots, parseBackup, runsToCsv, toBackup } from '../data/backup';
 import type { BackupFile, MergeSummary, StoredProfile } from '../data/backup';
 import type { Settings as AppSettings } from '../data/db';
 import { getMeta, readSnapshot, setMeta, writeSnapshot } from '../data/db';
@@ -103,6 +103,9 @@ export function Settings({ settings, onChanged, onReview }: { settings: AppSetti
           <Segmented label="Rest for other exercises" value={settings.restDefaults.accessory} options={[60, 90, 120].map((s) => ({ value: s, label: `${s} s` }))} onChange={(accessory) => save({ restDefaults: { ...settings.restDefaults, accessory } })} />
           <label className="check card mt16"><input type="checkbox" checked={settings.generalWarmup} onChange={(e) => save({ generalWarmup: e.target.checked })} /><span>Show the general warm-up at the start of each session (ramp-up sets stay)</span></label>
           <label className="check card mt16"><input type="checkbox" checked={settings.sound} onChange={(e) => save({ sound: e.target.checked })} /><span>Sound and vibration when rest ends</span></label>
+          <h3 className="mt16">Run timer cues</h3>
+          <label className="check card"><input type="checkbox" checked={settings.runBeep} onChange={(e) => save({ runBeep: e.target.checked })} /><span>Beep at each run and walk change, and for the last 3 seconds</span></label>
+          <label className="check card mt8"><input type="checkbox" checked={settings.runVibrate} onChange={(e) => save({ runVibrate: e.target.checked })} /><span>Vibrate at each change (where the phone supports it)</span></label>
         </div>
         {goalSheet && (
           <Sheet title={`Switch to ${goalBlend(goalSheet)}?`} onClose={() => setGoalSheet(null)} actions={<>
@@ -123,7 +126,7 @@ export function Settings({ settings, onChanged, onReview }: { settings: AppSetti
       <h1>Settings</h1>
       <p className="eyebrow group-title">Training</p>
       <Card flush><ul className="list">
-        <Row label="Goals, days and rest timer" value={goalBlend(profile.goals)} onClick={() => setPage('training')} />
+        <Row label="Goals, days and timers" value={goalBlend(profile.goals)} onClick={() => setPage('training')} />
         <Row label="Equipment and weights" value={eq.gymType === 'commercial' ? 'Commercial gym' : eq.gymType === 'home' ? 'Home gym' : 'Custom'} onClick={() => setPage('equipment')} />
       </ul></Card>
       {stale && <StalePlanNotice onRebuild={() => setRebuild(true)} />}
@@ -271,6 +274,7 @@ function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () =
         <p className="muted">All data stays on this phone. Clearing browser data or losing your phone deletes it, so back up regularly.</p>
         <Button variant="primary" block onClick={exportJson}>Export backup</Button>
         <Button block onClick={async () => shareOrDownload(`liftcycle-sets-${new Date().toISOString().slice(0, 10)}.csv`, logsToCsv((await readSnapshot(db)).logs), 'text/csv')}>Export sets (CSV)</Button>
+        <Button block onClick={async () => shareOrDownload(`liftcycle-runs-${new Date().toISOString().slice(0, 10)}.csv`, runsToCsv((await readSnapshot(db)).runs ?? []), 'text/csv')}>Export runs (CSV)</Button>
         <label className="btn block">Import backup<input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => pick(e.target.files?.[0])} /></label>
         {error && <Notice tone="danger" title="Couldn't import that file" role="alert">{error}</Notice>}
       </Card>
@@ -294,6 +298,7 @@ function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () =
           <ul className="list muted num">
             <li className="row between" style={{ minHeight: 40 }}><span>Sessions</span><b>{pending.file.logs.length}</b></li>
             <li className="row between" style={{ minHeight: 40 }}><span>Cycles</span><b>{pending.file.mesocycles.length}</b></li>
+            <li className="row between" style={{ minHeight: 40 }}><span>Runs</span><b>{pending.file.runs?.length ?? 0}</b></li>
             {dates.length > 0 && <li className="row between" style={{ minHeight: 40 }}><span>Dates</span><b>{fmtDate(dates[0])} – {fmtDate(dates[dates.length - 1])}</b></li>}
             <li className="row between" style={{ minHeight: 40 }}><span>New records</span><b>{pending.summary.added}</b></li>
             <li className="row between" style={{ minHeight: 40 }}><span>Newer in the file</span><b>{pending.summary.updated}</b></li>

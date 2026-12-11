@@ -15,6 +15,8 @@ import { extraRepsNote, setsReps } from './copy';
 import { newDraft } from './session/draft';
 import type { Draft } from './session/draft';
 import { daysAgo, useUnits } from './util';
+import { NextRunCard } from './runs/Runs';
+import type { RunDraft } from '../data/app';
 
 const FACES = [
   { v: 1, label: 'Rough' }, { v: 2, label: 'Low' }, { v: 3, label: 'OK' }, { v: 4, label: 'Good' }, { v: 5, label: 'Great' },
@@ -25,8 +27,8 @@ const NUDGE_KEY = 'backupNudgeUntil';
 const minutesFor = (rx: Prescription[], warmMinutes: number) => Math.round((warmMinutes + rx.reduce((a, p) => a + p.sets, 0) * 2.5) / 5) * 5;
 
 /** Today (spec 3.2). */
-export function Today({ draft, onStart, onReview, onChanged }: {
-  draft: Draft | null; onStart: (d: Draft) => void; onReview: () => void; onChanged: () => void;
+export function Today({ draft, onStart, onReview, onChanged, onRun }: {
+  draft: Draft | null; onStart: (d: Draft) => void; onReview: () => void; onChanged: () => void; onRun?: (d: RunDraft) => void;
 }) {
   const u = useUnits();
   const [meso, setMeso] = useState<Mesocycle | null>(null);
@@ -164,6 +166,7 @@ export function Today({ draft, onStart, onReview, onChanged }: {
           <p className="muted">See how it went and get a better next cycle.</p>
           <Button variant="primary" size="lg" block className="mt16" onClick={onReview}>See your review</Button>
         </Card>
+        {onRun && <NextRunCard onOpen={onRun} />}
         {backupCard}
         {healthRow}
       </main>
@@ -244,6 +247,7 @@ export function Today({ draft, onStart, onReview, onChanged }: {
           Start session
         </Button>
       </div>
+      {onRun && <NextRunCard onOpen={onRun} />}
 
       <Card className="mt12">
         <h3>Exercises</h3>

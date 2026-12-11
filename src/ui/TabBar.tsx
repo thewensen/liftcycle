@@ -1,10 +1,11 @@
-import { CalendarDays, LineChart, Play, RefreshCw, Settings } from 'lucide-react';
+import { CalendarDays, Footprints, LineChart, Play, RefreshCw, Settings } from 'lucide-react';
 
-export type Tab = 'today' | 'cycle' | 'progress' | 'settings';
+export type Tab = 'today' | 'cycle' | 'runs' | 'progress' | 'settings';
 
 const TABS: { id: Tab; label: string; Icon: typeof CalendarDays }[] = [
   { id: 'today', label: 'Today', Icon: CalendarDays },
   { id: 'cycle', label: 'Cycle', Icon: RefreshCw },
+  { id: 'runs', label: 'Runs', Icon: Footprints },
   { id: 'progress', label: 'Progress', Icon: LineChart },
   { id: 'settings', label: 'Settings', Icon: Settings },
 ];

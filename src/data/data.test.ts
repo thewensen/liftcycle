@@ -206,7 +206,7 @@ describe('import', () => {
   it('migration: a schema v1 backup still parses and imports', async () => {
     expect(JSON.parse(backupV1).schemaVersion).toBe(1);
     const file = parseBackup(backupV1);
-    expect(file.schemaVersion).toBe(4); // upgraded on parse
+    expect(file.schemaVersion).toBe(5); // upgraded on parse
     expect(file.profile!.equipment).toEqual(LEGACY_DEFAULT_EQUIPMENT); // v1 users get commercial-gym defaults (every bar 20 kg, as before)
     const db = freshDb();
     await writeSnapshot(db, file);
@@ -252,12 +252,12 @@ describe('multi-device merge', () => {
 });
 
 describe('schema v2', () => {
-  it('SCHEMA_VERSION is 4', () => expect(SCHEMA_VERSION).toBe(4));
+  it('SCHEMA_VERSION is 5', () => expect(SCHEMA_VERSION).toBe(5));
 
   it('a v2 backup parses, imports and round-trips with its equipment and light day', async () => {
     expect(JSON.parse(backupV2).schemaVersion).toBe(2);
     const file = parseBackup(backupV2);
-    expect(file.schemaVersion).toBe(4); // upgraded on parse; a home gym without machines is unchanged
+    expect(file.schemaVersion).toBe(5); // upgraded on parse; a home gym without machines is unchanged
     expect(file.profile!.equipment!.gymType).toBe('home');
     expect(file.logs[0].lightDay).toBe(true);
     const db = freshDb();
@@ -271,8 +271,8 @@ describe('schema v2', () => {
   });
 
   it('rejects a backup from a newer schema', () => {
-    const v5 = { ...JSON.parse(backupV3), schemaVersion: 5 };
-    expect(() => parseBackup(JSON.stringify(v5))).toThrow(/newer version/);
+    const v6 = { ...JSON.parse(backupV3), schemaVersion: 6 };
+    expect(() => parseBackup(JSON.stringify(v6))).toThrow(/newer version/);
   });
 
   it('Dexie v1 -> v2 upgrade defaults equipment and adds settings', async () => {
@@ -287,7 +287,7 @@ describe('schema v2', () => {
     expect(profile.equipment).toEqual(LEGACY_DEFAULT_EQUIPMENT);
     expect(profile.daysPerWeek).toBe(v1Profile.daysPerWeek);
     expect(await getMeta(db, SETTINGS_KEY)).toEqual(DEFAULT_SETTINGS);
-    expect(db.verno).toBe(4);
+    expect(db.verno).toBe(5);
   });
 
   it('Dexie v2 -> v3 upgrade splits "machines" and leaves the active plan unswapped', async () => {
@@ -319,13 +319,13 @@ describe('schema v2', () => {
     expect(snap!.equipmentSnapshot!.available).not.toContain('smith'); // a home gym only gets what it had
     expect((await db.logs.get('l1'))!.equipment!.available).toEqual(expect.arrayContaining(MACHINES));
     for (const sess of snap!.sessions) for (const e of sess.exercises) expect(canDo(e.exerciseId, eq), e.exerciseId).toBe(true);
-    expect(db.verno).toBe(4);
+    expect(db.verno).toBe(5);
   });
 
   it('a v3 backup parses, imports and round-trips with the new equipment', async () => {
     expect(JSON.parse(backupV3).schemaVersion).toBe(3);
     const file = parseBackup(backupV3);
-    expect(file.schemaVersion).toBe(4);
+    expect(file.schemaVersion).toBe(5);
     expect(file.profile!.equipment!.available).toEqual(expect.arrayContaining(['smith', 'ez_bar', 'm_calf']));
     const db = freshDb();
     await writeSnapshot(db, file);
@@ -360,7 +360,7 @@ describe('schema v2', () => {
   it('a v4 backup (plate inventory, pair counts, bar weights) parses, imports and round-trips', async () => {
     expect(JSON.parse(backupV4).schemaVersion).toBe(4);
     const file = parseBackup(backupV4);
-    expect(file).toEqual(JSON.parse(backupV4));
+    expect(file).toEqual({ ...JSON.parse(backupV4), schemaVersion: 5, runs: [] }); // v4 -> v5 only adds an empty run list
     const eq = file.profile!.equipment!;
     expect(eq.plates[0]).toEqual({ kg: 20, pairs: 1 });
     expect(eq.bars.ez).toBe(7.5);
@@ -398,7 +398,7 @@ describe('schema v2', () => {
     old.close();
     const db = new LiftCycleDB(name);
     const eq = getEquipment(await getProfile(db));
-    expect(db.verno).toBe(4);
+    expect(db.verno).toBe(5);
     expect(eq.plates).toEqual(plateStock([20, 15, 10, 5, 2.5]));
     expect(eq.barWeight).toBe(15);
     expect(eq.bars).toEqual({ ez: 15, smith: 15, trap: 15 });

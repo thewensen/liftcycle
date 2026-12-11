@@ -2,14 +2,15 @@
 import {
   ALL_GROUPS, BACKFILL_SOURCE, backfillCandidates, backfillMarker, blendParams, canDo, currentWeek, gapSessions, matchBackfill, weekStartIso, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
   missingFor, suggestedPriorities, weekVolume, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, substitute, swapPlanned, updateLiftState,
+  nextProgramRun, structureError,
 } from '../engine';
 import type {
   CycleChange, Equipment, EquipmentProfile, Goals, LiftState, MuscleGroup, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
-  BackfillMatch, Track, Weakness,
+  BackfillMatch, RunClock, RunLog, RunProgramRef, RunStructure, Track, Weakness,
 } from '../engine';
 import { getEquipment, mergeSnapshots, replayLiftStates } from './backup';
 import type { MergeSummary, Review, StoredProfile } from './backup';
-import { DEFAULT_SETTINGS, DRAFT_KEY, readSnapshot, SETTINGS_KEY, writeSnapshot } from './db';
+import { DEFAULT_SETTINGS, DRAFT_KEY, readSnapshot, RUN_DRAFT_KEY, SETTINGS_KEY, writeSnapshot } from './db';
 import { convertIronLedger, parseIronLedger, resolveImport } from './importers/ironLedger';
 import type { ImportResolution, IronLedgerImport } from './importers/ironLedger';
 import type { LiftCycleDB, Settings } from './db';
@@ -714,4 +715,70 @@ export async function backfillOffer(db: LiftCycleDB, now: string): Promise<{ gap
   const gaps = gapSessions(meso, logs).length;
   if (!gaps) return { gaps: 0, workouts: 0 };
   return { gaps, workouts: backfillCandidates(all, meso, weekStartIso(meso, logs, now), now).length };
+}
+
+// ---- Runs (Couch-to-5K). Stored in their own table and never read by any lifting code path. ----
+
+/** All run logs, newest first. */
+export async function listRuns(db: LiftCycleDB): Promise<RunLog[]> {
+  return (await db.runs.toArray()).sort((a, b) => (a.date === b.date ? (a.id < b.id ? 1 : -1) : a.date < b.date ? 1 : -1));
+}
+
+/** The next program run after the latest one logged (week 1 run 1 when there are none). */
+export async function nextRun(db: LiftCycleDB): Promise<RunProgramRef> {
+  return nextProgramRun(await db.runs.toArray());
+}
+
+export type RunSaveResult = { ok: true; run: RunLog } | { ok: false; message: string };
+
+/** Validate and save (insert or update) a run log. `updatedAt` is set to `now` so merges keep the newest edit. */
+export async function saveRun(db: LiftCycleDB, run: Omit<RunLog, 'updatedAt'>, now: string): Promise<RunSaveResult> {
+  const err = structureError(run.structure);
+  if (err) return { ok: false, message: err };
+  if (!Number.isFinite(run.durationSecs) || run.durationSecs <= 0 || run.durationSecs > 24 * 3600) return { ok: false, message: 'Enter how long the run took.' };
+  if (run.distanceKm !== undefined && !(run.distanceKm > 0 && run.distanceKm < 200)) return { ok: false, message: 'Distance must be more than 0 km.' };
+  if (run.rpe !== undefined && !(Number.isInteger(run.rpe) && run.rpe >= 1 && run.rpe <= 10)) return { ok: false, message: 'Effort (RPE) is from 1 to 10.' };
+  if (Number.isNaN(Date.parse(run.date))) return { ok: false, message: 'Pick a date.' };
+  const notes = run.notes?.trim() || undefined;
+  const saved: RunLog = { ...run, notes, updatedAt: now };
+  if (notes === undefined) delete saved.notes;
+  await db.runs.put(saved);
+  return { ok: true, run: saved };
+}
+
+/** Delete a run log. Returns it for undo. */
+export async function deleteRun(db: LiftCycleDB, id: string): Promise<RunLog | null> {
+  const run = await db.runs.get(id);
+  if (!run) return null;
+  await db.runs.delete(id);
+  return run;
+}
+
+export async function restoreRun(db: LiftCycleDB, run: RunLog): Promise<void> {
+  await db.runs.put(run);
+}
+
+/** An in-progress run: what is being run and the timestamp clock (null until Start). */
+export interface RunDraft {
+  id: string;
+  planned?: RunProgramRef;
+  structure: RunStructure;
+  clock: RunClock | null;
+  /** ISO time the run was started (the log's date). */
+  startedIso?: string;
+  /** Stopped (or finished): the clock is frozen and the summary is showing. */
+  ended?: boolean;
+}
+
+export async function getRunDraft(db: LiftCycleDB): Promise<RunDraft | null> {
+  const d = (await db.kv.get(RUN_DRAFT_KEY))?.value as RunDraft | undefined;
+  return d && d.structure && Array.isArray(d.structure.blocks) ? d : null;
+}
+
+export async function setRunDraft(db: LiftCycleDB, d: RunDraft): Promise<void> {
+  await db.kv.put({ key: RUN_DRAFT_KEY, value: d });
+}
+
+export async function clearRunDraft(db: LiftCycleDB): Promise<void> {
+  await db.kv.delete(RUN_DRAFT_KEY);
 }

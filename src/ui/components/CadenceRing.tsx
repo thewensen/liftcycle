@@ -9,20 +9,25 @@ const CLS: Record<RingState, string> = { done: 'seg-done', now: 'seg-now', todo:
  * Used as the logo, the Today and Cycle hero, and (single arc, see `RestRing` in RestTimer) the rest timer.
  * Ported from design/theme/theme.js `cadenceRing()`.
  */
-export function CadenceRing({ states, size = 108, stroke = 10, gap = 26, center, label, draw = true }: {
+export function CadenceRing({ states, size = 108, stroke = 10, gap = 26, center, label, draw = true, weights }: {
   states: RingState[]; size?: number; stroke?: number; gap?: number; center?: ReactNode; label: string; draw?: boolean;
+  /** Relative arc lengths (e.g. run phase durations); equal arcs when absent. */
+  weights?: number[];
 }) {
   const n = states.length;
   const R = (size - stroke) / 2;
   const c = size / 2;
-  const seg = (360 - gap) / n;
-  const pad = Math.min(seg * 0.6, (stroke / R) * 57.3 + 3);
+  const w = weights && weights.length === n && weights.every((x) => x > 0) ? weights : states.map(() => 1);
+  const sum = w.reduce((a, x) => a + x, 0);
+  const starts = w.map((_, i) => w.slice(0, i).reduce((a, x) => a + x, 0));
   const pt = (a: number): [number, number] => { const r = ((a - 90) * Math.PI) / 180; return [c + R * Math.cos(r), c + R * Math.sin(r)]; };
   return (
     <svg className="ring" width={size} height={size} viewBox={`0 0 ${size} ${size}`} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
       {states.map((s, i) => {
-        const a0 = gap / 2 + i * seg + pad / 2;
-        const a1 = gap / 2 + (i + 1) * seg - pad / 2;
+        const seg = ((360 - gap) * w[i]) / sum;
+        const pad = Math.min(seg * 0.6, (stroke / R) * 57.3 + 3);
+        const a0 = gap / 2 + ((360 - gap) * starts[i]) / sum + pad / 2;
+        const a1 = a0 + seg - pad;
         const [x0, y0] = pt(a0);
         const [x1, y1] = pt(a1);
         const len = ((a1 - a0) / 360) * 2 * Math.PI * R;
