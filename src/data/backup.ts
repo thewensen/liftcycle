@@ -1,12 +1,14 @@
 // Backup file format and merge logic. Pure functions, no storage access.
 import { BACKFILL_SOURCE, DEFAULT_EQUIPMENT, initLiftState, LEGACY_DEFAULT_EQUIPMENT, migrateLegacyEquipment, migratePlateInventory, prescribe, sanitiseEquipment, swapPlanned, updateLiftState } from '../engine';
-import type { CycleChange, EquipmentProfile, LiftState, LoggedSession, Mesocycle, PlannedSession, Profile, Weakness } from '../engine';
+import { RUN_SOURCES } from '../engine';
+import type { CycleChange, EquipmentProfile, LiftState, LoggedSession, Mesocycle, PlannedSession, Profile, RunLog, Weakness } from '../engine';
 
 /**
+ * v5: run logs (`runs`, Couch-to-5K alongside lifting). Kept apart from lifting logs: they never feed volume, e1RM, progression, weaknesses or replay.
  * v4: plate inventory (`plates` as sizes with optional pair counts) and per-bar weights (`bars`).
  * v3: equipment split (specific machines, Smith, EZ/hex bar, ...) and more exercise ids. v2: profile.equipment, LoggedSession.lightDay.
  */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 /** Equipment for a profile; older profiles without one get commercial-gym defaults. */
 export function getEquipment(profile: Pick<Profile, 'equipment'> | null | undefined): EquipmentProfile {
@@ -35,6 +37,8 @@ export interface Snapshot {
   logs: LoggedSession[];
   lifts: LiftState[];
   reviews: Review[];
+  /** Run logs (schema v5). Optional so older callers and files without runs still work; absent means none. */
+  runs?: RunLog[];
 }
 
 export interface BackupFile extends Snapshot {
@@ -68,10 +72,23 @@ export function parseBackup(text: string): BackupFile {
   if (!isArr(d.mesocycles) || !isArr(d.logs) || !isArr(d.lifts) || !isArr(d.reviews)) {
     throw new BackupError('The backup is incomplete or damaged.');
   }
-  if (!d.mesocycles!.every(hasId('id')) || !d.logs!.every(hasId('id')) || !d.reviews!.every(hasId('id')) || !d.lifts!.every(hasId('exerciseId'))) {
+  if (d.runs !== undefined && !isArr(d.runs)) throw new BackupError('The backup is incomplete or damaged.');
+  if (!d.mesocycles!.every(hasId('id')) || !d.logs!.every(hasId('id')) || !d.reviews!.every(hasId('id')) || !d.lifts!.every(hasId('exerciseId'))
+    || !(d.runs ?? []).every(isRunLog)) {
     throw new BackupError('The backup contains damaged records.');
   }
   return sanitiseBackup(upgradeBackup(d as BackupFile));
+}
+
+const isNum = (x: unknown) => typeof x === 'number' && Number.isFinite(x);
+/** A run record has an id, a date, a duration, a known source and an interval structure. */
+function isRunLog(x: unknown): x is RunLog {
+  if (!hasId('id')(x)) return false;
+  const r = x as Partial<RunLog>;
+  const st = r.structure;
+  return typeof r.date === 'string' && isNum(r.durationSecs) && typeof r.updatedAt === 'string'
+    && (RUN_SOURCES as readonly string[]).includes(r.source as string)
+    && !!st && isNum(st.warmup) && isNum(st.cooldown) && isArr(st.blocks);
 }
 
 /** v1 logs predate `lightDay`: a readiness of 2 or less (outside a deload) was a light day. */
@@ -121,7 +138,11 @@ function upgradeBackup(file: BackupFile): BackupFile {
       logs: f.logs.map((l) => (l.equipment ? { ...l, equipment: up(l.equipment) } : l)),
     };
   }
-  return f;
+  if (f.schemaVersion < 5) {
+    // v4 -> v5: run logs were added; an older file has none.
+    f = { ...f, schemaVersion: 5, runs: f.runs ?? [] };
+  }
+  return { ...f, runs: f.runs ?? [] };
 }
 
 export interface MergeSummary {
@@ -178,6 +199,8 @@ export function mergeSnapshots(local: Snapshot, incoming: Snapshot): { result: S
   const logs = mergeBy(local.logs, incoming.logs, (l) => l.id, summary);
   const lifts = mergeBy(local.lifts, incoming.lifts, (l) => l.exerciseId, summary);
   const reviews = mergeBy(local.reviews, incoming.reviews, (r) => r.id, summary);
+  // Runs: union by id, newest wins. They are separate from lifting logs, so replay below never sees them.
+  const runs = mergeBy(local.runs ?? [], incoming.runs ?? [], (r) => r.id, summary);
 
   const active = mesocycles.filter((m) => m.status === 'active').sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
   const fixed = mesocycles.map((m) => {
@@ -191,7 +214,7 @@ export function mergeSnapshots(local: Snapshot, incoming: Snapshot): { result: S
   let profile = local.profile;
   if (incoming.profile && (!profile || incoming.profile.updatedAt > profile.updatedAt)) profile = incoming.profile;
 
-  return { result: { profile, mesocycles: fixed, logs, lifts: replayLiftStates(lifts, logs, fixed, profile), reviews }, summary };
+  return { result: { profile, mesocycles: fixed, logs, lifts: replayLiftStates(lifts, logs, fixed, profile), reviews, runs }, summary };
 }
 
 const MONTH_MS = 30.44 * 24 * 3600 * 1000;
@@ -244,6 +267,19 @@ export function logsToCsv(logs: LoggedSession[]): string {
     for (const s of l.sets) {
       rows.push([l.date, l.plannedSessionId, s.exerciseId, s.load, s.reps, s.rir ?? '', s.warmup ? 1 : 0, s.pain ? 1 : 0].join(','));
     }
+  }
+  return rows.join('\n');
+}
+
+const csvText = (s: string | undefined) => (s ? `"${s.replace(/"/g, '""')}"` : '');
+
+/** CSV of all run logs (a separate file from the lifting sets: the columns differ). */
+export function runsToCsv(runs: RunLog[]): string {
+  const rows = ['date,program_week,program_run,warmup_s,intervals,cooldown_s,duration_s,distance_km,rpe,source,notes'];
+  for (const r of [...runs].sort((a, b) => (a.date < b.date ? -1 : 1))) {
+    const intervals = r.structure.blocks.map((b) => `${b.reps}x(${b.run}s run+${b.walk}s walk)`).join(' ');
+    rows.push([r.date, r.planned?.week ?? '', r.planned?.run ?? '', r.structure.warmup, intervals, r.structure.cooldown, r.durationSecs,
+      r.distanceKm ?? '', r.rpe ?? '', r.source, csvText(r.notes)].join(','));
   }
   return rows.join('\n');
 }

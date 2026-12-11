@@ -1,6 +1,7 @@
 import { LucideProvider } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { getProfile, getSettings } from './data/app';
+import { getProfile, getRunDraft, getSettings } from './data/app';
+import type { RunDraft } from './data/app';
 import { DEFAULT_SETTINGS, DRAFT_KEY, getMeta } from './data/db';
 import type { Settings as AppSettings } from './data/db';
 import { db } from './data/instance';
@@ -9,6 +10,8 @@ import { Cycle } from './ui/Cycle';
 import { Onboarding } from './ui/onboarding/Onboarding';
 import { Progress } from './ui/Progress';
 import { Review } from './ui/Review';
+import { Runs } from './ui/runs/Runs';
+import { RunScreen } from './ui/runs/RunScreen';
 import { Session } from './ui/session/Session';
 import { Summary } from './ui/session/Summary';
 import type { SummaryData } from './ui/session/Summary';
@@ -22,9 +25,9 @@ import { UnitsContext, unitsApi } from './ui/util';
 
 type View =
   | { kind: 'loading' } | { kind: 'onboarding' } | { kind: 'tab' }
-  | { kind: 'session'; draft: Draft } | { kind: 'summary'; data: SummaryData } | { kind: 'review' };
+  | { kind: 'session'; draft: Draft } | { kind: 'summary'; data: SummaryData } | { kind: 'review' } | { kind: 'run'; draft: RunDraft };
 
-const TABS: Tab[] = ['today', 'cycle', 'progress', 'settings'];
+const TABS: Tab[] = ['today', 'cycle', 'runs', 'progress', 'settings'];
 const tabFromHash = (): Tab => {
   const t = location.hash.replace(/^#\/?/, '') as Tab;
   return TABS.includes(t) ? t : 'today';
@@ -51,17 +54,19 @@ export function App() {
   const [key, setKey] = useState(0);
 
   const refresh = useCallback(async () => {
-    const [profile, s, d] = await Promise.all([getProfile(db), getSettings(db), getMeta<Draft>(db, DRAFT_KEY)]);
+    const [profile, s, d, run] = await Promise.all([getProfile(db), getSettings(db), getMeta<Draft>(db, DRAFT_KEY), getRunDraft(db)]);
     setSettings(s);
     applyTheme(s.theme);
     setDraft(d ? normaliseDraft(d) : null);
     setKey((k) => k + 1);
-    setView((v) => (!profile ? { kind: 'onboarding' } : v.kind === 'loading' || v.kind === 'onboarding' ? { kind: 'tab' } : v));
+    // A run that was going when the app was closed or refreshed opens straight back on the timer.
+    const live = run?.clock && !run.ended ? run : null;
+    setView((v) => (!profile ? { kind: 'onboarding' } : v.kind === 'loading' && live ? { kind: 'run', draft: live } : v.kind === 'loading' || v.kind === 'onboarding' ? { kind: 'tab' } : v));
   }, []);
 
   useEffect(() => { refresh(); }, [refresh]);
   useEffect(() => {
-    const on = () => { setTab(tabFromHash()); setView((v) => (v.kind === 'tab' ? v : v.kind === 'session' || v.kind === 'review' ? v : { kind: 'tab' })); };
+    const on = () => { setTab(tabFromHash()); setView((v) => (v.kind === 'tab' ? v : v.kind === 'session' || v.kind === 'review' || v.kind === 'run' ? v : { kind: 'tab' })); };
     addEventListener('hashchange', on);
     return () => removeEventListener('hashchange', on);
   }, []);
@@ -69,6 +74,7 @@ export function App() {
 
   const units = useMemo(() => unitsApi(settings.units), [settings.units]);
   const goTab = (t: Tab) => { if (location.hash !== `#/${t}`) location.hash = `/${t}`; setTab(t); setView({ kind: 'tab' }); };
+  const openRun = (d: RunDraft) => setView({ kind: 'run', draft: d });
   const resume = draft ? () => setView({ kind: 'session', draft }) : undefined;
 
   let body;
@@ -84,12 +90,16 @@ export function App() {
       />
     );
   } else if (view.kind === 'summary') body = <Summary data={view.data} onDone={() => { goTab('today'); refresh(); }} />;
-  else if (view.kind === 'review') body = <Review onDone={() => { goTab('today'); refresh(); }} onCancel={() => setView({ kind: 'tab' })} />;
+  else if (view.kind === 'run') {
+    const toRuns = () => { goTab('runs'); refresh(); };
+    body = <RunScreen key={view.draft.id} draft={view.draft} settings={settings} onLeave={toRuns} onSaved={toRuns} onDiscarded={toRuns} onSettingsChanged={refresh} />;
+  } else if (view.kind === 'review') body = <Review onDone={() => { goTab('today'); refresh(); }} onCancel={() => setView({ kind: 'tab' })} />;
   else {
     body = (
       <>
-        {tab === 'today' && <Today key={key} draft={draft} onStart={(d) => setView({ kind: 'session', draft: d })} onReview={() => setView({ kind: 'review' })} onChanged={refresh} />}
+        {tab === 'today' && <Today key={key} draft={draft} onStart={(d) => setView({ kind: 'session', draft: d })} onReview={() => setView({ kind: 'review' })} onChanged={refresh} onRun={openRun} />}
         {tab === 'cycle' && <Cycle key={key} onReview={() => setView({ kind: 'review' })} />}
+        {tab === 'runs' && <Runs key={key} onOpen={openRun} />}
         {tab === 'progress' && <Progress key={key} onGoToday={() => goTab('today')} />}
         {tab === 'settings' && <Settings key={key} settings={settings} onChanged={refresh} onReview={() => setView({ kind: 'review' })} />}
         <TabBar tab={tab} onResume={resume} />

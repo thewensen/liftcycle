@@ -1,0 +1,172 @@
+// Runs (Couch-to-5K alongside lifting). Pure: no DOM, clock or storage; time is passed in.
+// Runs are a separate record type (`RunLog`) in their own table. Nothing here touches lifting state:
+// they never feed volume, e1RM, progression, weakness detection or lift replay.
+
+export type RunPhaseKind = 'warmup' | 'run' | 'walk' | 'cooldown';
+
+/** One repeated block: `reps` x (run, then walk). A walk of 0 means continuous running. Seconds. */
+export interface RunBlock { run: number; walk: number; reps: number }
+
+/** Interval structure of a run, in seconds. */
+export interface RunStructure { warmup: number; blocks: RunBlock[]; cooldown: number }
+
+export interface RunProgramRef { program: 'c25k'; week: number; run: number }
+
+export const RUN_SOURCES = ['timer', 'manual', 'import'] as const;
+export type RunSource = (typeof RUN_SOURCES)[number];
+
+/** A logged run. Stored in its own table; never part of `LoggedSession`. */
+export interface RunLog {
+  id: string;
+  /** ISO date-time the run took place (start). */
+  date: string;
+  /** Planned program week and run, when the run followed the program. */
+  planned?: RunProgramRef;
+  structure: RunStructure;
+  /** Time actually spent, in seconds. */
+  durationSecs: number;
+  distanceKm?: number;
+  /** Rate of perceived exertion, 1-10. */
+  rpe?: number;
+  notes?: string;
+  /** timer: recorded with the run timer; manual: "Log a past run"; import: from another app. */
+  source: RunSource;
+  updatedAt: string;
+}
+
+const MIN = 60;
+
+/**
+ * Couch-to-5K, 9 weeks x 3 runs. Every run starts with a 5-minute warm-up walk and ends with a
+ * 5-minute cool-down walk. Where the numbers come from (do not present the estimates as authoritative):
+ *
+ * - Week 1: THE USER'S OWN EXAMPLE, 4 x (5' run + 2' walk), which is what they are doing. It is much
+ *   harder than the common C25K week 1, 8 x (60" run + 90" walk), which is kept as `C25K_STANDARD_WEEK1`
+ *   and offered as an alternative.
+ * - Weeks 2-4: ESTIMATES. A bridge written for this app from the user's week 1 towards 20 minutes of
+ *   continuous running, because the common C25K weeks 2-4 (90"-5' runs) would be easier than the
+ *   user's week 1. Not from any published plan.
+ * - Weeks 5-9: COMMON C25K PROGRESSION for the continuous runs (20, then 22-25, 25, 28 and 30 minutes),
+ *   recalled from the widely published plan, not checked against a source here. Week 6 is 22' in the
+ *   original plan and 25' in some later versions: 22' is used, marked as an estimate.
+ */
+export interface ProgramWeek { week: number; source: 'user-example' | 'estimate' | 'common-c25k'; runs: [RunStructure, RunStructure, RunStructure] }
+
+const wrap = (blocks: RunBlock[]): RunStructure => ({ warmup: 5 * MIN, blocks, cooldown: 5 * MIN });
+const same = (s: RunStructure): [RunStructure, RunStructure, RunStructure] => [s, s, s];
+const continuous = (mins: number) => wrap([{ run: mins * MIN, walk: 0, reps: 1 }]);
+
+/** The user's week-1 run: 5' warm-up walk, 4 x (5' run + 2' walk), 5' cool-down walk. 38 minutes. */
+export const USER_WEEK1: RunStructure = wrap([{ run: 5 * MIN, walk: 2 * MIN, reps: 4 }]);
+
+/** Common C25K week 1: 8 x (60" run + 90" walk) between the warm-up and cool-down walks. */
+export const C25K_STANDARD_WEEK1: RunStructure = wrap([{ run: 60, walk: 90, reps: 8 }]);
+
+export const C25K: ProgramWeek[] = [
+  { week: 1, source: 'user-example', runs: same(USER_WEEK1) },
+  // Estimate: 3 x (7' run + 2' walk).
+  { week: 2, source: 'estimate', runs: same(wrap([{ run: 7 * MIN, walk: 2 * MIN, reps: 3 }])) },
+  // Estimate: 2 x (10' run + 2' walk), close to the common plan's "10' run, 3' walk, 10' run".
+  { week: 3, source: 'estimate', runs: same(wrap([{ run: 10 * MIN, walk: 2 * MIN, reps: 2 }])) },
+  // Estimate: 15' run, 2' walk, 10' run.
+  { week: 4, source: 'estimate', runs: same(wrap([{ run: 15 * MIN, walk: 2 * MIN, reps: 1 }, { run: 10 * MIN, walk: 0, reps: 1 }])) },
+  { week: 5, source: 'common-c25k', runs: same(continuous(20)) },
+  // Estimate within the common plan: 22' (original) vs 25' (some later versions).
+  { week: 6, source: 'common-c25k', runs: same(continuous(22)) },
+  { week: 7, source: 'common-c25k', runs: same(continuous(25)) },
+  { week: 8, source: 'common-c25k', runs: same(continuous(28)) },
+  { week: 9, source: 'common-c25k', runs: same(continuous(30)) },
+];
+
+export const RUNS_PER_WEEK = 3;
+export const PROGRAM_WEEKS = C25K.length;
+
+/** The template for a program week and run (clamped to the program). */
+export function programRun(week: number, run: number): RunStructure {
+  const w = C25K[Math.min(Math.max(1, week), PROGRAM_WEEKS) - 1];
+  return cloneStructure(w.runs[Math.min(Math.max(1, run), RUNS_PER_WEEK) - 1]);
+}
+
+export const cloneStructure = (s: RunStructure): RunStructure => ({ ...s, blocks: s.blocks.map((b) => ({ ...b })) });
+
+/** The run after the most recent program run logged (by date); week 1 run 1 when none. Stays at the last run once the program is done. */
+export function nextProgramRun(runs: Pick<RunLog, 'date' | 'planned' | 'id'>[]): RunProgramRef {
+  const last = [...runs].filter((r) => r.planned).sort((a, b) => (a.date === b.date ? (a.id < b.id ? -1 : 1) : a.date < b.date ? -1 : 1)).pop()?.planned;
+  if (!last) return { program: 'c25k', week: 1, run: 1 };
+  if (last.run < RUNS_PER_WEEK) return { program: 'c25k', week: last.week, run: last.run + 1 };
+  if (last.week < PROGRAM_WEEKS) return { program: 'c25k', week: last.week + 1, run: 1 };
+  return { ...last };
+}
+
+export interface RunPhase { kind: RunPhaseKind; secs: number; /** Offset from the start of the run, seconds. */ start: number }
+
+/** Expand a structure into its phases in order. Zero-length phases are dropped. */
+export function expandPhases(s: RunStructure): RunPhase[] {
+  const out: RunPhase[] = [];
+  let t = 0;
+  const add = (kind: RunPhaseKind, secs: number) => { if (secs > 0) { out.push({ kind, secs, start: t }); t += secs; } };
+  add('warmup', s.warmup);
+  for (const b of s.blocks) for (let i = 0; i < b.reps; i++) { add('run', b.run); add('walk', b.walk); }
+  add('cooldown', s.cooldown);
+  return out;
+}
+
+export const totalSecs = (s: RunStructure) => expandPhases(s).reduce((a, p) => a + p.secs, 0);
+export const runningSecs = (s: RunStructure) => expandPhases(s).filter((p) => p.kind === 'run').reduce((a, p) => a + p.secs, 0);
+
+/** Validate an edited structure: whole seconds, sane bounds, at least one run phase. Returns a message or null. */
+export function structureError(s: RunStructure): string | null {
+  const ok = (n: number, max: number) => Number.isInteger(n) && n >= 0 && n <= max;
+  if (!ok(s.warmup, 60 * MIN) || !ok(s.cooldown, 60 * MIN)) return 'Warm-up and cool-down must be between 0 and 60 minutes.';
+  if (!s.blocks.length) return 'Add at least one run interval.';
+  for (const b of s.blocks) {
+    if (!ok(b.run, 180 * MIN) || !ok(b.walk, 60 * MIN) || !Number.isInteger(b.reps) || b.reps < 1 || b.reps > 30) return 'Check the interval times and repeats.';
+  }
+  if (runningSecs(s) <= 0) return 'Add at least one run interval.';
+  return null;
+}
+
+/**
+ * Timer clock, timestamp based so it stays right when the screen locks or the tab is throttled:
+ * elapsed = (now or pausedAt) - startedAt - pausedMs. Nothing counts ticks.
+ */
+export interface RunClock { startedAt: number; pausedMs: number; pausedAt: number | null }
+
+export const startClock = (now: number): RunClock => ({ startedAt: now, pausedMs: 0, pausedAt: null });
+export const pauseClock = (c: RunClock, now: number): RunClock => (c.pausedAt !== null ? c : { ...c, pausedAt: now });
+export const resumeClock = (c: RunClock, now: number): RunClock =>
+  (c.pausedAt === null ? c : { ...c, pausedMs: c.pausedMs + Math.max(0, now - c.pausedAt), pausedAt: null });
+export const elapsedMs = (c: RunClock, now: number) => Math.max(0, (c.pausedAt ?? now) - c.startedAt - c.pausedMs);
+
+export interface PhaseState {
+  /** Index of the current phase; `phases.length` once finished. */
+  index: number;
+  phase: RunPhase | null;
+  /** Seconds left in the current phase (fractional). */
+  left: number;
+  elapsed: number;
+  total: number;
+  done: boolean;
+}
+
+/** Where a run is after `elapsedSecs`. */
+export function phaseAt(phases: RunPhase[], elapsedSecs: number): PhaseState {
+  const total = phases.reduce((a, p) => a + p.secs, 0);
+  const e = Math.max(0, elapsedSecs);
+  const index = phases.findIndex((p) => e < p.start + p.secs);
+  if (index < 0) return { index: phases.length, phase: null, left: 0, elapsed: Math.min(e, total), total, done: true };
+  const phase = phases[index];
+  return { index, phase, left: phase.start + phase.secs - e, elapsed: e, total, done: false };
+}
+
+/** Whole seconds to show for a countdown (5.2 s left shows 6, 0.1 s shows 1). */
+export const ceilSecs = (left: number) => Math.max(0, Math.ceil(left - 1e-9));
+
+/** Short human description, e.g. "4 × (5' run + 2' walk)" or "20' run". */
+export function describeBlocks(s: RunStructure): string {
+  const m = (secs: number) => (secs % 60 === 0 ? `${secs / 60}'` : secs < 60 ? `${secs}"` : `${Math.floor(secs / 60)}'${String(secs % 60).padStart(2, '0')}"`);
+  return s.blocks.map((b) => {
+    const inner = b.walk > 0 ? `${m(b.run)} run + ${m(b.walk)} walk` : `${m(b.run)} run`;
+    return b.reps > 1 ? `${b.reps} × (${inner})` : inner;
+  }).join(', ');
+}
