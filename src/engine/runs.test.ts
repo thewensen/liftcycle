@@ -94,16 +94,19 @@ describe('Couch-to-5K program', () => {
     const wed = { id: 'a', date: '2026-12-09T07:00:00.000Z', planned: { program: 'c25k' as const, week: 1, run: 1 } };
     expect(nextProgramRun([wed])).toEqual({ program: 'c25k', week: 1, run: 2 });
     expect(nextProgramRun([wed, { id: 'b', date: '2026-12-10T07:00:00.000Z' }])).toEqual({ program: 'c25k', week: 1, run: 2 }); // free runs don't move the program
-    expect(nextProgramRun([{ ...wed, planned: { program: 'c25k', week: 1, run: 3 } }])).toEqual({ program: 'c25k', week: 2, run: 1 });
-    expect(nextProgramRun([{ ...wed, planned: { program: 'c25k', week: 9, run: 3 } }])).toEqual({ program: 'c25k', week: 9, run: 3 });
+    expect(nextProgramRun([{ ...wed, planned: { program: 'c25k', week: 1, run: 3 } }])).toEqual({ program: 'c25k', week: 1, run: 1 }); // the first run with no linked log
+    const all = Array.from({ length: 27 }, (_, i) => ({ id: `r${i}`, date: `2026-12-${String(i + 1).padStart(2, '0')}T07:00:00.000Z`, planned: { program: 'c25k' as const, week: Math.floor(i / 3) + 1, run: (i % 3) + 1 } }));
+    expect(nextProgramRun(all)).toEqual({ program: 'c25k', week: 9, run: 3 });
+    expect(nextProgramRun(all.slice(0, 3))).toEqual({ program: 'c25k', week: 2, run: 1 });
   });
 
   it('lets a skip or repeat cursor win until a program run is saved after it', () => {
+    const done = Array.from({ length: 6 }, (_, i) => ({ id: `d${i}`, date: `2026-12-0${i + 1}T07:00:00.000Z`, updatedAt: `2026-12-0${i + 1}T08:00:00.000Z`, planned: { program: 'c25k' as const, week: Math.floor(i / 3) + 1, run: (i % 3) + 1 } }));
     const wed = { id: 'a', date: '2026-12-09T07:00:00.000Z', updatedAt: '2026-12-09T08:00:00.000Z', planned: { program: 'c25k' as const, week: 2, run: 3 } };
-    const cursor = { ref: repeatWeekRef(nextProgramRun([wed])), at: '2026-12-10T00:00:00.000Z' };
+    const cursor = { ref: repeatWeekRef(nextProgramRun([...done.slice(0, 5), wed])), at: '2026-12-10T00:00:00.000Z' };
     expect(cursor.ref).toEqual({ program: 'c25k', week: 2, run: 1 }); // at run 1 of week 3: repeat week 2
-    expect(nextProgramRun([wed], cursor)).toEqual({ program: 'c25k', week: 2, run: 1 });
-    expect(nextProgramRun([wed, { id: 'b', date: '2026-12-11T07:00:00.000Z', updatedAt: '2026-12-11T08:00:00.000Z', planned: cursor.ref }], cursor)).toEqual({ program: 'c25k', week: 2, run: 2 });
+    expect(nextProgramRun([...done, wed], cursor)).toEqual({ program: 'c25k', week: 2, run: 1 });
+    expect(nextProgramRun([...done, wed, { id: 'b', date: '2026-12-11T07:00:00.000Z', updatedAt: '2026-12-11T08:00:00.000Z', planned: cursor.ref }], cursor)).toEqual({ program: 'c25k', week: 2, run: 2 });
     expect(repeatWeekRef({ program: 'c25k', week: 4, run: 2 })).toEqual({ program: 'c25k', week: 4, run: 1 });
     expect(repeatWeekRef({ program: 'c25k', week: 1, run: 1 })).toEqual({ program: 'c25k', week: 1, run: 1 });
     expect(advanceRun({ program: 'c25k', week: 3, run: 3 })).toEqual({ program: 'c25k', week: 4, run: 1 });

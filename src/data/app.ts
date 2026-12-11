@@ -2,7 +2,7 @@
 import {
   ALL_GROUPS, BACKFILL_SOURCE, backfillCandidates, backfillMarker, blendParams, canDo, currentWeek, gapSessions, matchBackfill, weekStartIso, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
   missingFor, suggestedPriorities, weekVolume, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, substitute, swapPlanned, updateLiftState,
-  advanceRun, nextProgramRun, normaliseRunPlan, repeatWeekRef, structureError,
+  advanceRun, nextProgramRun, planLink, suggestLink, normaliseRunPlan, repeatWeekRef, structureError,
   buildC25kCycle, CARDIO_MODALITIES, continuousStructure, LEGACY_C25K_CYCLE_ID, linkToCycle,
 } from '../engine';
 import type {
@@ -833,6 +833,31 @@ export async function saveRun(db: LiftCycleDB, input: Omit<RunLog, 'updatedAt'>,
   saved = linkToCycle(saved, saved.planned && running ? await ensureC25kCycle(db, now) : null);
   await db.runs.put(saved);
   return { ok: true, run: saved };
+}
+
+export type RunLinkResult = { ok: true; changed: RunLog[]; before: RunLog[] } | { ok: false; message: string };
+
+/**
+ * "Link to program run": set (or with `null` clear) the Couch-to-5K week and run of a log. Imported logs keep their
+ * `sourceUpdatedAt`, and a newer re-import keeps the link (`resolveRuns`). A later log that holds the position moves on
+ * to the next one. The next run is derived from the links, so there is nothing else to repair. Idempotent.
+ * `before` holds the previous versions for undo.
+ */
+export async function linkRunToProgram(db: LiftCycleDB, id: string, ref: RunProgramRef | null, now: string): Promise<RunLinkResult> {
+  const all = await db.runs.toArray();
+  const plan = planLink(all, id, ref, now);
+  if (!plan.ok) return plan;
+  if (!plan.changes.length) return { ok: true, changed: [], before: [] };
+  const cycle = ref ? await ensureC25kCycle(db, now) : await getC25kCycle(db);
+  const changed = plan.changes.map((c) => linkToCycle(c, cycle));
+  const before = all.filter((r) => changed.some((c) => c.id === r.id));
+  await db.runs.bulkPut(changed);
+  return { ok: true, changed, before };
+}
+
+/** An unlinked imported run that looks like the next program run, to offer with one tap (never applied by itself). */
+export async function suggestRunLink(db: LiftCycleDB, skip: ReadonlySet<string> = new Set()) {
+  return suggestLink(await db.runs.toArray(), (await getRunPlan(db)).cursor, skip);
 }
 
 /** Delete a run log. Returns it for undo. */
