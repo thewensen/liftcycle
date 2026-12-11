@@ -65,7 +65,7 @@ export interface CardioLog {
   updatedAt: string;
 }
 
-export const CARDIO_PROGRAMS = ['c25k', 'base', 'maintain'] as const;
+export const CARDIO_PROGRAMS = ['c25k', 'base', 'maintain', '5k', '10k'] as const;
 export type CardioProgram = (typeof CARDIO_PROGRAMS)[number];
 
 /** A planned session of a cardio cycle. Ids are stable: logs point at them through `plannedSessionId`. */
