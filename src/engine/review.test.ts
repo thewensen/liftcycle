@@ -181,8 +181,9 @@ describe('next cycle with equipment', () => {
   it('picks accessories the equipment allows', () => {
     expect(accessoryFor('hamstrings', DEFAULT_EQUIPMENT)).toBe('leg_curl');
     expect(accessoryFor('hamstrings', HOME_DEFAULT)).toBe('db_leg_curl');
-    expect(accessoryFor('calves', HOME_DEFAULT)).toBe('db_calf_raise');
-    expect(accessoryFor('calves', HOME_DEFAULT, ['db_calf_raise'])).toBe('bw_calf_raise');
+    expect(accessoryFor('calves', HOME_DEFAULT)).toBe('barbell_calf_raise'); // a barbell on stands beats light dumbbells for calves
+    expect(accessoryFor('calves', HOME_DEFAULT, ['barbell_calf_raise'])).toBe('db_calf_raise');
+    expect(accessoryFor('calves', HOME_DEFAULT, ['barbell_calf_raise', 'db_calf_raise', 'db_seated_calf_raise'])).toBe('bw_calf_raise');
   });
 
   it('adds an equipment-filtered accessory for a missing muscle', () => {
@@ -194,9 +195,9 @@ describe('next cycle with equipment', () => {
       prev, goals: HYP, daysPerWeek: 3, defaultTrack: 'main', liftStates: [], id: 'm2', now: NOW, equipment: HOME_DEFAULT,
       weaknesses: [{ type: 'volume', target: 'calves', severity: 1, confidence: 1, priority: 1, evidence: 'no calf work' }],
     });
-    expect(changes).toContainEqual(expect.objectContaining({ kind: 'add_exercise', target: 'db_calf_raise' }));
+    expect(changes).toContainEqual(expect.objectContaining({ kind: 'add_exercise', target: 'barbell_calf_raise' }));
     const ids = meso.sessions.flatMap((s) => s.exercises.map((e) => e.exerciseId));
-    expect(ids).toContain('db_calf_raise');
+    expect(ids).toContain('barbell_calf_raise');
     expect(ids.every((id) => canDo(id, HOME_DEFAULT))).toBe(true);
   });
 });

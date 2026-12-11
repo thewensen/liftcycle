@@ -53,7 +53,7 @@ describe('Iron Ledger importer: conversion', () => {
     expect(p.sessions).toBe(25);
     expect(p.from).toBe('2026-10-26');
     expect(p.to).toBe('2026-12-08');
-    expect(p.mapped.map((m) => m.id)).toEqual(expect.arrayContaining(['squat', 'bench', 'ohp', 'deadlift', 'rdl', 'pull_up', 'cable_row', 'calf_raise']));
+    expect(p.mapped.map((m) => m.id)).toEqual(expect.arrayContaining(['squat', 'bench', 'ohp', 'deadlift', 'rdl', 'pull_up', 'cable_row', 'smith_calf_raise']));
     expect(p.unmapped).toEqual([]); // every exercise in the fixture now has a LiftCycle equivalent
     expect(p.ignored).toBeGreaterThan(0); // cardio and skipped entries
   });

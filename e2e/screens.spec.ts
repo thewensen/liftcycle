@@ -42,12 +42,15 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByText(/Not included: .*Machines/)).toBeVisible();
     await shot(page, '04b-onboarding-equipment-home', theme);
     await page.getByRole('button', { name: /^I have machines/ }).click();
-    await expect(page.getByTestId('equipment-checklist').getByRole('button', { name: /^Machines/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('equipment-checklist').getByRole('button', { name: 'Leg press', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('equipment-group-upper').getByRole('button', { name: 'Chest press machine', exact: true })).toHaveAttribute('aria-pressed', 'true');
     // Custom keeps the current ticks instead of resetting to bodyweight only.
     await page.getByRole('radio', { name: /Custom list/ }).click();
     await expect(page.getByTestId('equipment-checklist').getByRole('button', { name: 'Dumbbells', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('equipment-checklist').getByRole('button', { name: /^Machines/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('equipment-checklist').getByRole('button', { name: 'Leg press', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('equipment-group-free').getByRole('button', { name: 'Smith machine', exact: true })).toHaveAttribute('aria-pressed', 'false');
     await page.getByRole('radio', { name: /Commercial gym/ }).click();
+    await expect(page.getByTestId('equipment-group-free').getByRole('button', { name: 'Smith machine', exact: true })).toHaveAttribute('aria-pressed', 'true'); // a commercial gym has everything
     await btn(page, 'Continue').click();
     await page.getByRole('radio', { name: /1–3 years/ }).click();
     await shot(page, '05-onboarding-about', theme);

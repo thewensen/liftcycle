@@ -54,11 +54,11 @@ const EXPLICIT: Record<string, string> = {
   'overhead press': 'ohp', 'barbell shoulder press': 'ohp', 'standing barbell press': 'ohp', 'military press': 'ohp', 'ohp': 'ohp',
   'bent over row': 'row', 'barbell row': 'row', 'bent over barbell row': 'row', 'pendlay row': 'row',
   'romanian deadlift': 'rdl', 'rdl': 'rdl', 'barbell romanian deadlift': 'rdl',
-  'leg press': 'leg_press', 'bulgarian split squat': 'split_squat', 'dumbbell split squat': 'split_squat',
+  'leg press': 'leg_press', 'bulgarian split squat': 'bulgarian_split_squat', 'dumbbell split squat': 'split_squat',
   'leg curl': 'leg_curl', 'lying leg curl': 'leg_curl', 'seated leg curl': 'leg_curl',
   'leg extension': 'leg_ext', 'leg extensions': 'leg_ext',
   'hip thrust': 'hip_thrust', 'barbell hip thrust': 'hip_thrust', 'barbell glute bridge': 'hip_thrust',
-  'standing calf raise': 'calf_raise', 'seated calf raise': 'calf_raise', 'smith standing calf raise': 'calf_raise', 'calf raise': 'calf_raise',
+  'standing calf raise': 'calf_raise', 'calf raise': 'calf_raise', 'standing calf raise machine': 'calf_raise',
   'lat pulldown': 'pulldown', 'lat pull down': 'pulldown', 'wide grip lat pulldown': 'pulldown',
   'dumbbell row': 'db_row', 'one arm dumbbell row': 'db_row',
   'incline dumbbell press': 'incline_db', 'incline dumbbell bench press': 'incline_db',
@@ -66,17 +66,47 @@ const EXPLICIT: Record<string, string> = {
   'lateral raise': 'lateral_raise', 'dumbbell lateral raise': 'lateral_raise', 'side lateral raise': 'lateral_raise',
   // Equipment variants map to the exact variant the user did, not the dumbbell default.
   'cable lateral raise': 'cable_lateral', 'machine lateral raise': 'machine_lateral',
-  'cable curl': 'cable_curl', 'bayesian cable curl': 'cable_curl', 'barbell curl': 'barbell_curl', 'ez bar curl': 'barbell_curl',
+  'cable curl': 'cable_curl', 'bayesian cable curl': 'cable_curl', 'barbell curl': 'barbell_curl',
   'cable leg curl': 'cable_leg_curl', 'cable leg extension': 'cable_leg_ext', 'machine incline press': 'machine_incline', 'incline machine press': 'machine_incline',
   'overhead cable triceps extension': 'cable_triceps_ext', 'cable overhead triceps extension': 'cable_triceps_ext',
   'dumbbell fly': 'db_fly', 'dumbbell flyes': 'db_fly', 'pec deck': 'pec_deck', 'machine fly': 'pec_deck',
+  // Equipment-specific variants (library 1.5): the exact kit the user trained on.
+  'seated calf raise': 'seated_calf_raise', 'seated calf raise machine': 'seated_calf_raise', 'leg press calf raise': 'leg_press_calf', 'calf press': 'leg_press_calf',
+  'smith standing calf raise': 'smith_calf_raise', 'smith calf raise': 'smith_calf_raise', 'smith machine calf raise': 'smith_calf_raise',
+  'barbell calf raise': 'barbell_calf_raise', 'standing barbell calf raise': 'barbell_calf_raise', 'dumbbell calf raise': 'db_calf_raise',
+  'seated dumbbell calf raise': 'db_seated_calf_raise',
+  'smith squat': 'smith_squat', 'smith machine squat': 'smith_squat', 'smith bench press': 'smith_bench', 'smith machine bench press': 'smith_bench',
+  'smith incline bench press': 'smith_incline', 'smith machine incline press': 'smith_incline', 'smith shoulder press': 'smith_ohp',
+  'smith machine shoulder press': 'smith_ohp', 'smith overhead press': 'smith_ohp', 'smith row': 'smith_row', 'smith machine row': 'smith_row',
+  'smith split squat': 'smith_split_squat', 'smith hip thrust': 'smith_hip_thrust', 'smith romanian deadlift': 'smith_rdl',
+  'hack squat': 'hack_squat', 'machine hack squat': 'hack_squat', 'trap bar deadlift': 'hex_deadlift', 'hex bar deadlift': 'hex_deadlift',
+  'kettlebell goblet squat': 'kb_goblet_squat', 'kettlebell swing': 'kb_swing', 'kettlebell press': 'kb_press', 'kettlebell shoulder press': 'kb_press',
+  'barbell lunge': 'barbell_lunge', 'barbell walking lunge': 'barbell_lunge', 'step up': 'db_step_up', 'dumbbell step up': 'db_step_up',
+  'good morning': 'good_morning', 'back extension': 'back_extension', 'hyperextension': 'back_extension', '45 degree back extension': 'back_extension',
+  'cable pull through': 'cable_pull_through', 'hip abduction': 'hip_abduction', 'hip abduction machine': 'hip_abduction', 'seated hip abduction': 'hip_abduction',
+  'cable kickback': 'cable_kickback', 'cable glute kickback': 'cable_kickback', 'glute bridge': 'glute_bridge', 'dumbbell glute bridge': 'db_glute_bridge',
+  'dumbbell hip thrust': 'db_hip_thrust', 'machine hip thrust': 'machine_hip_thrust', 'glute drive': 'machine_hip_thrust',
+  'ez bar curl': 'ez_curl', 'ez curl': 'ez_curl', 'incline dumbbell curl': 'incline_db_curl', 'machine curl': 'machine_curl', 'machine biceps curl': 'machine_curl',
+  'skull crusher': 'skull_crusher', 'skullcrusher': 'skull_crusher', 'lying triceps extension': 'skull_crusher', 'ez bar skullcrusher': 'skull_crusher',
+  'dumbbell skull crusher': 'db_skull_crusher', 'machine triceps extension': 'machine_triceps_ext', 'triceps extension machine': 'machine_triceps_ext',
+  'dumbbell floor press': 'db_floor_press', 'cable chest press': 'cable_chest_press', 'landmine press': 'landmine_press',
+  'machine shoulder press': 'machine_shoulder_press', 'shoulder press machine': 'machine_shoulder_press',
+  'reverse pec deck': 'machine_rear_delt', 'rear delt machine': 'machine_rear_delt', 'reverse machine fly': 'machine_rear_delt',
+  'dumbbell rear delt fly': 'db_rear_delt_fly', 'bent over dumbbell reverse fly': 'db_rear_delt_fly', 'reverse dumbbell fly': 'db_rear_delt_fly',
+  'close grip lat pulldown': 'neutral_pulldown', 'neutral grip lat pulldown': 'neutral_pulldown', 'straight arm pulldown': 'straight_arm_pulldown',
+  'machine row': 'machine_row', 'seated machine row': 'machine_row', 'hammer strength row': 'machine_row', 'chest supported dumbbell row': 'cs_db_row',
+  't bar row': 'landmine_row', 'landmine row': 'landmine_row', 'dumbbell shrug': 'db_shrug', 'shrug': 'db_shrug', 'barbell shrug': 'barbell_shrug',
+  'hanging leg raise': 'hanging_leg_raise', 'hanging knee raise': 'hanging_leg_raise', 'captains chair leg raise': 'hanging_leg_raise',
+  'leg raise': 'lying_leg_raise', 'lying leg raise': 'lying_leg_raise', 'weighted crunch': 'weighted_crunch', 'machine crunch': 'machine_crunch',
+  'ab crunch machine': 'machine_crunch', 'dumbbell side bend': 'db_side_bend', 'side bend': 'db_side_bend', 'landmine twist': 'landmine_twist',
+  'chest dip': 'dip', 'weighted dips': 'dip', 'tricep dips': 'dip',
   'face pull': 'face_pull', 'rear delt fly': 'face_pull', 'cable reverse fly': 'face_pull',
-  'dumbbell curl': 'curl', 'hammer curl': 'curl', 'alternate hammer curl': 'curl', 'preacher curl': 'curl',
+  'dumbbell curl': 'curl', 'hammer curl': 'db_hammer_curl', 'dumbbell hammer curl': 'db_hammer_curl', 'alternate hammer curl': 'db_hammer_curl', 'preacher curl': 'curl',
   'triceps pushdown': 'pushdown', 'tricep pushdown': 'pushdown', 'cable triceps pushdown': 'pushdown',
   'overhead triceps extension': 'db_triceps_ext',
   'dumbbell bench press': 'db_bench', 'machine chest press': 'machine_chest', 'chest press': 'machine_chest',
   'push up': 'push_up', 'push ups': 'push_up', 'pushups': 'push_up',
-  'goblet squat': 'goblet_squat', 'walking lunge': 'split_squat', 'dumbbell lunges': 'split_squat',
+  'goblet squat': 'goblet_squat', 'walking lunge': 'db_lunge', 'dumbbell lunges': 'db_lunge', 'dumbbell lunge': 'db_lunge',
   'seated cable row': 'cable_row', 'single arm cable row': 'cable_row', 'cable row': 'cable_row',
   'inverted row': 'inverted_row', 'pull up': 'pull_up', 'pull ups': 'pull_up', 'chin up': 'chin_up', 'chin ups': 'chin_up',
   'incline barbell bench press': 'incline_bench', 'incline bench press': 'incline_bench', 'barbell incline bench press medium grip': 'incline_bench',
@@ -84,7 +114,7 @@ const EXPLICIT: Record<string, string> = {
   'cable crossover fly': 'cable_fly', 'cable crossover': 'cable_fly', 'cable fly': 'cable_fly', 'cable flye': 'cable_fly',
   'low to high cable fly': 'low_high_fly', 'low to high cable flye': 'low_high_fly', 'low cable fly': 'low_high_fly',
   'cable rope hammer curl': 'rope_hammer_curl', 'rope hammer curl': 'rope_hammer_curl', 'cable hammer curl': 'rope_hammer_curl',
-  'dips': 'bench_dip', 'bench dips': 'bench_dip', 'band pull apart': 'band_pull_apart', 'pike push up': 'pike_push_up',
+  'dips': 'dip', 'dip': 'dip', 'bench dips': 'bench_dip', 'band pull apart': 'band_pull_apart', 'pike push up': 'pike_push_up',
 };
 
 /** Lower-case, drop punctuation and plurals noise, expand common abbreviations. */
@@ -100,7 +130,7 @@ const STOP = new Set(['the', 'a', 'with', 'on', 'medium', 'grip', 'standing', 's
 const tokens = (s: string) => new Set(normaliseName(s).split(' ').filter((t) => t && !STOP.has(t)).map((t) => t.replace(/s$/, '')));
 /** Variation words: a name carrying one only maps to a candidate that has it too (incline bench != bench). */
 const MODIFIERS = ['incline', 'decline', 'close', 'wide', 'front', 'sumo', 'smith', 'single', 'pause', 'deficit', 'reverse', 'crossover', 'fly', 'crunch'];
-const EQUIP_WORDS: Record<string, string[]> = { dumbbell: ['dumbbell'], barbell: ['barbell'], cable: ['stack'], machine: ['stack'], band: ['band'] };
+const EQUIP_WORDS: Record<string, string[]> = { dumbbell: ['dumbbell'], barbell: ['barbell'], cable: ['stack'], machine: ['stack'], kettlebell: ['kettlebell'], band: ['band'] };
 
 let fuzzyIndex: { id: string; toks: Set<string>; load: string }[] | null = null;
 function index() {

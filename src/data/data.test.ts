@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import Dexie from 'dexie';
 import backupV1 from './fixtures/backup-v1.json?raw';
 import backupV2 from './fixtures/backup-v2.json?raw';
+import backupV3 from './fixtures/backup-v3.json?raw';
 import ironLedgerFixture from './importers/fixtures/iron-ledger-export.json?raw';
 import { recentBest } from './importers/ironLedger';
 import { DEFAULT_SETTINGS, DRAFT_KEY, getMeta, LiftCycleDB, readSnapshot, setMeta, SETTINGS_KEY, writeSnapshot } from './db';
@@ -14,7 +15,7 @@ import {
   getSettings, impossibleInActive, nextPlannedSession, pickSession, weekChoices, onboard, prescribeSession, prescribeSwap, saveSettings, swapForCycle,
   updateEquipment,
 } from './app';
-import { ALL_GROUPS, blendParams, canDo, DEFAULT_EQUIPMENT, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, HARD_CAP_FACTOR, HOME_DEFAULT, initLiftState, normaliseGoals, PRIORITY_BONUS, substitute, weeklySets, weekVolume } from '../engine';
+import { ALL_GROUPS, blendParams, canDo, DEFAULT_EQUIPMENT, isMachine, MACHINES, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, HARD_CAP_FACTOR, HOME_DEFAULT, initLiftState, normaliseGoals, PRIORITY_BONUS, substitute, weeklySets, weekVolume } from '../engine';
 import type { EquipmentProfile, LoggedSession, LoggedSet, MuscleGroup } from '../engine';
 
 let n = 0;
@@ -204,7 +205,7 @@ describe('import', () => {
   it('migration: a schema v1 backup still parses and imports', async () => {
     expect(JSON.parse(backupV1).schemaVersion).toBe(1);
     const file = parseBackup(backupV1);
-    expect(file.schemaVersion).toBe(2); // upgraded on parse
+    expect(file.schemaVersion).toBe(3); // upgraded on parse
     expect(file.profile!.equipment).toEqual(DEFAULT_EQUIPMENT); // v1 users get commercial-gym defaults
     const db = freshDb();
     await writeSnapshot(db, file);
@@ -250,11 +251,12 @@ describe('multi-device merge', () => {
 });
 
 describe('schema v2', () => {
-  it('SCHEMA_VERSION is 2', () => expect(SCHEMA_VERSION).toBe(2));
+  it('SCHEMA_VERSION is 3', () => expect(SCHEMA_VERSION).toBe(3));
 
   it('a v2 backup parses, imports and round-trips with its equipment and light day', async () => {
+    expect(JSON.parse(backupV2).schemaVersion).toBe(2);
     const file = parseBackup(backupV2);
-    expect(file.schemaVersion).toBe(2);
+    expect(file.schemaVersion).toBe(3); // upgraded on parse; a home gym without machines is unchanged
     expect(file.profile!.equipment!.gymType).toBe('home');
     expect(file.logs[0].lightDay).toBe(true);
     const db = freshDb();
@@ -268,8 +270,8 @@ describe('schema v2', () => {
   });
 
   it('rejects a backup from a newer schema', () => {
-    const v3 = { ...JSON.parse(backupV2), schemaVersion: 3 };
-    expect(() => parseBackup(JSON.stringify(v3))).toThrow(/newer version/);
+    const v4 = { ...JSON.parse(backupV3), schemaVersion: 4 };
+    expect(() => parseBackup(JSON.stringify(v4))).toThrow(/newer version/);
   });
 
   it('Dexie v1 -> v2 upgrade defaults equipment and adds settings', async () => {
@@ -284,7 +286,60 @@ describe('schema v2', () => {
     expect(profile.equipment).toEqual(DEFAULT_EQUIPMENT);
     expect(profile.daysPerWeek).toBe(v1Profile.daysPerWeek);
     expect(await getMeta(db, SETTINGS_KEY)).toEqual(DEFAULT_SETTINGS);
-    expect(db.verno).toBe(2);
+    expect(db.verno).toBe(3);
+  });
+
+  it('Dexie v2 -> v3 upgrade splits "machines" and leaves the active plan unswapped', async () => {
+    const name = `upgrade-${++n}`;
+    const old = new Dexie(name);
+    old.version(1).stores({ kv: 'key', mesocycles: 'id, status, index', logs: 'id, mesoId, plannedSessionId, date', lifts: 'exerciseId', reviews: 'id, mesoId' });
+    old.version(2).stores({ kv: 'key', mesocycles: 'id, status, index', logs: 'id, mesoId, plannedSessionId, date', lifts: 'exerciseId', reviews: 'id, mesoId' });
+    const oldAvailable = ['barbell', 'rack', 'flat_bench', 'adj_bench', 'dumbbell', 'cable', 'machine', 'pullup_bar', 'band', 'bodyweight'];
+    const legacyCommercial = { ...DEFAULT_EQUIPMENT, available: oldAvailable };
+    const legacyHome = { ...HOME_DEFAULT, available: ['barbell', 'rack', 'flat_bench', 'dumbbell', 'machine', 'bodyweight'] };
+    const v1Profile = JSON.parse(backupV1).profile;
+    await old.table('kv').put({ key: 'profile', value: { ...v1Profile, equipment: legacyCommercial } });
+    // The plan was made when the legacy kit could do everything: no substitutions.
+    const meso = generateMesocycle({
+      id: 'm1', index: 1, goals: { hyp: 1, str: 0, fit: 0, fat: 0 }, daysPerWeek: 4, liftTracks: {}, defaultTrack: 'main',
+      adjustments: EMPTY_ADJUSTMENTS, liftStates: [], now: day(0), equipment: DEFAULT_EQUIPMENT,
+    });
+    await old.table('mesocycles').put({ ...meso, status: 'active', equipmentSnapshot: legacyHome });
+    await old.table('logs').put({ id: 'l1', mesoId: 'm1', plannedSessionId: meso.sessions[0].id, date: day(1), sets: [], updatedAt: day(1), equipment: legacyHome });
+    old.close();
+    const db = new LiftCycleDB(name);
+    const eq = getEquipment(await getProfile(db));
+    expect([...eq.available].sort()).toEqual([...DEFAULT_EQUIPMENT.available].sort()); // commercial gets everything
+    expect(eq.available).not.toContain('machine' as never);
+    expect(await impossibleInActive(db, eq)).toEqual([]);
+    expect(await equipmentSwaps(db)).toEqual([]);
+    const snap = await db.mesocycles.get('m1');
+    expect(snap!.equipmentSnapshot!.available).toEqual(expect.arrayContaining(['m_leg_press', 'm_calf', 'dumbbell']));
+    expect(snap!.equipmentSnapshot!.available).not.toContain('smith'); // a home gym only gets what it had
+    expect((await db.logs.get('l1'))!.equipment!.available).toEqual(expect.arrayContaining(MACHINES));
+    for (const sess of snap!.sessions) for (const e of sess.exercises) expect(canDo(e.exerciseId, eq), e.exerciseId).toBe(true);
+    expect(db.verno).toBe(3);
+  });
+
+  it('a v3 backup parses, imports and round-trips with the new equipment', async () => {
+    expect(JSON.parse(backupV3).schemaVersion).toBe(3);
+    const file = parseBackup(backupV3);
+    expect(file.schemaVersion).toBe(3);
+    expect(file.profile!.equipment!.available).toEqual(expect.arrayContaining(['smith', 'ez_bar', 'm_calf']));
+    const db = freshDb();
+    await writeSnapshot(db, file);
+    const snap = await readSnapshot(db);
+    expect(parseBackup(JSON.stringify(toBackup(snap, file.exportedAt)))).toEqual(file);
+  });
+
+  it('a v2 backup with "machines" is migrated on parse (commercial gets all, others get every machine)', () => {
+    const v2 = JSON.parse(backupV2);
+    const oldCommercial = { ...v2.profile.equipment, gymType: 'commercial', available: ['barbell', 'rack', 'flat_bench', 'adj_bench', 'dumbbell', 'cable', 'machine', 'pullup_bar', 'band', 'bodyweight'] };
+    const file = parseBackup(JSON.stringify({ ...v2, profile: { ...v2.profile, equipment: oldCommercial } }));
+    expect([...file.profile!.equipment!.available].sort()).toEqual([...DEFAULT_EQUIPMENT.available].sort());
+    const custom = parseBackup(JSON.stringify({ ...v2, profile: { ...v2.profile, equipment: { ...oldCommercial, gymType: 'custom' } } }));
+    expect(custom.profile!.equipment!.available).toEqual(expect.arrayContaining(MACHINES));
+    expect(custom.profile!.equipment!.available).not.toContain('smith');
   });
 
   it('getEquipment falls back to commercial defaults', () => {
@@ -703,21 +758,25 @@ describe('plan fixes (live Cycle tab report)', () => {
       const ids = await planned(db);
       for (const id of KEEP) expect(ids.has(id), id).toBe(true);
       expect((await getActiveMeso(db))!.substitutions).toEqual({});
-      expect((await getProfile(db))!.equipment!.available).toEqual(expect.arrayContaining(['dumbbell', 'machine', 'cable']));
+      expect((await getProfile(db))!.equipment!.available).toEqual(expect.arrayContaining(['dumbbell', 'm_leg_press', 'cable']));
     }
   });
 
   it('bug 1: substitutions are explained, and "I have this" restores them and updates the equipment', async () => {
-    const lacking = { ...DEFAULT_EQUIPMENT, gymType: 'custom' as const, available: DEFAULT_EQUIPMENT.available.filter((e) => !['dumbbell', 'machine', 'band'].includes(e)) };
+    const lacking = { ...DEFAULT_EQUIPMENT, gymType: 'custom' as const, available: DEFAULT_EQUIPMENT.available.filter((e) => !['dumbbell', 'band'].includes(e) && !isMachine(e)) };
     const db = await onboardWith(lacking);
     const swaps = await equipmentSwaps(db);
-    expect(swaps.find((s) => s.from === 'leg_press')).toMatchObject({ missing: ['machine'] });
+    expect(swaps.find((s) => s.from === 'leg_press')).toMatchObject({ missing: ['m_leg_press'] });
     expect(swaps.find((s) => s.from === 'curl')).toMatchObject({ missing: ['dumbbell'] });
     const restored = await restoreEquipmentSwap(db, 'leg_press', day(1));
-    expect(restored).toEqual(expect.arrayContaining(['leg_press', 'leg_ext', 'leg_curl', 'calf_raise']));
-    expect((await getProfile(db))!.equipment!.available).toContain('machine');
+    // Machines are specific now: "I have this" adds the leg press (and what it makes possible), not every machine.
+    expect(restored).toContain('leg_press');
+    expect((await getProfile(db))!.equipment!.available).toContain('m_leg_press');
+    expect((await getProfile(db))!.equipment!.available).not.toContain('m_leg_ext');
     const ids = await planned(db);
-    for (const id of ['leg_press', 'leg_ext', 'leg_curl', 'calf_raise']) expect(ids.has(id), id).toBe(true);
+    expect(ids.has('leg_press')).toBe(true);
+    expect(ids.has('leg_ext')).toBe(false); // still no leg extension machine: still swapped and explained
+    expect((await equipmentSwaps(db)).map((s) => s.from)).toContain('leg_ext');
     expect(ids.has('curl')).toBe(false); // dumbbells still missing: still swapped and still explained
     expect((await equipmentSwaps(db)).map((s) => s.from)).toContain('curl');
     // Restored accessories get accessory reps, not the substitute's main-lift reps.
@@ -752,7 +811,7 @@ describe('plan fixes (live Cycle tab report)', () => {
     expect(rx.load).toBeLessThan(200 * 0.5);
     expect(rx.load).toBeLessThanOrEqual(Math.max(squat.workingLoad, squat.e1rm ?? 0) * 1.075 + 1e-9);
     // Equipment substitution at plan time uses the substitute's own lift state too.
-    const lacking = { ...DEFAULT_EQUIPMENT, available: DEFAULT_EQUIPMENT.available.filter((e) => e !== 'machine') };
+    const lacking = { ...DEFAULT_EQUIPMENT, available: DEFAULT_EQUIPMENT.available.filter((e) => !isMachine(e)) };
     const db2 = await onboardWith(lacking, { squat: { load: 80, reps: 5, rir: 2 } });
     await db2.lifts.put({ ...initLiftState('leg_press', 'main', { load: 200, reps: 10, rir: 2 }, day(0)), updatedAt: day(0) });
     const meso = (await getActiveMeso(db2))!;
@@ -798,9 +857,9 @@ describe('equipment variants and the user\'s usual exercises (bug 1 follow-up)',
   });
 
   it('a manual home-gym profile with machines and cables gets no swaps', async () => {
-    const manual = { ...HOME_DEFAULT, available: [...HOME_DEFAULT.available, 'adj_bench', 'cable', 'machine', 'pullup_bar'] as EquipmentProfile['available'] };
+    const manual = { ...HOME_DEFAULT, available: [...HOME_DEFAULT.available, 'adj_bench', 'cable', ...MACHINES, 'pullup_bar'] as EquipmentProfile['available'] };
     const db = await onboardWith(manual);
-    expect((await getProfile(db))!.equipment!.available).toEqual(expect.arrayContaining(['dumbbell', 'machine', 'cable']));
+    expect((await getProfile(db))!.equipment!.available).toEqual(expect.arrayContaining(['dumbbell', 'm_leg_press', 'cable']));
     expect((await getActiveMeso(db))!.substitutions).toEqual({});
     const plan = await ids(db);
     for (const id of ['leg_press', 'leg_ext', 'leg_curl', 'calf_raise', 'curl', 'incline_db', 'lateral_raise']) expect(plan.has(id), id).toBe(true);

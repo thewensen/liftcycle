@@ -52,6 +52,14 @@ export function PlateMath({ exerciseId, load, eq }: { exerciseId: string; load: 
       </Card>
     );
   }
+  if (ex.loadType === 'kettlebell') {
+    return (
+      <Card className="mt12">
+        <h3>Load</h3>
+        <p className="num mt8" style={{ fontWeight: 650 }}>One {u.fmt(load)} kettlebell</p>
+      </Card>
+    );
+  }
   if (ex.loadType === 'stack') {
     return (
       <Card className="mt12">

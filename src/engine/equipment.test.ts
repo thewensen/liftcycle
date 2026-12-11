@@ -30,7 +30,7 @@ describe('canDo', () => {
     expect(canDo('squat', eq({ available: ['barbell', 'bodyweight'] }))).toBe(false);
     expect(canDo('squat', eq({ available: ['barbell', 'rack'] }))).toBe(true);
     expect(canDo('pulldown', eq({ available: ['cable'] }))).toBe(true);
-    expect(canDo('pulldown', eq({ available: ['machine'] }))).toBe(true);
+    expect(canDo('pulldown', eq({ available: ['m_lat_pulldown'] }))).toBe(true);
     expect(canDo('leg_press', HOME_DEFAULT)).toBe(false);
   });
   it('bodyweight is always available', () => {
@@ -152,7 +152,7 @@ describe('alternatives and substitution', () => {
   });
   it('lists blocked same-pattern options with what is missing', () => {
     const blocked = blockedAlternatives('bench', HOME_DEFAULT);
-    expect(blocked).toContainEqual({ id: 'machine_chest', missing: ['machine'] });
+    expect(blocked).toContainEqual({ id: 'machine_chest', missing: ['m_chest_press'] });
   });
   it('substitutes only when needed', () => {
     expect(substitute('squat', DEFAULT_EQUIPMENT)).toBe('squat');
@@ -177,8 +177,9 @@ describe('alternatives and substitution', () => {
     expect(alternativesFor('rope_hammer_curl', DEFAULT_EQUIPMENT)).toContain('curl');
     expect(alternativesFor('cable_fly', DEFAULT_EQUIPMENT)).toContain('low_high_fly');
     expect(alternativesFor('db_bench', DEFAULT_EQUIPMENT)).toContain('cable_fly');
-    expect(alternativesFor('cable_crunch', DEFAULT_EQUIPMENT)).toEqual(['crunch']);
-    expect(alternativesFor('cable_crunch', HOME_DEFAULT)).toEqual(['crunch']); // no cable at home
+    expect(alternativesFor('cable_crunch', DEFAULT_EQUIPMENT)).toEqual(expect.arrayContaining(['machine_crunch', 'weighted_crunch', 'crunch']));
+    expect(alternativesFor('cable_crunch', HOME_DEFAULT)).toEqual(expect.arrayContaining(['weighted_crunch', 'crunch'])); // no cable at home
+    expect(alternativesFor('cable_crunch', HOME_DEFAULT)).not.toContain('cable_crunch');
     expect(alternativesFor('bench', HOME_DEFAULT)).not.toContain('incline_bench'); // needs an adjustable bench
   });
   it('alternatives share the primary muscle', () => {

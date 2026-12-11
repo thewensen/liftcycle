@@ -16,10 +16,19 @@ export type MuscleGroup =
   /** Abs / trunk. Not volume-tracked (no weekly target, not in ALL_GROUPS). */
   | 'core';
 
-export type Equipment = 'barbell' | 'rack' | 'flat_bench' | 'adj_bench' | 'dumbbell'
-  | 'cable' | 'machine' | 'pullup_bar' | 'band' | 'bodyweight';
+export type Equipment =
+  // Free weights and racks
+  | 'barbell' | 'rack' | 'flat_bench' | 'adj_bench' | 'smith' | 'ez_bar' | 'hex_bar' | 'landmine'
+  | 'dumbbell' | 'kettlebell'
+  // Bodyweight stations, cables and bands
+  | 'pullup_bar' | 'dip_station' | 'cable' | 'band' | 'bodyweight'
+  // Specific machines (the old single "machines" item was split into these)
+  | 'm_leg_press' | 'm_hack_squat' | 'm_leg_ext' | 'm_leg_curl' | 'm_calf' | 'm_seated_calf'
+  | 'm_hip_thrust' | 'm_abductor' | 'm_back_ext'
+  | 'm_chest_press' | 'm_incline_press' | 'm_pec_deck' | 'm_shoulder_press' | 'm_lateral'
+  | 'm_lat_pulldown' | 'm_row' | 'm_curl' | 'm_triceps' | 'm_ab';
 export type GymType = 'commercial' | 'home' | 'custom';
-export type LoadType = 'barbell' | 'dumbbell' | 'stack' | 'bodyweight' | 'band';
+export type LoadType = 'barbell' | 'dumbbell' | 'kettlebell' | 'stack' | 'bodyweight' | 'band';
 export type Pattern = 'squat' | 'hinge' | 'h_push' | 'v_push' | 'h_pull' | 'v_pull' | 'lunge' | 'isolation';
 
 export interface EquipmentProfile {
@@ -34,6 +43,8 @@ export interface EquipmentProfile {
   microplates: boolean;
   /** Per-dumbbell loads: `custom` (explicit list) wins over step/max. */
   dumbbells: { step: number; max: number; custom?: number[] };
+  /** Kettlebell weights available (kg). Absent = DEFAULT_KETTLEBELLS. */
+  kettlebells?: number[];
   /** Machine / cable stack increment, kg. */
   stackStep: number;
   stackMax?: number;

@@ -3,9 +3,29 @@
 import { EXERCISES, getExercise } from './exercises';
 import type { Equipment, EquipmentProfile, Exercise } from './types';
 
-export const ALL_EQUIPMENT: Equipment[] = [
-  'barbell', 'rack', 'flat_bench', 'adj_bench', 'dumbbell', 'cable', 'machine', 'pullup_bar', 'band', 'bodyweight',
+/** Equipment checklist, grouped for the UI (also the canonical order of `ALL_EQUIPMENT`). */
+export const EQUIPMENT_GROUPS: { id: string; label: string; items: Equipment[] }[] = [
+  { id: 'free', label: 'Barbells, racks and benches', items: ['barbell', 'rack', 'flat_bench', 'adj_bench', 'smith', 'ez_bar', 'hex_bar', 'landmine'] },
+  { id: 'weights', label: 'Dumbbells and kettlebells', items: ['dumbbell', 'kettlebell'] },
+  { id: 'stations', label: 'Cables, bands and bodyweight', items: ['cable', 'band', 'pullup_bar', 'dip_station', 'bodyweight'] },
+  { id: 'legs', label: 'Machines: legs and glutes', items: ['m_leg_press', 'm_hack_squat', 'm_leg_ext', 'm_leg_curl', 'm_calf', 'm_seated_calf', 'm_hip_thrust', 'm_abductor', 'm_back_ext'] },
+  { id: 'upper', label: 'Machines: upper body and core', items: ['m_chest_press', 'm_incline_press', 'm_pec_deck', 'm_shoulder_press', 'm_lateral', 'm_lat_pulldown', 'm_row', 'm_curl', 'm_triceps', 'm_ab'] },
 ];
+
+export const ALL_EQUIPMENT: Equipment[] = EQUIPMENT_GROUPS.flatMap((g) => g.items);
+
+/** Every specific machine (the old single "machines" item expanded). */
+export const MACHINES: Equipment[] = EQUIPMENT_GROUPS.filter((g) => g.id === 'legs' || g.id === 'upper').flatMap((g) => g.items);
+export const isMachine = (e: Equipment): boolean => MACHINES.includes(e);
+
+/** Equipment that adds no load by itself (so a kit of only these is a bodyweight kit). */
+const NON_LOADING: Equipment[] = ['rack', 'flat_bench', 'adj_bench', 'landmine', 'pullup_bar', 'dip_station', 'band', 'bodyweight'];
+
+/** Typical kettlebell set (kg), used when the profile lists none. */
+export const DEFAULT_KETTLEBELLS = [4, 6, 8, 10, 12, 14, 16, 20, 24, 28, 32];
+
+/** Items that existed before the equipment split; anything else is new. */
+const LEGACY_ITEMS = ['barbell', 'rack', 'flat_bench', 'adj_bench', 'dumbbell', 'cable', 'machine', 'pullup_bar', 'band', 'bodyweight'];
 
 /** Standard single-plate sizes in kg (IWF / Australian gyms). */
 export const STANDARD_PLATES = [25, 20, 15, 10, 5, 2.5, 1.25];
@@ -48,6 +68,23 @@ export const HOME_DEFAULT: EquipmentProfile = {
   stackStep: 5,
 };
 
+/**
+ * Migrate an equipment profile saved before the equipment split (when "machines" was one item).
+ * A profile with `machine` gets every specific machine; a commercial gym also gets every new item
+ * (Smith machine, EZ bar, hex bar, landmine, kettlebells, dip station), except machines it never had.
+ * Anything the user had unticked stays out. Pure and idempotent.
+ */
+export function migrateLegacyEquipment<T extends { gymType?: unknown; available?: unknown }>(raw: T): T {
+  const old = Array.isArray(raw.available) ? (raw.available as string[]) : [];
+  const hadMachines = old.includes('machine');
+  const out = old.filter((e) => e !== 'machine');
+  if (hadMachines) out.push(...MACHINES);
+  if (raw.gymType === 'commercial') {
+    for (const e of ALL_EQUIPMENT) if (!LEGACY_ITEMS.includes(e) && (!isMachine(e) || hadMachines)) out.push(e);
+  }
+  return { ...raw, available: [...new Set(out)] };
+}
+
 /** Normalise a profile: bodyweight always available, no duplicates. */
 export function normaliseEquipment(eq: EquipmentProfile): EquipmentProfile {
   const available = ALL_EQUIPMENT.filter((e) => e === 'bodyweight' || eq.available.includes(e));
@@ -64,7 +101,9 @@ const okNum = (x: unknown, min = 0): x is number => typeof x === 'number' && Num
 export function sanitiseEquipment(raw: unknown): EquipmentProfile {
   const d = DEFAULT_EQUIPMENT;
   if (!raw || typeof raw !== 'object') return { ...d, dumbbells: { ...d.dumbbells } };
-  const e = raw as Partial<EquipmentProfile>;
+  const e = (Array.isArray((raw as { available?: unknown }).available) && ((raw as { available: unknown[] }).available).includes('machine')
+    ? migrateLegacyEquipment(raw as { gymType?: unknown; available?: unknown })
+    : raw) as Partial<EquipmentProfile>;
   const gymType = e.gymType === 'home' || e.gymType === 'custom' || e.gymType === 'commercial' ? e.gymType : d.gymType;
   const available = Array.isArray(e.available) ? e.available.filter((x) => ALL_EQUIPMENT.includes(x)) : d.available;
   const plates = Array.isArray(e.plates) ? e.plates.filter((x) => okNum(x)) : [];
@@ -81,6 +120,7 @@ export function sanitiseEquipment(raw: unknown): EquipmentProfile {
     plates: plates.length ? plates : [...d.plates],
     microplates: e.microplates === true,
     dumbbells,
+    ...(Array.isArray(e.kettlebells) && e.kettlebells.some((x) => okNum(x)) ? { kettlebells: e.kettlebells.filter((x) => okNum(x)) } : {}),
     stackStep: okNum(e.stackStep) ? e.stackStep : d.stackStep,
     ...(okNum(e.stackMax) ? { stackMax: e.stackMax } : {}),
   });
@@ -91,9 +131,9 @@ export function canDo(ex: Exercise | string, eq: EquipmentProfile): boolean {
   return e.requires.some((group) => group.every((item) => item === 'bodyweight' || eq.available.includes(item)));
 }
 
-/** Nothing to load: no barbell, dumbbells, machines or cables. */
+/** Nothing to load: no barbell, Smith, dumbbells, kettlebells, machines or cables. */
 export function bodyweightOnly(eq: EquipmentProfile): boolean {
-  return !(['barbell', 'dumbbell', 'machine', 'cable'] as Equipment[]).some((e) => eq.available.includes(e));
+  return !eq.available.some((e) => !NON_LOADING.includes(e));
 }
 
 const r2 = (x: number) => Number(x.toFixed(2));
@@ -176,6 +216,11 @@ export function dumbbellLoads(eq: EquipmentProfile): number[] {
   return out;
 }
 
+export function kettlebellLoads(eq: EquipmentProfile): number[] {
+  const list = eq.kettlebells?.length ? eq.kettlebells : DEFAULT_KETTLEBELLS;
+  return [...new Set(list.filter((x) => x > 0).map(r2))].sort((a, b) => a - b);
+}
+
 function stackLoads(eq: EquipmentProfile): number[] {
   const step = eq.stackStep > 0 ? eq.stackStep : 5;
   const max = eq.stackMax && eq.stackMax > 0 ? eq.stackMax : 300;
@@ -190,6 +235,7 @@ export function loadableLoads(ex: Exercise | string, eq: EquipmentProfile): numb
   switch (e.loadType) {
     case 'barbell': return barbellLoads(eq);
     case 'dumbbell': return dumbbellLoads(eq);
+    case 'kettlebell': return kettlebellLoads(eq);
     case 'stack': return stackLoads(eq);
     default: return [0];
   }
@@ -246,12 +292,12 @@ export function lightestLoad(ex: Exercise | string, eq: EquipmentProfile): numbe
 /** Whether this exercise's load can change at all (false for bodyweight and bands). */
 export function isLoadable(ex: Exercise | string): boolean {
   const e = typeof ex === 'string' ? getExercise(ex) : ex;
-  return e.loadType === 'barbell' || e.loadType === 'dumbbell' || e.loadType === 'stack';
+  return e.loadType === 'barbell' || e.loadType === 'dumbbell' || e.loadType === 'kettlebell' || e.loadType === 'stack';
 }
 
 // ---- Alternatives ----
 
-const LOAD_RANK: Record<Exercise['loadType'], number> = { barbell: 3, dumbbell: 3, stack: 3, band: 1, bodyweight: 0 };
+const LOAD_RANK: Record<Exercise['loadType'], number> = { barbell: 3, dumbbell: 3, kettlebell: 3, stack: 3, band: 1, bodyweight: 0 };
 
 function overlap(a: Exercise, b: Exercise): number {
   let s = 0;
@@ -312,8 +358,19 @@ export function variantsOf(exId: string): string[] {
  */
 export function substitute(exId: string, eq: EquipmentProfile, exclude: string[] = [], prefer: string[] = []): string | null {
   if (canDo(exId, eq)) return exId;
+  const ex = getExercise(exId);
   const variants = variantsOf(exId).filter((id) => id !== exId && !exclude.includes(id) && canDo(id, eq));
-  const ranked = [...variants].sort((a, b) => rank(prefer, a) - rank(prefer, b));
+  // The user's own history first, then anything with weight to load before bands and bodyweight, then the same kind of load
+  // as the original (stack for stack, barbell for barbell), then library order (stable sort).
+  const key = (id: string) => {
+    const c = getExercise(id);
+    return [rank(prefer, id), LOAD_RANK[c.loadType] >= 3 ? 0 : 1, c.loadType === ex.loadType ? 0 : 1];
+  };
+  const ranked = [...variants].sort((a, b) => {
+    const ka = key(a);
+    const kb = key(b);
+    return ka[0] - kb[0] || ka[1] - kb[1] || ka[2] - kb[2];
+  });
   return ranked[0] ?? alternativesFor(exId, eq, exclude)[0] ?? null;
 }
 

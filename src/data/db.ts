@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie';
-import { DEFAULT_EQUIPMENT } from '../engine';
+import { DEFAULT_EQUIPMENT, migrateLegacyEquipment, sanitiseEquipment } from '../engine';
 import type { LiftState, LoggedSession, Mesocycle } from '../engine';
 import { inferLightDay } from './backup';
 import type { Review, Snapshot, StoredProfile } from './backup';
@@ -58,6 +58,21 @@ export class LiftCycleDB extends Dexie {
       await tx.table<LoggedSession, string>('logs').toCollection().modify((l) => {
         const fixed = inferLightDay(l, deloads.get(`${l.mesoId}/${l.plannedSessionId}`) ?? false);
         if (fixed.lightDay) l.lightDay = true;
+      });
+    });
+    // v3: the single "machines" item was split into specific machines, and Smith, EZ bar, hex bar,
+    // landmine, kettlebells and a dip station were added. Existing profiles keep what they could do
+    // (machines -> every machine) and commercial gyms get everything, so no plan is swapped.
+    this.version(3).stores(STORES).upgrade(async (tx) => {
+      const kv = tx.table<KV, string>('kv');
+      const row = await kv.get('profile');
+      const profile = row?.value as StoredProfile | undefined;
+      if (profile?.equipment) await kv.put({ key: 'profile', value: { ...profile, equipment: sanitiseEquipment(migrateLegacyEquipment(profile.equipment)) } });
+      await tx.table<Mesocycle, string>('mesocycles').toCollection().modify((m) => {
+        if (m.equipmentSnapshot) m.equipmentSnapshot = sanitiseEquipment(migrateLegacyEquipment(m.equipmentSnapshot));
+      });
+      await tx.table<LoggedSession, string>('logs').toCollection().modify((l) => {
+        if (l.equipment) l.equipment = sanitiseEquipment(migrateLegacyEquipment(l.equipment));
       });
     });
   }

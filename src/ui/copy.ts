@@ -87,11 +87,19 @@ export function extraRepsNote(p: Pick<Prescription, 'extraReps'>): string | null
 
 export const EQUIPMENT_LABEL: Record<Equipment, string> = {
   barbell: 'Barbell + plates', rack: 'Squat rack / stands', flat_bench: 'Flat bench', adj_bench: 'Adjustable bench',
-  dumbbell: 'Dumbbells', cable: 'Cable / pulley station', machine: 'Machines (leg press, leg curl, pec deck)', pullup_bar: 'Pull-up bar', band: 'Resistance bands',
+  smith: 'Smith machine', ez_bar: 'EZ bar', hex_bar: 'Trap / hex bar', landmine: 'Landmine',
+  dumbbell: 'Dumbbells', kettlebell: 'Kettlebells',
+  cable: 'Cable / pulley station', band: 'Resistance bands', pullup_bar: 'Pull-up bar', dip_station: 'Dip station',
   bodyweight: 'Bodyweight',
+  m_leg_press: 'Leg press', m_hack_squat: 'Hack squat', m_leg_ext: 'Leg extension', m_leg_curl: 'Leg curl',
+  m_calf: 'Standing calf raise machine', m_seated_calf: 'Seated calf raise machine', m_hip_thrust: 'Hip thrust / glute machine',
+  m_abductor: 'Hip abduction machine', m_back_ext: 'Back extension (45 degree / roman chair)',
+  m_chest_press: 'Chest press machine', m_incline_press: 'Incline press machine', m_pec_deck: 'Pec deck / rear delt machine',
+  m_shoulder_press: 'Shoulder press machine', m_lateral: 'Lateral raise machine', m_lat_pulldown: 'Lat pulldown machine',
+  m_row: 'Seated row machine', m_curl: 'Biceps curl machine', m_triceps: 'Triceps extension machine', m_ab: 'Ab crunch machine',
 };
 
-export const LOAD_TYPE_LABEL = { barbell: 'Barbell', dumbbell: 'Dumbbells', stack: 'Machine / cable', bodyweight: 'Bodyweight', band: 'Band' } as const;
+export const LOAD_TYPE_LABEL = { barbell: 'Barbell', dumbbell: 'Dumbbells', kettlebell: 'Kettlebell', stack: 'Machine / cable', bodyweight: 'Bodyweight', band: 'Band' } as const;
 
 export const HEALTH_QUESTIONS = [
   'Has a doctor ever said you have a heart condition or high blood pressure?',
