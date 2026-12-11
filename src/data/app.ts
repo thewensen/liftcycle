@@ -47,7 +47,6 @@ export interface OnboardInput {
   goals: Partial<Goals>;
   daysPerWeek: number;
   bodyweight?: number;
-  healthFlag: boolean;
   baselines: Record<string, { load: number; reps: number; rir?: number } | null>;
   now: string;
   mesoId: string;
@@ -74,7 +73,6 @@ export async function onboard(db: LiftCycleDB, input: OnboardInput): Promise<Mes
     goals,
     daysPerWeek: input.daysPerWeek,
     bodyweight: input.bodyweight,
-    healthFlag: input.healthFlag,
     createdAt: input.now,
     updatedAt: input.now,
     disclaimerAcceptedAt: input.now,
@@ -422,7 +420,7 @@ async function recomputeLifts(db: LiftCycleDB, now: string) {
   await db.lifts.bulkPut(replayed);
 }
 
-export async function updateProfile(db: LiftCycleDB, patch: Partial<Pick<StoredProfile, 'goals' | 'daysPerWeek' | 'healthFlag' | 'bodyweight' | 'priorities'>>, now: string): Promise<StoredProfile | null> {
+export async function updateProfile(db: LiftCycleDB, patch: Partial<Pick<StoredProfile, 'goals' | 'daysPerWeek' | 'bodyweight' | 'priorities'>>, now: string): Promise<StoredProfile | null> {
   const p = await getProfile(db);
   if (!p) return null;
   const next = { ...p, ...patch, goals: patch.goals ? normaliseGoals(patch.goals) : p.goals, updatedAt: now };

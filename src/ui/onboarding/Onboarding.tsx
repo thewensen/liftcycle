@@ -12,7 +12,7 @@ import { PlanExplained } from '../PlanExplained';
 import { PriorityPicker } from '../PriorityPicker';
 import { db } from '../../data/instance';
 import { Button, Card, Chip, Lockup, Notice, OptionGroup, Segmented, Stepper } from '../components';
-import { DISCLAIMER, HEALTH_QUESTIONS, MODEL_PLAIN, RED_FLAG, goalBlend } from '../copy';
+import { DISCLAIMER, MODEL_PLAIN, SAFETY_NOTICE, goalBlend } from '../copy';
 import { uid } from '../util';
 import { EquipmentEditor, equipmentError } from './EquipmentEditor';
 
@@ -38,7 +38,6 @@ interface Lift { load: number; reps: number; skip: boolean }
 /** Onboarding (spec 3.1): 7 steps, safety before any plan. */
 export function Onboarding({ onDone }: { onDone: () => void }) {
   const [step, setStep] = useState(0);
-  const [answers, setAnswers] = useState<(boolean | null)[]>(HEALTH_QUESTIONS.map(() => null));
   const [accepted, setAccepted] = useState(false);
   const [preset, setPreset] = useState<PresetKey | null>(null);
   const [mix, setMix] = useState<Goals>({ hyp: 50, str: 50, fit: 0, fat: 0 });
@@ -55,7 +54,6 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const [suggested, setSuggested] = useState<MuscleGroup[]>([]);
   const [plan, setPlan] = useState<{ status: 'building' | 'done' | 'error'; meso?: Mesocycle }>({ status: 'building' });
 
-  const healthFlag = answers.some((a) => a === true);
   const goals: Goals | null = preset === 'mix' ? (GOAL_KEYS.some((k) => mix[k] > 0) ? mix : null) : PRESETS.find((p) => p.value === preset)?.goals ?? null;
   const novice = months !== null && initialTrack(months) === 'novice';
   const liftIds = baselineLifts(eq).filter((id) => isLoadable(id));
@@ -78,7 +76,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
       // Imported history replaces baseline testing: start from the best recent set of each lift.
       if (mode === 'import' && il) Object.assign(baselines, recentBest(il, liftIds));
       const meso = await onboard(db, {
-        experienceMonths: months ?? 0, goals: goals!, daysPerWeek: days, bodyweight: bw ?? undefined, healthFlag,
+        experienceMonths: months ?? 0, goals: goals!, daysPerWeek: days, bodyweight: bw ?? undefined,
         baselines, now: new Date().toISOString(), mesoId: uid(), equipment: eq,
         preferred: mode === 'import' && il ? il.preview.mapped.map((m) => m.id) : undefined,
         priorities,
@@ -95,7 +93,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
 
   const canContinue = [
     true,
-    accepted && answers.every((a) => a !== null),
+    accepted,
     goals !== null,
     equipmentError(eq) === null,
     months !== null,
@@ -131,19 +129,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         <section className="stack">
           <h1>Before you start</h1>
           <Notice tone="warn" title="Important: read this first.">{DISCLAIMER.map((d) => <p key={d} className="mt8">{d}</p>)}</Notice>
-          <h2 className="mt24">Quick health check</h2>
-          <p className="muted">Your answers stay on this phone.</p>
-          {HEALTH_QUESTIONS.map((q, i) => (
-            <Card key={q}>
-              <p id={`hq${i}`}>{q}</p>
-              <div className="mt12">
-                <Segmented label={q} value={answers[i] === null ? null : answers[i] ? 'yes' : 'no'}
-                  onChange={(v) => setAnswers(answers.map((a, j) => (j === i ? v === 'yes' : a)))}
-                  options={[{ value: 'no', label: 'No' }, { value: 'yes', label: 'Yes' }]} />
-              </div>
-            </Card>
-          ))}
-          {healthFlag && <Notice tone="warn" title="Check with a health professional" role="alert">{RED_FLAG}</Notice>}
+          <p className="mt12"><b>{SAFETY_NOTICE}</b></p>
           <label className="check card">
             <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
             <span>I understand and accept that I train at my own risk.</span>

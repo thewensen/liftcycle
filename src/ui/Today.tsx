@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, CalendarCheck, Check, Feather, Play, Trophy } from 'lucide-react';
+import { CalendarCheck, Check, Feather, Play, Trophy } from 'lucide-react';
 import { getExercise, isStalled, sessionWarmupMinutes, shouldReactiveDeload } from '../engine';
 import type { EquipmentProfile } from '../engine';
 import type { LoggedSession, Mesocycle, PlannedSession, Prescription } from '../engine';
 import {
-  DRAFT_KEY, getActiveMeso, getAllLogs, getLogs, getProfile, getSettings, lastLoads, loadEquipment, pickSession, prescribeSession, weekChoices,
+  DRAFT_KEY, getActiveMeso, getAllLogs, getLogs, getSettings, lastLoads, loadEquipment, pickSession, prescribeSession, weekChoices,
 } from '../data/app';
-import type { StoredProfile } from '../data/backup';
 import { getMeta, setMeta } from '../data/db';
 import { db } from '../data/instance';
 import { Badge, Button, Card, CadenceRing, Load, cycleRing, EmptyState, ExerciseInfoButton, Notice, OutgrownHint, Segmented, Sheet, Skeleton } from './components';
@@ -32,7 +31,6 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
 }) {
   const u = useUnits();
   const [meso, setMeso] = useState<Mesocycle | null>(null);
-  const [profile, setProfile] = useState<StoredProfile | null>(null);
   const [logs, setLogs] = useState<LoggedSession[]>([]);
   const [last, setLast] = useState<Record<string, number>>({});
   const [lastDate, setLastDate] = useState<string | null>(null);
@@ -57,9 +55,8 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
   async function load() {
     setError(false);
     try {
-      const [m, p, all] = await Promise.all([getActiveMeso(db), getProfile(db), getAllLogs(db)]);
+      const [m, all] = await Promise.all([getActiveMeso(db), getAllLogs(db)]);
       setMeso(m);
-      setProfile(p);
       setWarmEnv({ eq: await loadEquipment(db), general: (await getSettings(db)).generalWarmup });
       setLast(lastLoads(all));
       setLastDate(all.length ? all[all.length - 1].date : null);
@@ -119,9 +116,6 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
   }
 
   const doneCount = new Set(logs.map((l) => l.plannedSessionId)).size;
-  const healthRow = profile?.healthFlag && (
-    <div className="row mt12 warn-text" role="note"><AlertTriangle size={18} aria-hidden /><span className="small">Health check flagged: your plan stays conservative. Clear it in Settings.</span></div>
-  );
   const backupCard = nudge && (
     <div className="mt12"><Notice tone="info" title="Back up your training" action={<div className="row"><a className="btn sm primary" href="#/settings">Back up now</a><Button size="sm" variant="ghost" onClick={dismissNudge}>Not now</Button></div>}>
       Your data lives only on this phone. A backup file keeps it safe.
@@ -144,7 +138,6 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
           </div>
         </Card>
         <Button variant="ghost" block className="mt12" onClick={() => setConfirmDiscard(true)}>Discard session</Button>
-        {healthRow}
         {confirmDiscard && (
           <Sheet title="Discard this session?" onClose={() => setConfirmDiscard(false)} actions={<Button variant="danger" block onClick={discard}>Discard</Button>}>
             <p className="muted">The sets you've logged today won't be saved.</p>
@@ -168,7 +161,6 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
         </Card>
         {onRun && <NextRunCard onOpen={onRun} />}
         {backupCard}
-        {healthRow}
       </main>
     );
   }
@@ -214,7 +206,6 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
         );
       })()}
       {lastDate && <p className="muted mt12">Last trained {daysAgo(lastDate)}. {Date.now() - Date.parse(lastDate) > 5 * 86400000 ? 'Pick up where you left off.' : ''}</p>}
-      {healthRow}
       {offer.gaps > 0 && offer.workouts > 0 && <BackfillNotice days={offer.gaps} onOpen={() => setBackfill(true)} />}
       {backfill && <BackfillSheet onClose={() => setBackfill(false)} onDone={() => { setBackfill(false); load(); onChanged(); }} />}
 

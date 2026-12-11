@@ -25,7 +25,7 @@ const run = (id: string, date: string, extra: Partial<RunLog> = {}): RunLog => (
 async function lifter() {
   const db = freshDb();
   await onboard(db, {
-    experienceMonths: 18, goals: { hyp: 1 }, daysPerWeek: 3, healthFlag: false,
+    experienceMonths: 18, goals: { hyp: 1 }, daysPerWeek: 3,
     baselines: { squat: { load: 80, reps: 5 }, bench: { load: 60, reps: 5 } }, now: day(0), mesoId: 'm1',
   });
   // Two lifting sessions done as prescribed.

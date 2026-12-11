@@ -15,7 +15,7 @@ const WED = '2027-01-06T12:00:00.000Z';
 async function scenario(opts: { unrelated?: boolean } = {}) {
   const db = new LiftCycleDB(`backfill-${++n}`);
   await onboard(db, {
-    experienceMonths: 24, goals: { hyp: 1 }, daysPerWeek: 4, healthFlag: false,
+    experienceMonths: 24, goals: { hyp: 1 }, daysPerWeek: 4,
     baselines: { squat: { load: 80, reps: 5 }, bench: { load: 60, reps: 5 } }, now: '2027-01-01T00:00:00.000Z', mesoId: 'm1',
   });
   const meso = (await getActiveMeso(db))!;

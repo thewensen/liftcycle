@@ -104,7 +104,7 @@ describe('FitRPG run import: older vs newer, idempotent', () => {
 
   it('a runs-only file adds runs and does not touch lifting data or the program position', async () => {
     const db = freshDb();
-    await onboard(db, { experienceMonths: 18, goals: { hyp: 1 }, daysPerWeek: 3, healthFlag: false, baselines: { squat: { load: 80, reps: 5 } }, now: '2026-12-01T00:00:00.000Z', mesoId: 'm1' });
+    await onboard(db, { experienceMonths: 18, goals: { hyp: 1 }, daysPerWeek: 3, baselines: { squat: { load: 80, reps: 5 } }, now: '2026-12-01T00:00:00.000Z', mesoId: 'm1' });
     const before = await readSnapshot(db);
     const res = await applyIronLedger(db, readIronLedger(exportOf(runDocs()), NOW), NOW);
     expect(res.runs.added).toBe(2);
@@ -130,7 +130,7 @@ describe('FitRPG run import: older vs newer, idempotent', () => {
 describe('run plan, skip and repeat (stored on the profile)', () => {
   it('defaults, saves, and follows skip / repeat until the next program run is saved', async () => {
     const db = freshDb();
-    await onboard(db, { experienceMonths: 18, goals: { hyp: 1 }, daysPerWeek: 3, healthFlag: false, baselines: { squat: { load: 80, reps: 5 } }, now: '2026-12-01T00:00:00.000Z', mesoId: 'm1' });
+    await onboard(db, { experienceMonths: 18, goals: { hyp: 1 }, daysPerWeek: 3, baselines: { squat: { load: 80, reps: 5 } }, now: '2026-12-01T00:00:00.000Z', mesoId: 'm1' });
     expect(await getRunPlan(db)).toEqual({ runsPerWeek: 3, runDays: [], liftDays: [] });
     const saved = await saveRunPlan(db, { runsPerWeek: 2, runDays: [6, 2, 2], liftDays: [1, 3, 5] }, '2026-12-02T00:00:00.000Z');
     expect(saved).toEqual({ runsPerWeek: 2, runDays: [2, 6], liftDays: [1, 3, 5] });
@@ -154,7 +154,7 @@ describe('run plan, skip and repeat (stored on the profile)', () => {
 describe('backup round trip with runs', () => {
   it('keeps runs, imported run fields and the run plan through export, parse and replace-import', async () => {
     const db = freshDb();
-    await onboard(db, { experienceMonths: 18, goals: { hyp: 1 }, daysPerWeek: 3, healthFlag: false, baselines: { squat: { load: 80, reps: 5 } }, now: '2026-12-01T00:00:00.000Z', mesoId: 'm1' });
+    await onboard(db, { experienceMonths: 18, goals: { hyp: 1 }, daysPerWeek: 3, baselines: { squat: { load: 80, reps: 5 } }, now: '2026-12-01T00:00:00.000Z', mesoId: 'm1' });
     await applyIronLedger(db, readIronLedger(exportOf(runDocs({ 'runs/2026-11-09_IV2': { date: '2026-11-09', plan_week: 2, session: 1, run_min: 10, walk_min: 4, total_min: 14, detail: 'week 2' } })), NOW), NOW);
     await saveRun(db, { id: 'mine', date: '2026-12-04T06:00:00.000Z', planned: { program: 'c25k', week: 1, run: 1 }, structure: USER_WEEK1, durationSecs: 2280, distanceKm: 4.1, rpe: 6, source: 'timer' }, '2026-12-04T07:00:00.000Z');
     await saveRunPlan(db, { runsPerWeek: 4, runDays: [2, 4, 6], liftDays: [1, 3, 5], cursor: { ref: { program: 'c25k', week: 2, run: 1 }, at: '2026-12-05T00:00:00.000Z' } }, '2026-12-05T00:00:00.000Z');
