@@ -98,6 +98,9 @@ p { margin: 0; }
 :root[data-theme="dark"] .seg button[aria-pressed="true"] { outline: 1px solid var(--line); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .seg button[aria-pressed="true"] { outline: 1px solid var(--line); } }
 
+.seg button:disabled { opacity: .55; }
+.seg button .tick { vertical-align: -2px; margin-right: 2px; }
+
 /* Option cards (radio) */
 .opt {
   display: flex; gap: 14px; align-items: center; width: 100%; text-align: left; padding: 14px 16px; border-radius: 16px;

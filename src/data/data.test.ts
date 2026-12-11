@@ -11,7 +11,7 @@ import type { Snapshot } from './backup';
 import {
   acceptReview, applyRebuild, isPlanStale, previewRebuild, updateProfile, weaknessesFromImport, equipmentSwaps, restoreEquipmentSwap, applyIronLedger, previewIronLedgerAgainst, readIronLedger, baselineLifts, completeSession, deleteLog, draftReview, findPRs, finishDraft, lastLoads, prescribeCycle,
   restoreLog, setsTarget, weeklySetsByMuscle, getActiveMeso, getEquipment, getLogs, getProfile,
-  getSettings, impossibleInActive, nextPlannedSession, onboard, prescribeSession, prescribeSwap, saveSettings, swapForCycle,
+  getSettings, impossibleInActive, nextPlannedSession, pickSession, weekChoices, onboard, prescribeSession, prescribeSwap, saveSettings, swapForCycle,
   updateEquipment,
 } from './app';
 import { ALL_GROUPS, blendParams, canDo, DEFAULT_EQUIPMENT, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, HARD_CAP_FACTOR, HOME_DEFAULT, initLiftState, normaliseGoals, PRIORITY_BONUS, substitute, weeklySets, weekVolume } from '../engine';
@@ -21,10 +21,10 @@ let n = 0;
 const freshDb = () => new LiftCycleDB(`test-${++n}`);
 const day = (d: number) => new Date(Date.UTC(2027, 0, 1 + d)).toISOString();
 
-async function setup(months = 2) {
+async function setup(months = 2, daysPerWeek = 3) {
   const db = freshDb();
   await onboard(db, {
-    experienceMonths: months, goals: { hyp: 1 }, daysPerWeek: 3, healthFlag: false,
+    experienceMonths: months, goals: { hyp: 1 }, daysPerWeek, healthFlag: false,
     baselines: { squat: { load: 60, reps: 5 }, bench: { load: 40, reps: 5 } }, now: day(0), mesoId: 'm1',
   });
   return db;
@@ -1039,5 +1039,46 @@ describe('rebuild plan', () => {
     expect(result.mesocycles.find((m) => m.id === mesoB.id)!.rebuilds).toBe(1);
     expect(result.logs.some((l) => l.id === 'b1')).toBe(true);
     expect(sort(result.lifts)).toEqual(sort((await readSnapshot(b)).lifts));
+  });
+});
+
+describe('picking a session out of order', () => {
+  it('doing Day 4 first leaves Days 1-3 undone and the default at Day 1', async () => {
+    const db = await setup(24, 4);
+    const meso = (await getActiveMeso(db))!;
+    const week1 = weekChoices(meso, []);
+    expect(week1.length).toBeGreaterThan(3);
+    expect(pickSession(meso, [], null)!.day).toBe(1);
+    const day4 = week1[3].session;
+    expect(pickSession(meso, [], day4.id)!.id).toBe(day4.id);
+
+    const rx = await prescribeSession(db, day4, { now: day(1) });
+    const draft = { mesoId: meso.id, session: day4, prescriptions: rx, readiness: 3, entries: [] };
+    await setMeta(db, DRAFT_KEY, draft);
+    const res = await finishDraft(db, draft, { id: 'f4', sets: fixedSets(rx.map((p) => p.exerciseId), 60, 7), now: day(1) });
+    expect(res.ok).toBe(true);
+
+    const logs = await getLogs(db, meso.id);
+    expect(logs.map((l) => l.plannedSessionId)).toEqual([day4.id]);
+    const choices = weekChoices(meso, logs);
+    expect(choices.map((c) => c.done)).toEqual(week1.map((_, i) => i === 3));
+    expect(pickSession(meso, logs, null)!.day).toBe(1);
+    // A stale or already-done choice falls back to the default.
+    expect(pickSession(meso, logs, day4.id)!.day).toBe(1);
+    // Lift states come from what was logged, so Day 1 still prescribes cleanly.
+    const rx1 = await prescribeSession(db, pickSession(meso, logs, null)!, { now: day(3) });
+    expect(rx1.length).toBeGreaterThan(0);
+  });
+
+  it('replay and merge are unaffected by out-of-order logs', async () => {
+    const a = await setup(24, 4);
+    const meso = (await getActiveMeso(a))!;
+    const s = weekChoices(meso, [])[3].session;
+    const rx = await prescribeSession(a, s, { now: day(1) });
+    await completeSession(a, { id: 'o1', meso, session: s, prescriptions: rx, sets: fixedSets(rx.map((p) => p.exerciseId), 60, 7), now: day(1) });
+    const snap = await readSnapshot(a);
+    const { result } = mergeSnapshots(snap, snap);
+    expect(result.logs.map((l) => l.id)).toEqual(['o1']);
+    expect(result.lifts.map((l) => [l.exerciseId, l.workingLoad]).sort()).toEqual(snap.lifts.map((l) => [l.exerciseId, l.workingLoad]).sort());
   });
 });

@@ -108,6 +108,22 @@ export function nextPlannedSession(meso: Mesocycle, logs: LoggedSession[]): Plan
   return meso.sessions.find((s) => !done.has(s.id)) ?? null;
 }
 
+export interface DayChoice { session: PlannedSession; done: boolean }
+
+/** This week's sessions (the week of the lowest undone session), each flagged done or not. Empty when the cycle is finished. */
+export function weekChoices(meso: Mesocycle, logs: LoggedSession[]): DayChoice[] {
+  const next = nextPlannedSession(meso, logs);
+  if (!next) return [];
+  const done = new Set(logs.map((l) => l.plannedSessionId));
+  return meso.sessions.filter((s) => s.week === next.week).map((session) => ({ session, done: done.has(session.id) }));
+}
+
+/** The session to do: the chosen undone one from this week, else the next undone session. */
+export function pickSession(meso: Mesocycle, logs: LoggedSession[], chosenId: string | null): PlannedSession | null {
+  const chosen = weekChoices(meso, logs).find((c) => !c.done && c.session.id === chosenId);
+  return chosen ? chosen.session : nextPlannedSession(meso, logs);
+}
+
 /** Lift state for an exercise, creating a default one for exercises new to the program. */
 export async function liftStatesFor(db: LiftCycleDB, ids: string[], now: string, eq?: EquipmentProfile): Promise<Map<string, LiftState>> {
   const found = await db.lifts.bulkGet(ids);

@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, CalendarCheck, Feather, Play, Trophy } from 'lucide-react';
+import { AlertTriangle, CalendarCheck, Check, Feather, Play, Trophy } from 'lucide-react';
 import { getExercise, isStalled, shouldReactiveDeload } from '../engine';
 import type { LoggedSession, Mesocycle, PlannedSession, Prescription } from '../engine';
 import {
-  DRAFT_KEY, getActiveMeso, getAllLogs, getLogs, getProfile, lastLoads, nextPlannedSession, prescribeSession,
+  DRAFT_KEY, getActiveMeso, getAllLogs, getLogs, getProfile, lastLoads, pickSession, prescribeSession, weekChoices,
 } from '../data/app';
 import type { StoredProfile } from '../data/backup';
 import { getMeta, setMeta } from '../data/db';
 import { db } from '../data/instance';
-import { Badge, Button, Card, EmptyState, Notice, OutgrownHint, Sheet, Skeleton } from './components';
+import { Badge, Button, Card, EmptyState, Notice, OutgrownHint, Segmented, Sheet, Skeleton } from './components';
 import { extraRepsNote, setsReps } from './copy';
 import { newDraft } from './session/draft';
 import type { Draft } from './session/draft';
@@ -40,8 +40,10 @@ export function Today({ draft, onStart, onReview, onChanged }: {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [chosenId, setChosenId] = useState<string | null>(null);
 
-  const session: PlannedSession | null = meso ? nextPlannedSession(meso, logs) : null;
+  const session: PlannedSession | null = meso ? pickSession(meso, logs, chosenId) : null;
+  const choices = meso ? weekChoices(meso, logs) : [];
   const effective = session ? { ...session, deload: session.deload || deloadNow } : null;
   const lightDay = readiness !== null && readiness <= 2 && !effective?.deload;
 
@@ -177,6 +179,16 @@ export function Today({ draft, onStart, onReview, onChanged }: {
         {lightDay && <Badge tone="light" icon={<Feather size={16} aria-hidden />}>Light day</Badge>}
       </div>
       <p className="muted num">{rx.length} exercises · about {minutesFor(rx)} min · {doneCount} of {meso.sessions.length} sessions done</p>
+      {choices.length > 1 && (
+        <div className="mt12">
+          <Segmented label="Choose a session" scroll value={session.id} onChange={setChosenId}
+            options={choices.map((c) => ({
+              value: c.session.id, disabled: c.done,
+              label: <>{c.done && <Check className="tick" size={16} aria-hidden />}Day {c.session.day}</>,
+              aria: c.done ? `Day ${c.session.day}, done` : `Day ${c.session.day}`,
+            }))} />
+        </div>
+      )}
       {lastDate && <p className="muted">Last trained {daysAgo(lastDate)}. {Date.now() - Date.parse(lastDate) > 5 * 86400000 ? 'Pick up where you left off.' : ''}</p>}
       {healthRow}
 
