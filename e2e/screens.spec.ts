@@ -236,8 +236,8 @@ for (const theme of ['light', 'dark'] as const) {
     await page.reload(); // leave the review flow
     await page.getByRole('button', { name: /Backup and data/ }).click();
     await page.getByLabel('Import from FitRPG / Iron Ledger').setInputFiles(FITRPG);
-    await page.getByRole('dialog').getByRole('button', { name: /^Import \d+ sessions?( and \d+ runs?)?$/ }).click();
-    await expect(page.getByText(/^Imported \d+ sessions?( and \d+ runs?)?$/)).toBeVisible();
+    await page.getByRole('dialog').getByRole('button', { name: /^Import \d+ sessions?( and \d+ cardio sessions?)?$/ }).click();
+    await expect(page.getByText(/^Imported \d+ sessions?( and \d+ cardio sessions?)?$/)).toBeVisible();
     await expect(page.getByText(/^Imported/)).toBeHidden({ timeout: 10_000 });
     await page.getByLabel('Import from FitRPG / Iron Ledger').setInputFiles(FITRPG);
     await expect(page.getByTestId('il-conflicts')).toHaveText(/0 new · 0 sessions updated \/ \d+ unchanged \/ 0 skipped \(older\)/);

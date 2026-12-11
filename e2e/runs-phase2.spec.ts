@@ -45,8 +45,8 @@ for (const theme of ['light', 'dark'] as const) {
     // Today: the next-run card follows the schedule.
     await expect(page.getByTestId('next-run-when')).toContainText('Next run ·');
 
-    // Runs tab: the schedule card, then edit it.
-    await page.getByRole('link', { name: 'Runs' }).click();
+    // Cardio tab: the schedule card, then edit it.
+    await page.getByRole('link', { name: 'Cardio' }).click();
     const card = page.getByTestId('run-schedule');
     await expect(card).toContainText('3 runs a week');
     await btn(card, 'Edit schedule').click();
@@ -73,7 +73,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByRole('region', { name: 'Next run' })).toContainText('Week 1 · Run 1');
 
     // An unverified program week is labelled.
-    await btn(page, 'Log a past run').click();
+    await btn(page, 'Log a cardio session').click();
     const form = page.getByRole('dialog');
     await form.getByRole('group', { name: 'Program week' }).getByRole('button', { name: 'Week 6' }).click();
     await expect(form.getByTestId('program-source')).toContainText('check against your program');
@@ -91,20 +91,21 @@ for (const theme of ['light', 'dark'] as const) {
     await agenda.scrollIntoViewIfNeeded();
     await shot(page, '73-cycle-week-agenda', theme);
 
-    // FitRPG import: runs are counted in the preview and imported once.
+    // FitRPG import: runs are counted in the preview, incline walks beside them, and everything is imported once.
     await page.goto('./#/settings');
     await page.getByRole('button', { name: /Backup and data/ }).click();
     await page.getByLabel('Import from FitRPG / Iron Ledger').setInputFiles(FITRPG);
     await expect(page.getByTestId('il-runs')).toContainText('2 · 7.3 km');
+    await expect(page.getByTestId('il-other-cardio')).toContainText('7 · 70 min');
     await shot(page, '74-import-fitrpg-runs', theme, false);
-    await page.getByRole('dialog').getByRole('button', { name: /^Import \d+ sessions? and 2 runs$/ }).click();
-    await expect(page.getByText(/^Imported \d+ sessions? and 2 runs$/)).toBeVisible();
+    await page.getByRole('dialog').getByRole('button', { name: /^Import \d+ sessions? and 9 cardio sessions$/ }).click();
+    await expect(page.getByText(/^Imported \d+ sessions? and 9 cardio sessions$/)).toBeVisible();
     await expect(page.getByText(/^Imported/)).toBeHidden({ timeout: 10_000 });
     await page.getByLabel('Import from FitRPG / Iron Ledger').setInputFiles(FITRPG);
-    await expect(page.getByTestId('il-run-conflicts')).toHaveText('Runs: 0 new · 0 updated / 2 unchanged / 0 skipped (older)');
+    await expect(page.getByTestId('il-run-conflicts')).toHaveText('Cardio: 0 new · 0 updated / 9 unchanged / 0 skipped (older)');
     await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
 
-    // Progress: run section, kept apart from the lifting charts.
+    // Progress: cardio section, kept apart from the lifting charts. Incline walks never count as the longest run.
     await page.goto('./#/progress');
     const prog = page.getByTestId('run-progress');
     await expect(prog).toBeVisible();

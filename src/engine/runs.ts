@@ -1,3 +1,5 @@
+import type { CardioLog } from './cardio/types';
+
 // Runs (Couch-to-5K alongside lifting). Pure: no DOM, clock or storage; time is passed in.
 // Runs are a separate record type (`RunLog`) in their own table. Nothing here touches lifting state:
 // they never feed volume, e1RM, progression, weakness detection or lift replay.
@@ -15,28 +17,8 @@ export interface RunProgramRef { program: 'c25k'; week: number; run: number }
 export const RUN_SOURCES = ['timer', 'manual', 'import'] as const;
 export type RunSource = (typeof RUN_SOURCES)[number];
 
-/** A logged run. Stored in its own table; never part of `LoggedSession`. */
-export interface RunLog {
-  id: string;
-  /** ISO date-time the run took place (start). */
-  date: string;
-  /** Planned program week and run, when the run followed the program. */
-  planned?: RunProgramRef;
-  structure: RunStructure;
-  /** Time actually spent, in seconds. */
-  durationSecs: number;
-  distanceKm?: number;
-  /** Rate of perceived exertion, 1-10. */
-  rpe?: number;
-  notes?: string;
-  /** Imported runs only: when the source app last changed this record, so a newer export can update it and an older one cannot. */
-  sourceUpdatedAt?: string;
-  /** Imported runs only: the interval breakdown is not known, so this run never counts towards the longest continuous run. */
-  mixed?: boolean;
-  /** timer: recorded with the run timer; manual: "Log a past run"; import: from another app. */
-  source: RunSource;
-  updatedAt: string;
-}
+/** A logged run: since v6 a cardio log of any modality (`CardioLog` in `cardio/types.ts`). Stored in its own table; never part of `LoggedSession`. */
+export type RunLog = CardioLog;
 
 const MIN = 60;
 

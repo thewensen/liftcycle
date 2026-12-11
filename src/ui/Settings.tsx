@@ -240,7 +240,7 @@ function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () =
     if (!il) return;
     await applyIronLedger(db, il, new Date().toISOString());
     setIl(null);
-    toast({ message: `Imported ${[sessionChanges ? `${sessionChanges} session${sessionChanges === 1 ? '' : 's'}` : '', runChanges ? `${runChanges} run${runChanges === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ')}` });
+    toast({ message: `Imported ${[sessionChanges ? `${sessionChanges} session${sessionChanges === 1 ? '' : 's'}` : '', runChanges ? `${runChanges} cardio session${runChanges === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ')}` });
     onChanged();
   }
   async function apply(mode: 'merge' | 'replace') {
@@ -259,13 +259,13 @@ function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () =
         <p className="muted">All data stays on this phone. Clearing browser data or losing your phone deletes it, so back up regularly.</p>
         <Button variant="primary" block onClick={exportJson}>Export backup</Button>
         <Button block onClick={async () => shareOrDownload(`liftcycle-sets-${new Date().toISOString().slice(0, 10)}.csv`, logsToCsv((await readSnapshot(db)).logs), 'text/csv')}>Export sets (CSV)</Button>
-        <Button block onClick={async () => shareOrDownload(`liftcycle-runs-${new Date().toISOString().slice(0, 10)}.csv`, runsToCsv((await readSnapshot(db)).runs ?? []), 'text/csv')}>Export runs (CSV)</Button>
+        <Button block onClick={async () => shareOrDownload(`liftcycle-cardio-${new Date().toISOString().slice(0, 10)}.csv`, runsToCsv((await readSnapshot(db)).runs ?? []), 'text/csv')}>Export cardio (CSV)</Button>
         <label className="btn block">Import backup<input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => pick(e.target.files?.[0])} /></label>
         {error && <Notice tone="danger" title="Couldn't import that file" role="alert">{error}</Notice>}
       </Card>
       <Card className="stack mt12">
         <h3>Import from FitRPG / Iron Ledger</h3>
-        <p className="muted">Bring in your workout and run history. In FitRPG open Settings, tap "Export my data", then pick that file here. It's added to what you have; nothing is replaced.</p>
+        <p className="muted">Bring in your workout and cardio history. In FitRPG open Settings, tap "Export my data", then pick that file here. It's added to what you have; nothing is replaced.</p>
         <label className="btn block">Import from FitRPG / Iron Ledger<input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => pickIronLedger(e.target.files?.[0])} /></label>
       </Card>
       <Card className="stack mt12">
@@ -283,7 +283,7 @@ function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () =
           <ul className="list muted num">
             <li className="row between" style={{ minHeight: 40 }}><span>Sessions</span><b>{pending.file.logs.length}</b></li>
             <li className="row between" style={{ minHeight: 40 }}><span>Cycles</span><b>{pending.file.mesocycles.length}</b></li>
-            <li className="row between" style={{ minHeight: 40 }}><span>Runs</span><b>{pending.file.runs?.length ?? 0}</b></li>
+            <li className="row between" style={{ minHeight: 40 }}><span>Cardio sessions</span><b>{pending.file.runs?.length ?? 0}</b></li>
             {dates.length > 0 && <li className="row between" style={{ minHeight: 40 }}><span>Dates</span><b>{fmtDate(dates[0])} – {fmtDate(dates[dates.length - 1])}</b></li>}
             <li className="row between" style={{ minHeight: 40 }}><span>New records</span><b>{pending.summary.added}</b></li>
             <li className="row between" style={{ minHeight: 40 }}><span>Newer in the file</span><b>{pending.summary.updated}</b></li>
@@ -293,8 +293,8 @@ function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () =
       )}
       {il && (
         <Sheet title="Import your FitRPG history?" onClose={() => setIl(null)} actions={
-          <Button variant="primary" block disabled={!changes} onClick={applyIl}>{changes ? `Import ${[sessionChanges ? `${sessionChanges} session${sessionChanges > 1 ? 's' : ''}` : '', runChanges ? `${runChanges} run${runChanges > 1 ? 's' : ''}` : ''].filter(Boolean).join(' and ')}` : 'Nothing new to import'}</Button>}>
-          {il.preview.sessions || il.preview.runs.count ? <IronLedgerPreview p={il.preview} counts={ilCounts ?? undefined} runCounts={ilRunCounts ?? undefined} /> : <p className="muted">No workouts or runs found in this file.</p>}
+          <Button variant="primary" block disabled={!changes} onClick={applyIl}>{changes ? `Import ${[sessionChanges ? `${sessionChanges} session${sessionChanges > 1 ? 's' : ''}` : '', runChanges ? `${runChanges} cardio session${runChanges > 1 ? 's' : ''}` : ''].filter(Boolean).join(' and ')}` : 'Nothing new to import'}</Button>}>
+          {il.preview.sessions || il.runs.length ? <IronLedgerPreview p={il.preview} counts={ilCounts ?? undefined} runCounts={ilRunCounts ?? undefined} /> : <p className="muted">No workouts or cardio found in this file.</p>}
         </Sheet>
       )}
       {erase && (

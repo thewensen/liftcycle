@@ -1,6 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie';
-import { LEGACY_DEFAULT_EQUIPMENT, migrateLegacyEquipment, migratePlateInventory, sanitiseEquipment } from '../engine';
-import type { LiftState, LoggedSession, Mesocycle, RunLog } from '../engine';
+import { LEGACY_DEFAULT_EQUIPMENT, migrateLegacyCardio, migrateLegacyEquipment, migratePlateInventory, sanitiseEquipment } from '../engine';
+import type { CardioCycle, LiftState, LoggedSession, Mesocycle, RunLog } from '../engine';
 import { inferLightDay } from './backup';
 import type { Review, Snapshot, StoredProfile } from './backup';
 
@@ -38,6 +38,8 @@ const STORES = {
 };
 /** v5 adds run logs in their own table, apart from lifting logs. */
 const STORES_V5 = { ...STORES, runs: 'id, date' };
+/** v6 adds cardio cycles (the Couch-to-5K program and, later, other cardio programs). */
+const STORES_V6 = { ...STORES_V5, cardioCycles: 'id, status, index' };
 
 interface KV {
   key: string;
@@ -51,6 +53,7 @@ export class LiftCycleDB extends Dexie {
   lifts!: EntityTable<LiftState, 'exerciseId'>;
   reviews!: EntityTable<Review, 'id'>;
   runs!: EntityTable<RunLog, 'id'>;
+  cardioCycles!: EntityTable<CardioCycle, 'id'>;
 
   constructor(name = 'liftcycle') {
     super(name);
@@ -102,30 +105,47 @@ export class LiftCycleDB extends Dexie {
     });
     // v5: a new `runs` table (Couch-to-5K run logs). Nothing existing changes, so there is no data to upgrade.
     this.version(5).stores(STORES_V5);
+    // v6: cardio cycles. Couch-to-5K state (program runs and the skip/repeat cursor) moves into one cycle with
+    // the fixed id `c25k-legacy`, and program runs point at its sessions. Deterministic (no clock), so two devices
+    // that migrate apart merge cleanly. Only the `runs` and `cardioCycles` tables are written: no lifting
+    // table and not the profile, and no record's `updatedAt` changes.
+    this.version(6).stores(STORES_V6).upgrade(async (tx) => {
+      const profile = (await tx.table<KV, string>('kv').get('profile'))?.value as StoredProfile | undefined;
+      const runsTable = tx.table<RunLog, string>('runs');
+      const cyclesTable = tx.table<CardioCycle, string>('cardioCycles');
+      const runs = await runsTable.toArray();
+      const before = await cyclesTable.toArray();
+      const out = migrateLegacyCardio({ runs, cardioCycles: before, runPlan: profile?.runPlan, profileCreatedAt: profile?.createdAt });
+      const added = out.cardioCycles.filter((c) => !before.includes(c));
+      if (added.length) await cyclesTable.bulkPut(added);
+      const changed = out.runs.filter((r, i) => r !== runs[i]);
+      if (changed.length) await runsTable.bulkPut(changed);
+    });
   }
 }
 
 export async function readSnapshot(db: LiftCycleDB): Promise<Snapshot> {
-  const [profileRow, mesocycles, logs, lifts, reviews, runs] = await Promise.all([
+  const [profileRow, mesocycles, logs, lifts, reviews, runs, cardioCycles] = await Promise.all([
     db.kv.get('profile'),
     db.mesocycles.toArray(),
     db.logs.toArray(),
     db.lifts.toArray(),
     db.reviews.toArray(),
     db.runs.toArray(),
+    db.cardioCycles.toArray(),
   ]);
-  return { profile: (profileRow?.value as StoredProfile) ?? null, mesocycles, logs, lifts, reviews, runs };
+  return { profile: (profileRow?.value as StoredProfile) ?? null, mesocycles, logs, lifts, reviews, runs, cardioCycles };
 }
 
 /**
  * Replace all data in one transaction. An in-progress session draft is kept only if the cycle it
  * belongs to exists in the imported data; otherwise it is discarded so it cannot be saved against
- * a cycle that is gone. A snapshot without `runs` (older callers) leaves no runs, like any other table.
+ * a cycle that is gone. A snapshot without `runs` or `cardioCycles` (older callers) leaves none, like any other table.
  * An in-progress run is not tied to a cycle and is kept.
  */
 export async function writeSnapshot(db: LiftCycleDB, s: Snapshot): Promise<void> {
-  await db.transaction('rw', [db.kv, db.mesocycles, db.logs, db.lifts, db.reviews, db.runs], async () => {
-    await Promise.all([db.mesocycles.clear(), db.logs.clear(), db.lifts.clear(), db.reviews.clear(), db.runs.clear(), db.kv.delete('profile')]);
+  await db.transaction('rw', [db.kv, db.mesocycles, db.logs, db.lifts, db.reviews, db.runs, db.cardioCycles], async () => {
+    await Promise.all([db.mesocycles.clear(), db.logs.clear(), db.lifts.clear(), db.reviews.clear(), db.runs.clear(), db.cardioCycles.clear(), db.kv.delete('profile')]);
     const draft = (await db.kv.get(DRAFT_KEY))?.value as { mesoId?: string } | undefined;
     if (draft && !s.mesocycles.some((m) => m.id === draft.mesoId && m.status === 'active')) await db.kv.delete(DRAFT_KEY);
     if (s.profile) await db.kv.put({ key: 'profile', value: s.profile });
@@ -134,6 +154,7 @@ export async function writeSnapshot(db: LiftCycleDB, s: Snapshot): Promise<void>
     await db.lifts.bulkPut(s.lifts);
     await db.reviews.bulkPut(s.reviews);
     await db.runs.bulkPut(s.runs ?? []);
+    await db.cardioCycles.bulkPut(s.cardioCycles ?? []);
   });
 }
 

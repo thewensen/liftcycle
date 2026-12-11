@@ -129,7 +129,7 @@ export function RunScreen({ draft: initial, settings, onLeave, onSaved, onDiscar
   async function save() {
     if (Number.isNaN(parseKm(form.distance))) { setError('Distance must be a number, like 3.8.'); return; }
     setSaving(true);
-    const v: RunFormValue = { date: draft.startedIso ?? new Date().toISOString(), planned: draft.planned, structure: draft.structure, durationSecs: Math.max(1, elapsed), ...form };
+    const v: RunFormValue = { date: draft.startedIso ?? new Date().toISOString(), modality: 'run', incline: '', planned: draft.planned, structure: draft.structure, durationSecs: Math.max(1, elapsed), ...form };
     const r = await saveRun(db, toRunLog(v, draft.id, 'timer'), new Date().toISOString());
     setSaving(false);
     if (!r.ok) { setError(r.message); return; }
@@ -141,7 +141,7 @@ export function RunScreen({ draft: initial, settings, onLeave, onSaved, onDiscar
   const title = draft.planned ? programLabel(draft.planned) : 'Free run';
   const header = (
     <div className="row">
-      <button type="button" className="btn icon" aria-label="Back to runs" onClick={onLeave}><ArrowLeft aria-hidden /></button>
+      <button type="button" className="btn icon" aria-label="Back to Cardio" onClick={onLeave}><ArrowLeft aria-hidden /></button>
       <div className="grow"><p className="eyebrow">{draft.planned ? 'Couch-to-5K' : 'Run'}</p></div>
       <button type="button" className="btn icon" aria-label="About the run timer" onClick={() => setSheet('help')}><HelpCircle aria-hidden /></button>
     </div>
@@ -163,7 +163,7 @@ export function RunScreen({ draft: initial, settings, onLeave, onSaved, onDiscar
         </div>
         {!complete && <Button block variant="ghost" className="mt8" icon={<Play aria-hidden />} onClick={resume}>Keep going</Button>}
         <Card className="stack mt12">
-          <DistanceNotes v={{ ...form, date: '', structure: draft.structure, durationSecs: 0 }} set={(p) => { setError(null); setForm((f) => ({ ...f, ...p })); }} />
+          <DistanceNotes v={{ ...form, date: '', modality: 'run', incline: '', structure: draft.structure, durationSecs: 0 }} set={(p) => { setError(null); setForm((f) => ({ ...f, ...p })); }} />
           <RpePicker value={form.rpe} onChange={(rpe) => setForm((f) => ({ ...f, rpe }))} />
         </Card>
         {error && <p className="field-error" role="alert">{error}</p>}

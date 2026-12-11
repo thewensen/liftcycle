@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CalendarClock, FastForward, Footprints, History, Play, Plus, Repeat } from 'lucide-react';
-import { describeBlocks, nextRunDay, programRun, PROGRAM_WEEKS, repeatWeekRef, totalSecs, weeksDone, WEEKDAY_SHORT } from '../../engine';
+import { describeBlocks, modalityOf, nextRunDay, programRun, PROGRAM_WEEKS, repeatWeekRef, totalSecs, weeksDone, WEEKDAY_SHORT } from '../../engine';
 import type { RunLog, RunProgramRef } from '../../engine';
 import { deleteRun, getRunDraft, listRuns, nextRun, repeatRunWeek, restoreRun, saveRun, saveRunPlan, skipRun } from '../../data/app';
 import type { RunDraft } from '../../data/app';
@@ -8,7 +8,7 @@ import { db } from '../../data/instance';
 import { Button, CadenceRing, Card, Sheet, Skeleton, useToast } from '../components';
 import type { RingState } from '../components';
 import { fmtClock, fmtDate, fmtDay, uid } from '../util';
-import { minsText, PastRunForm, parseKm, programLabel, structureText, toRunLog, unverifiedNote } from './RunForms';
+import { MODALITY_LABEL, minsText, PastRunForm, parseIncline, parseKm, programLabel, structureText, toRunLog, unverifiedNote } from './RunForms';
 import { nudgeText, RunScheduleSheet } from './RunSchedule';
 import { useRunPlan } from './useRunPlan';
 import type { RunPlanState } from './useRunPlan';
@@ -71,16 +71,23 @@ export function programRing(runs: RunLog[], next: RunProgramRef) {
 
 const blankPast = (next: RunProgramRef): RunFormValue => {
   const structure = programRun(next.week, next.run);
-  return { date: new Date().toISOString(), planned: next, structure, durationSecs: totalSecs(structure), distance: '', rpe: null, notes: '' };
+  return { date: new Date().toISOString(), modality: 'run', planned: next, structure, durationSecs: totalSecs(structure), distance: '', incline: '', rpe: null, notes: '' };
 };
 const fromLog = (r: RunLog): RunFormValue => ({
-  date: r.date, planned: r.planned, structure: r.structure, durationSecs: r.durationSecs, distance: r.distanceKm !== undefined ? String(r.distanceKm) : '', rpe: r.rpe ?? null, notes: r.notes ?? '',
+  date: r.date, modality: modalityOf(r), planned: r.planned, structure: r.structure, durationSecs: r.durationSecs, distance: r.distanceKm !== undefined ? String(r.distanceKm) : '',
+  incline: r.inclinePct !== undefined ? String(r.inclinePct) : '', rpe: r.rpe ?? null, notes: r.notes ?? '',
 });
+
+/** History row title: the program run, "Free run", "Incline walk" or "Cycling". */
+const logTitle = (r: RunLog) => (modalityOf(r) === 'run' ? (r.planned ? programLabel(r.planned) : 'Free run') : MODALITY_LABEL[modalityOf(r)]);
+/** History row detail after the date: intervals for a run, the incline for a walk. */
+const logDetail = (r: RunLog) => (modalityOf(r) === 'run' ? describeBlocks(r.structure)
+  : r.inclinePct !== undefined ? `${r.inclinePct.toLocaleString('en-AU')}% incline` : '');
 
 /** Monday 00:00 local of the week containing `d`. */
 const weekStart = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
 
-/** Runs tab: next run, log a past run, history. */
+/** Cardio tab: next Couch-to-5K run, log a cardio session (running, incline walk or cycling), history. */
 export function Runs({ onOpen }: { onOpen: (d: RunDraft) => void }) {
   const toast = useToast();
   const { state, reload } = useRuns();
@@ -100,10 +107,11 @@ export function Runs({ onOpen }: { onOpen: (d: RunDraft) => void }) {
   async function submit() {
     if (!sheet) return;
     if (Number.isNaN(parseKm(sheet.value.distance))) { setError('Distance must be a number, like 3.8.'); return; }
-    const r = await saveRun(db, toRunLog(sheet.value, sheet.id, sheet.source), new Date().toISOString());
+    if (sheet.value.modality === 'incline-walk' && Number.isNaN(parseIncline(sheet.value.incline))) { setError('Incline must be a number from 0 to 40, like 12.'); return; }
+    const r = await saveRun(db, toRunLog(sheet.value, sheet.id, sheet.source, sheet.existing), new Date().toISOString());
     if (!r.ok) { setError(r.message); return; }
     setSheet(null);
-    toast({ message: sheet.existing ? 'Run updated' : 'Run logged' });
+    toast({ message: sheet.existing ? 'Session updated' : 'Session logged' });
     reload();
   }
   async function remove() {
@@ -111,13 +119,13 @@ export function Runs({ onOpen }: { onOpen: (d: RunDraft) => void }) {
     const gone = await deleteRun(db, sheet.existing.id);
     setSheet(null);
     reload();
-    if (gone) toast({ message: 'Run deleted', undo: async () => { await restoreRun(db, gone); reload(); } });
+    if (gone) toast({ message: 'Session deleted', undo: async () => { await restoreRun(db, gone); reload(); } });
   }
 
   return (
     <main className="app">
       <p className="eyebrow">Couch-to-5K</p>
-      <h1>Runs</h1>
+      <h1>Cardio</h1>
       {draft ? (
         <Card hero className="mt12" aria-label="Run in progress">
           <p className="eyebrow">{draft.clock ? 'Run in progress' : 'Run ready'}</p>
@@ -139,13 +147,13 @@ export function Runs({ onOpen }: { onOpen: (d: RunDraft) => void }) {
           <Button variant="primary" size="lg" block className="mt16" icon={<Play aria-hidden />} onClick={() => onOpen(newRunDraft(next))}>Start run</Button>
         </Card>
       )}
-      <Button block className="mt12" icon={<Plus aria-hidden />} onClick={() => { setError(null); setSheet({ id: uid(), value: blankPast(next), source: 'manual' }); }}>Log a past run</Button>
+      <Button block className="mt12" icon={<Plus aria-hidden />} onClick={() => { setError(null); setSheet({ id: uid(), value: blankPast(next), source: 'manual' }); }}>Log a cardio session</Button>
       {ps && <ScheduleCard ps={ps} onEdit={() => setScheduling(true)} onChanged={refresh} />}
 
       <h2 className="group-title">History</h2>
-      {week.length > 0 && <p className="muted num" data-testid="runs-week">This week: {week.length} run{week.length > 1 ? 's' : ''} · {minsText(week.reduce((a, r) => a + r.durationSecs, 0))}{km > 0 ? ` · ${km.toLocaleString('en-AU', { maximumFractionDigits: 1 })} km` : ''}</p>}
+      {week.length > 0 && <p className="muted num" data-testid="runs-week">This week: {week.length} session{week.length > 1 ? 's' : ''} · {minsText(week.reduce((a, r) => a + r.durationSecs, 0))}{km > 0 ? ` · ${km.toLocaleString('en-AU', { maximumFractionDigits: 1 })} km` : ''}</p>}
       {runs.length === 0 ? (
-        <Card className="mt8"><div className="row"><History aria-hidden className="muted" /><p className="muted grow">No runs logged yet. Did a run before you started using the app? Add it with "Log a past run".</p></div></Card>
+        <Card className="mt8"><div className="row"><History aria-hidden className="muted" /><p className="muted grow">No cardio logged yet. Did a run, walk or ride before you started using the app? Add it with "Log a cardio session".</p></div></Card>
       ) : (
         <Card flush className="mt8">
           <ul className="list" data-testid="run-history">
@@ -153,8 +161,8 @@ export function Runs({ onOpen }: { onOpen: (d: RunDraft) => void }) {
               <li key={r.id}>
                 <button type="button" className="list-row run-row" onClick={() => { setError(null); setSheet({ id: r.id, value: fromLog(r), source: r.source, existing: r }); }}>
                   <span className="grow">
-                    <b className="num">{r.planned ? programLabel(r.planned) : 'Free run'}</b>
-                    <span className="muted small num" style={{ display: 'block' }}>{fmtDate(r.date)} · {describeBlocks(r.structure)}</span>
+                    <b className="num">{logTitle(r)}</b>
+                    <span className="muted small num" style={{ display: 'block' }}>{[fmtDate(r.date), logDetail(r)].filter(Boolean).join(' · ')}</span>
                   </span>
                   <span className="r num">
                     <b>{fmtClock(r.durationSecs)}</b>
@@ -166,14 +174,14 @@ export function Runs({ onOpen }: { onOpen: (d: RunDraft) => void }) {
           </ul>
         </Card>
       )}
-      <p className="muted small mt16">Runs are kept apart from your lifting: they don't change your weights, sets or plan.</p>
+      <p className="muted small mt16">Cardio is kept apart from your lifting: it doesn't change your weights, sets or plan.</p>
 
       {scheduling && ps && <RunScheduleSheet state={ps} onClose={() => setScheduling(false)} onSaved={() => { setScheduling(false); refresh(); }} />}
       {sheet && (
-        <Sheet title={sheet.existing ? 'Edit run' : 'Log a past run'} onClose={() => setSheet(null)} actions={<>
+        <Sheet title={sheet.existing ? 'Edit cardio session' : 'Log a cardio session'} onClose={() => setSheet(null)} actions={<>
           {error && <p className="field-error" role="alert">{error}</p>}
-          <Button variant="primary" block onClick={submit}>{sheet.existing ? 'Save changes' : 'Save run'}</Button>
-          {sheet.existing && <Button variant="danger-soft" block onClick={remove}>Delete run</Button>}
+          <Button variant="primary" block onClick={submit}>{sheet.existing ? 'Save changes' : 'Save session'}</Button>
+          {sheet.existing && <Button variant="danger-soft" block onClick={remove}>Delete session</Button>}
         </>}>
           <PastRunForm key={sheet.id} initial={sheet.value} onChange={(value) => { setError(null); setSheet((s) => (s ? { ...s, value } : s)); }} />
         </Sheet>

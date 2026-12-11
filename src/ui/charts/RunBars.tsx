@@ -6,9 +6,9 @@ const mins = (s: number) => Math.round(s / 60);
 const label = (start: string) => new Date(`${start}T12:00:00`).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
 
 /**
- * Weekly run time (minutes), one bar per week, the current week last and in the accent colour.
+ * Weekly cardio time (minutes), one bar per week, the current week last and in the accent colour.
  * Hand-drawn SVG like the other charts: 3 gridlines, value above each bar, week-start dates below.
- * Tap or drag a bar to read the week's runs, time and distance.
+ * Tap or drag a bar to read the week's sessions, time and distance.
  */
 export function RunBars({ weeks, ariaLabel }: { weeks: WeekStat[]; ariaLabel: string }) {
   const [sel, setSel] = useState<number | null>(null);
@@ -42,7 +42,7 @@ export function RunBars({ weeks, ariaLabel }: { weeks: WeekStat[]; ariaLabel: st
       </svg>
       {s && (
         <div className="card small num" role="status" style={{ position: 'absolute', top: 0, left: '50%', transform: 'translateX(-50%)', padding: '6px 10px', pointerEvents: 'none', whiteSpace: 'nowrap' }}>
-          Week of {label(s.start)} · {s.runs} run{s.runs === 1 ? '' : 's'} · <b>{mins(s.secs)} min</b>{s.km > 0 ? ` · ${s.km.toLocaleString('en-AU', { maximumFractionDigits: 1 })} km` : ''}
+          Week of {label(s.start)} · {s.sessions} session{s.sessions === 1 ? '' : 's'} · <b>{mins(s.secs)} min</b>{s.km > 0 ? ` · ${s.km.toLocaleString('en-AU', { maximumFractionDigits: 1 })} km` : ''}
         </div>
       )}
     </div>

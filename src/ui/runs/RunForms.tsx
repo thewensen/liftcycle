@@ -3,7 +3,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import {
   C25K, C25K_STANDARD_WEEK1, cloneStructure, describeBlocks, programRun, PROGRAM_WEEKS, RUNS_PER_WEEK, structureError, totalSecs,
 } from '../../engine';
-import type { RunBlock, RunLog, RunProgramRef, RunStructure } from '../../engine';
+import type { CardioModality, RunBlock, RunLog, RunProgramRef, RunStructure } from '../../engine';
 import { Button, Segmented, Stepper } from '../components';
 import { fmtClock } from '../util';
 
@@ -102,7 +102,23 @@ export function IntervalEditor({ value, onChange, week }: { value: RunStructure;
   );
 }
 
-export interface RunFormValue { date: string; planned?: RunProgramRef; structure: RunStructure; durationSecs: number; distance: string; rpe: number | null; notes: string }
+export interface RunFormValue {
+  date: string; modality: CardioModality; planned?: RunProgramRef; structure: RunStructure; durationSecs: number;
+  distance: string; /** Incline walks: treadmill incline in percent, as typed. */ incline: string; rpe: number | null; notes: string;
+}
+
+export const MODALITY_LABEL: Record<CardioModality, string> = { run: 'Running', 'incline-walk': 'Incline walk', cycle: 'Cycling' };
+
+/** Running / Incline walk / Cycling. */
+export function ModalityPicker({ value, onChange }: { value: CardioModality; onChange: (m: CardioModality) => void }) {
+  return (
+    <div>
+      <p className="lbl">Type</p>
+      <Segmented label="Cardio type" value={value} onChange={onChange}
+        options={(['run', 'incline-walk', 'cycle'] as const).map((m) => ({ value: m, label: MODALITY_LABEL[m] }))} />
+    </div>
+  );
+}
 
 export const RPE_HELP = '1 very easy · 5 steady, can talk · 8 hard · 10 all-out';
 
@@ -138,6 +154,14 @@ export function DistanceNotes({ v, set }: { v: RunFormValue; set: (p: Partial<Ru
   );
 }
 
+/** Incline text to percent (0-40, one decimal), or undefined when blank. NaN when not a valid incline. */
+export function parseIncline(t: string): number | undefined {
+  const s = t.trim().replace(',', '.').replace(/%$/, '');
+  if (!s) return undefined;
+  const n = Number(s);
+  return Number.isFinite(n) && n >= 0 && n <= 40 ? Math.round(n * 10) / 10 : NaN;
+}
+
 /** Distance text to km, or undefined when blank. NaN when not a number. */
 export function parseKm(t: string): number | undefined {
   const s = t.trim().replace(',', '.');
@@ -146,10 +170,25 @@ export function parseKm(t: string): number | undefined {
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : NaN;
 }
 
-export function toRunLog(v: RunFormValue, id: string, source: RunLog['source']): Omit<RunLog, 'updatedAt'> {
+/**
+ * Form value to a log. Runs keep their intervals and program run (no `modality`: absent means run, as in every
+ * older log); incline walks and rides are one continuous block. `existing` keeps fields the form doesn't edit
+ * (an imported log's source time, the cycle link is recomputed when saved).
+ */
+export function toRunLog(v: RunFormValue, id: string, source: RunLog['source'], existing?: RunLog): Omit<RunLog, 'updatedAt'> {
   const km = parseKm(v.distance);
-  const r: Omit<RunLog, 'updatedAt'> = { id, date: v.date, structure: v.structure, durationSecs: Math.round(v.durationSecs), source };
-  if (v.planned) r.planned = v.planned;
+  const running = v.modality === 'run';
+  const keep: Partial<RunLog> = {};
+  if (existing?.sourceUpdatedAt) keep.sourceUpdatedAt = existing.sourceUpdatedAt;
+  if (existing?.mixed && running) keep.mixed = true;
+  for (const k of ['sessionType', 'plan', 'stoppedEarly', 'pain', 'avgHr'] as const) if (existing?.[k] !== undefined) (keep as Record<string, unknown>)[k] = existing[k];
+  const r: Omit<RunLog, 'updatedAt'> = {
+    id, date: v.date, ...(running ? {} : { modality: v.modality }), structure: running ? v.structure : { warmup: 0, blocks: [{ run: Math.round(v.durationSecs), walk: 0, reps: 1 }], cooldown: 0 },
+    durationSecs: Math.round(v.durationSecs), source, ...keep,
+  };
+  if (v.planned && running) r.planned = v.planned;
+  const incline = parseIncline(v.incline);
+  if (v.modality === 'incline-walk' && incline !== undefined) r.inclinePct = incline;
   if (km !== undefined) r.distanceKm = km;
   if (v.rpe !== null) r.rpe = v.rpe;
   if (v.notes.trim()) r.notes = v.notes.trim();
@@ -164,18 +203,25 @@ export const localDay = (iso: string) => {
 /** A date input's day at 7 am local time (a past run has no time of day). */
 export const dayToIso = (day: string) => new Date(`${day}T07:00:00`).toISOString();
 
-/** "Log a past run" / edit a logged run. */
+/** "Log a cardio session" / edit a logged session: running (with Couch-to-5K and intervals), incline walk or cycling. */
 export function PastRunForm({ initial, onChange }: { initial: RunFormValue; onChange: (v: RunFormValue) => void }) {
   const [v, setV] = useState(initial);
   const [editIntervals, setEditIntervals] = useState(false);
   const set = (p: Partial<RunFormValue>) => { const next = { ...v, ...p }; setV(next); onChange(next); };
+  const running = v.modality === 'run';
   return (
     <div className="stack" data-testid="past-run-form">
+      <ModalityPicker value={v.modality} onChange={(modality) => {
+        // Back to running: the program run (if any) sets the time again. Walks and rides keep the time typed.
+        if (modality === 'run') set({ modality, durationSecs: totalSecs(v.structure) });
+        else set({ modality });
+      }} />
       <div>
         <label className="lbl" htmlFor="run-date" style={{ display: 'block' }}>Date</label>
         <input id="run-date" type="date" className="text-input" value={localDay(v.date)} max={localDay(new Date().toISOString())}
           onChange={(e) => { if (e.target.value) set({ date: dayToIso(e.target.value) }); }} />
       </div>
+      {running && <>
       <label className="check"><input type="checkbox" checked={!!v.planned} onChange={(e) => {
         const planned = e.target.checked ? { program: 'c25k' as const, week: 1, run: 1 } : undefined;
         set(planned ? { planned, structure: programRun(1, 1), durationSecs: totalSecs(programRun(1, 1)) } : { planned });
@@ -191,11 +237,19 @@ export function PastRunForm({ initial, onChange }: { initial: RunFormValue; onCh
         {editIntervals && <div className="mt12"><IntervalEditor value={v.structure} week={v.planned?.week}
           onChange={(s) => set({ structure: s, durationSecs: structureError(s) ? v.durationSecs : totalSecs(s) })} /></div>}
       </div>
+      </>}
       <div>
         <p className="lbl">Duration</p>
         <Stepper label="Duration" value={v.durationSecs} unit="min" min={60} step={secStep(60, 60)} format={fmtMins} parse={parseClock}
           onChange={(n) => set({ durationSecs: Math.max(60, Math.round(n)) })} describe={(n) => `Duration ${fmtClock(n)}`} />
       </div>
+      {v.modality === 'incline-walk' && (
+        <div>
+          <label className="lbl" htmlFor="run-incline" style={{ display: 'block' }}>Incline (optional)</label>
+          <div className="row"><input id="run-incline" className="text-input num" inputMode="decimal" autoComplete="off" placeholder="e.g. 12" value={v.incline}
+            onChange={(e) => set({ incline: e.target.value })} /><span className="muted">%</span></div>
+        </div>
+      )}
       <DistanceNotes v={v} set={set} />
       <RpePicker value={v.rpe} onChange={(rpe) => set({ rpe })} />
     </div>
