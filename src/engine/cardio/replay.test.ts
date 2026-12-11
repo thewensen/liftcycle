@@ -1,0 +1,256 @@
+import { describe, expect, it } from 'vitest';
+import { C25K, runningSecs } from '../runs';
+import { addDays, mondayOf, weekdayOf } from '../runSchedule';
+import { longestRecentRunSecs, SINGLE_RUN_CAP, weeklyRampCap } from './caps';
+import { CARDIO_GOALS, generateCardioCycle, weekSessions } from './generate';
+import type { CardioGoal } from './generate';
+import { continuousStructure } from './legacy';
+import { segmentsSecs } from './prescription';
+import { advanceCardio, applyCardioLog, initialCardioState, logRunSecs, prescribeCardio, replayCardio } from './replay';
+import type { CardioPrescription, CardioState } from './replay';
+import type { CardioCycle, CardioLog, CardioModality } from './types';
+
+// 2027-01-04 is a Monday.
+const START = '2027-01-04';
+const at = (day: string) => `${day}T07:00:00.000Z`;
+
+/** The log a user writes after doing a prescription (fraction of the time, an RPE, flags). */
+function logFor(cycle: CardioCycle, rx: CardioPrescription, day: string, n: number, b: Behaviour = {}): CardioLog {
+  const total = rx.totalSecs;
+  return {
+    id: `l${String(n).padStart(4, '0')}`, date: at(day), modality: rx.modality, cycleId: cycle.id, plannedSessionId: rx.sessionId, sessionType: rx.type,
+    structure: rx.structure ?? continuousStructure(total), ...(rx.structure ? {} : { plan: rx.segments }),
+    durationSecs: Math.round(total * (b.fraction ?? 1)), ...(b.rpe !== undefined ? { rpe: b.rpe } : {}),
+    ...(b.pain ? { pain: true } : {}), ...(b.stoppedEarly ? { stoppedEarly: true } : {}),
+    source: 'timer', updatedAt: at(day),
+  };
+}
+
+interface Behaviour { rpe?: number; fraction?: number; pain?: boolean; stoppedEarly?: boolean; skip?: boolean }
+
+const TRAIN_DAYS: Record<number, number[]> = { 1: [3], 2: [2, 6], 3: [1, 3, 6], 4: [1, 2, 4, 6], 5: [1, 2, 3, 5, 6] };
+
+interface SimResult { live: CardioState; logs: CardioLog[]; rxs: { day: string; rx: CardioPrescription; state: CardioState }[] }
+
+/** Live use: advance day by day, prescribe on training days, log what the behaviour says, apply it. */
+function simulate(cycle: CardioCycle, days: number, behave: (n: number, rx: CardioPrescription, day: string) => Behaviour, perWeek = 3, prior: CardioLog[] = []): SimResult {
+  let live = initialCardioState(cycle);
+  for (const l of prior) live = applyCardioLog(live, cycle, l);
+  const logs: CardioLog[] = [...prior];
+  const rxs: SimResult['rxs'] = [];
+  let n = 0;
+  for (let i = 0; i < days; i++) {
+    const day = addDays(START, i);
+    live = advanceCardio(live, cycle, day);
+    if (!TRAIN_DAYS[perWeek].includes(weekdayOf(day))) continue;
+    const rx = prescribeCardio(cycle, live, day);
+    if (!rx) break;
+    rxs.push({ day, rx, state: live });
+    const b = behave(n, rx, day);
+    if (b.skip || rx.rest) { n++; continue; }
+    const log = logFor(cycle, rx, day, n++, b);
+    logs.push(log);
+    live = applyCardioLog(live, cycle, log);
+  }
+  return { live, logs, rxs };
+}
+
+const c25k = () => generateCardioCycle({ id: 'cz', at: at(START), goal: 'c25k', weeks: 9, sessionsPerWeek: 3 }).cycle;
+const cyc = (goal: CardioGoal, modality: CardioModality = 'run', weeks = 8, per = 3, baseline?: number) =>
+  generateCardioCycle({ id: 'cy', at: at(START), goal, modality, weeks, sessionsPerWeek: per, baselineWeeklyMins: baseline }).cycle;
+
+describe('Couch to 5K path', () => {
+  it('a user who completes every run follows the C25K table, trimmed only where the 110% cap binds', () => {
+    const cycle = c25k();
+    const { rxs } = simulate(cycle, 70, () => ({ rpe: 5 }));
+    expect(rxs).toHaveLength(27);
+    const table = C25K.flatMap((w) => w.runs);
+    rxs.forEach(({ rx }, i) => {
+      expect(rx.sessionId).toBe(cycle.sessions[i].id);
+      if (rx.capped.length) {
+        expect(rx.capped).toEqual(['single-run']);
+        expect(rx.reasons.join(' ')).toMatch(/110% of your longest run/);
+        expect(runningSecs(rx.structure!)).toBeLessThan(runningSecs(table[i]));
+      } else expect(rx.structure).toEqual(table[i]);
+    });
+    // The NHS jumps from 20' to 25' (week 6 run 3) and from 25' to 28' (week 8) are over 110%.
+    expect(rxs.filter(({ rx }) => rx.capped.length).map(({ rx }) => rx.sessionId)).toEqual(['cz-w6r3', 'cz-w7r1', 'cz-w8r1']);
+  });
+
+  it('honours a skip/repeat cursor until a program run is saved after it', () => {
+    const cycle = { ...c25k(), cursor: { ref: { program: 'c25k' as const, week: 4, run: 1 }, at: at('2027-01-05') } };
+    expect(prescribeCardio(cycle, replayCardio(cycle, [], '2027-01-06'), '2027-01-06')!.sessionId).toBe('cz-w4r1');
+  });
+
+  it('repeats a hard session, then the week, and holds on RPE one over', () => {
+    const cycle = c25k();
+    const s = (week: number, run: number) => cycle.sessions.find((x) => x.week === week && x.slot === run)!;
+    const log = (id: string, day: string, week: number, run: number, extra: Partial<CardioLog> = {}): CardioLog => ({
+      id, date: at(day), cycleId: 'cz', plannedSessionId: s(week, run).id, structure: s(week, run).structure!, durationSecs: 38 * 60, source: 'timer', updatedAt: at(day), ...extra,
+    });
+    const pos = (logs: CardioLog[], day: string) => { const st = replayCardio(cycle, logs, day); return [st.week, st.slot]; };
+    const a = log('a', '2027-01-04', 1, 1, { rpe: 5 });
+    const b = log('b', '2027-01-06', 1, 2, { rpe: 7 });
+    expect(pos([a], '2027-01-05')).toEqual([1, 2]);
+    expect(pos([a, b], '2027-01-07')).toEqual([1, 2]); // hard once: repeat the session
+    expect(pos([a, b, log('c', '2027-01-07', 1, 2, { rpe: 8 })], '2027-01-07')).toEqual([1, 1]); // twice: repeat the week
+    expect(pos([a, log('h', '2027-01-06', 1, 2, { rpe: 6 })], '2027-01-07')).toEqual([1, 2]); // one over: hold
+    expect(pos([a, log('e', '2027-01-06', 1, 2, { stoppedEarly: true })], '2027-01-07')).toEqual([1, 2]);
+    expect(pos([a, log('f', '2027-01-06', 1, 2, { durationSecs: 600 })], '2027-01-07')).toEqual([1, 2]);
+    expect(pos([a, log('g', '2027-01-06', 1, 2)], '2027-01-07')).toEqual([1, 3]); // no RPE: done
+  });
+});
+
+describe('autoregulation (general sessions)', () => {
+  const cycle = cyc('10k', 'run', 10, 3);
+  const tempo = (w: number) => weekSessions(cycle, w).find((s) => s.type === 'tempo')!;
+
+  it('progress steps up; hold keeps; hard twice steps back; never ahead of the plan', () => {
+    const easyRuns = simulate(cycle, 63, () => ({ rpe: 3 })).rxs.filter(({ rx }) => rx.plannedType === 'tempo');
+    expect(easyRuns.map(({ rx }) => rx.step)).toEqual(easyRuns.map(({ rx }) => rx.plannedStep)); // follows the plan exactly
+
+    const holds = simulate(cycle, 63, (_n, rx) => ({ rpe: rx.type === 'tempo' ? 7 : 3 })).rxs.filter(({ rx }) => rx.type === 'tempo');
+    expect(new Set(holds.map(({ rx }) => rx.step))).toEqual(new Set([0])); // RPE 1 over the target, always: stays at step 0
+    expect(holds[1].rx.reasons.join(' ')).toMatch(/holding the tempo session/);
+
+    const hard = simulate(cycle, 63, (_n, rx) => ({ rpe: rx.type === 'tempo' ? (rx.week >= 6 ? 9 : 6) : 3 })).rxs.filter(({ rx }) => rx.type === 'tempo');
+    const steps = hard.map(({ rx }) => rx.step!);
+    const peak = Math.max(...steps);
+    expect(steps[steps.length - 1]).toBeLessThan(peak);
+    expect(hard.every(({ rx }) => rx.step! <= rx.plannedStep!)).toBe(true);
+    expect(tempo(3)).toBeDefined();
+  });
+
+  it('a pain flag stops progression, swaps quality for easy, suggests rest, and clears after a pain-free session', () => {
+    let painDone = false;
+    const { rxs } = simulate(cycle, 49, (_n, rx) => {
+      if (rx.plannedType === 'tempo' && rx.week === 4 && !painDone) { painDone = true; return { rpe: 5, pain: true }; }
+      return { rpe: 3 };
+    });
+    const i = rxs.findIndex(({ rx }) => rx.plannedType === 'tempo' && rx.week === 4);
+    const after = rxs[i + 1].rx;
+    expect(after.suggestRest).toBe(true);
+    expect(after.reasons[0]).toMatch(/flagged pain/);
+    const nextTempo = rxs.slice(i + 1).find(({ rx }) => rx.plannedType === 'tempo')!.rx;
+    expect(nextTempo.type).toBe('easy');
+    expect(nextTempo.reasons.join(' ')).toMatch(/Easy only until a pain-free session/);
+    const later = rxs.slice(i + 1).filter(({ rx }) => rx.plannedType === 'tempo');
+    expect(later[1].rx.type).toBe('tempo'); // the easy swap was done pain-free
+    expect(later[1].rx.step).toBe(rxs[i].rx.step); // no progression from the flagged or the clearing session
+  });
+
+  it('logged-only sessions never progress a step or move the plan', () => {
+    const free: CardioLog = { id: 'free', date: at('2027-01-05'), structure: continuousStructure(1800), durationSecs: 1800, rpe: 3, source: 'manual', updatedAt: at('2027-01-05') };
+    const st = replayCardio(cycle, [free], '2027-01-06');
+    expect([st.week, st.slot, st.earned]).toEqual([1, 1, {}]);
+    expect(st.outcomes[0].outcome).toBe('free');
+  });
+});
+
+describe('missed sessions and gaps', () => {
+  const cycle = cyc('base', 'run', 8, 3);
+
+  it('missing half or more of a week repeats the week, never jumps ahead', () => {
+    const { rxs } = simulate(cycle, 21, (n) => ({ rpe: 3, skip: n >= 4 && n <= 5 })); // week 2: one of three done
+    const week3Mon = rxs.find(({ day }) => day === '2027-01-18')!;
+    expect([week3Mon.rx.week, week3Mon.rx.slot]).toEqual([2, 1]);
+    expect(week3Mon.state.events.some((e) => e.kind === 'repeat-week')).toBe(true);
+  });
+
+  it('missing one session changes nothing', () => {
+    const { rxs } = simulate(cycle, 21, (n) => ({ rpe: 3, skip: n === 4 }));
+    const mon = rxs.find(({ day }) => day === '2027-01-18')!;
+    expect([mon.rx.week, mon.rx.slot]).toEqual([2, 3]);
+  });
+
+  it('a 14-day gap steps back a week and 28 days two, with a re-check', () => {
+    const { live } = simulate(cycle, 35, () => ({ rpe: 3 })); // 5 weeks done, now at week 6
+    const last = live.lastLogDay!;
+    expect(live.week).toBe(6);
+    const g14 = advanceCardio(live, cycle, addDays(last, 14));
+    expect([g14.week, g14.recheck]).toEqual([5, false]);
+    const g28 = advanceCardio(live, cycle, addDays(last, 28));
+    expect([g28.week, g28.recheck]).toEqual([4, true]);
+    expect(advanceCardio(g14, cycle, addDays(last, 28))).toEqual(g28); // advancing in steps = in one go
+    expect(prescribeCardio(cycle, g28, addDays(last, 28))!.reasons.join(' ')).toMatch(/long break/);
+  });
+});
+
+describe('replay equals a live run', () => {
+  const patterns: Record<string, (n: number, rx: CardioPrescription) => Behaviour> = {
+    steady: () => ({ rpe: 4 }),
+    mixed: (n, rx) => ({ rpe: rx.targetRpe + ((n * 7) % 4) - 1, fraction: n % 9 === 5 ? 0.6 : 1, pain: n % 23 === 11, skip: n % 13 === 7 }),
+    struggling: (n, rx) => ({ rpe: rx.targetRpe + 2, stoppedEarly: n % 3 === 0 }),
+    patchy: (n) => ({ rpe: 3, skip: (n % 10) >= 6 }),
+  };
+  for (const [name, behave] of Object.entries(patterns)) {
+    for (const cycle of [c25k(), cyc('base'), cyc('5k', 'run', 10, 4), cyc('10k', 'run', 12, 5), cyc('base', 'cycle', 8, 3), cyc('5k', 'incline-walk', 6, 2)]) {
+      it(`${name}: ${cycle.program} ${cycle.sessions[0].modality}`, () => {
+        const per = weekSessions(cycle, 1).length;
+        const { live, logs, rxs } = simulate(cycle, 100, behave, per);
+        const today = addDays(START, 99);
+        const end = advanceCardio(live, cycle, today);
+        expect(replayCardio(cycle, logs, today)).toEqual(end);
+        expect(replayCardio(cycle, [...logs].reverse(), today)).toEqual(end); // order of arrival does not matter
+        for (const { day, rx } of rxs.filter((_, i) => i % 5 === 0)) {
+          const upto = logs.filter((l) => l.date.slice(0, 10) < day);
+          expect(prescribeCardio(cycle, replayCardio(cycle, upto, day), day)).toEqual(rx);
+        }
+      });
+    }
+  }
+});
+
+describe('property sweep: prescriptions always respect the caps', () => {
+  const finite = (rx: CardioPrescription) => {
+    for (const v of [rx.totalSecs, rx.runSecs, rx.targetRpe, rx.zone, rx.week, rx.slot]) expect(Number.isFinite(v) && v >= 0).toBe(true);
+    for (const s of rx.segments) expect(Number.isInteger(s.secs) && s.secs > 0).toBe(true);
+    if (rx.structure) for (const b of rx.structure.blocks) expect(b.run >= 0 && b.walk >= 0 && Number.isFinite(b.run)).toBe(true);
+    expect(rx.totalSecs).toBe(rx.structure ? rx.totalSecs : segmentsSecs(rx.segments));
+  };
+  const behaviours: ((n: number, rx: CardioPrescription) => Behaviour)[] = [
+    () => ({ rpe: 2 }),
+    (n, rx) => ({ rpe: rx.targetRpe + (n % 3), fraction: n % 7 === 3 ? 0.5 : 1.3 }), // some run longer than prescribed
+    (n) => ({ rpe: 4, skip: n % 4 !== 0 }),
+  ];
+  const prior: CardioLog[] = [
+    { id: 'p1', date: at('2026-12-20'), structure: continuousStructure(3000), durationSecs: 3000, mixed: true, source: 'import', updatedAt: at('2026-12-20') },
+  ];
+
+  for (const goal of CARDIO_GOALS) for (const modality of ['run', 'incline-walk', 'cycle'] as const) {
+    it(`${goal} / ${modality}`, () => {
+      for (const weeks of [4, 6, 9, 12]) for (const per of [1, 2, 3, 4, 5]) for (const [bi, behave] of behaviours.entries()) for (const withPrior of [false, true]) {
+        const cycle = generateCardioCycle({ id: 'p', at: at(START), goal, modality, weeks, sessionsPerWeek: per, rampPct: bi === 2 ? 0 : undefined }).cycle;
+        const perWeek = weekSessions(cycle, 1).length;
+        const entry = Math.min(...weekSessions(cycle, 1).map((s) => (s.structure ? runningSecs(s.structure) : segmentsSecs(s.segments!))));
+        const { logs, rxs } = simulate(cycle, weeks * 7 + 21, behave, perWeek, withPrior ? prior : []);
+        for (const { day, rx, state } of rxs) {
+          finite(rx);
+          if (rx.modality === 'run') {
+            const longest = longestRecentRunSecs(logs.filter((l) => l.date.slice(0, 10) < day).map((l) => ({ day: l.date.slice(0, 10), runSecs: logRunSecs(l) })), day);
+            const cap = longest > 0 ? Math.floor(longest * SINGLE_RUN_CAP) : entry;
+            expect(rx.runSecs).toBeLessThanOrEqual(cap);
+            expect(rx.structure ? runningSecs(rx.structure) : segmentsSecs(rx.segments)).toBe(rx.runSecs);
+          }
+          expect(state.week).toBeGreaterThanOrEqual(1);
+        }
+        if (cycle.program !== 'c25k') {
+          // Each calendar week's prescribed minutes stay within the weekly ramp cap computed from the weeks before.
+          const byWeek = new Map<string, number>();
+          for (const l of logs) byWeek.set(mondayOf(l.date.slice(0, 10)), (byWeek.get(mondayOf(l.date.slice(0, 10))) ?? 0) + l.durationSecs / 60);
+          for (const { day, rx, state } of rxs) {
+            const monday = mondayOf(day);
+            const first = state.firstLogDay;
+            if (!first) continue;
+            const firstFull = weekdayOf(first) === 1 ? first : addDays(mondayOf(first), 7);
+            const prev = [3, 2, 1].map((k) => addDays(monday, -7 * k)).filter((m) => m >= firstFull).map((m) => byWeek.get(m) ?? 0);
+            const cap = weeklyRampCap({ recentWeeksMins: prev, rampPct: cycle.rampPct, baselineWeeklyMins: cycle.origin.baselineWeeklyMins }).capMins;
+            if (cap === null) continue;
+            const doneBefore = rxs.filter((x) => mondayOf(x.day) === monday && x.day < day).reduce((a, x) => a + (logs.find((l) => l.plannedSessionId === x.rx.sessionId && l.date.slice(0, 10) === x.day)?.durationSecs ?? 0) / 60, 0);
+            expect(doneBefore + rx.totalSecs / 60).toBeLessThanOrEqual(Math.max(cap, doneBefore) + 1e-9);
+          }
+        }
+      }
+    });
+  }
+});
