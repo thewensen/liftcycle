@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { rootOf, withSwap } from './draft';
+import { normaliseDraft, rampKey, rootOf, warmupSetsToLog, withGeneralTick, withRampState, withSwap } from './draft';
+import type { Draft } from './draft';
 
 describe('session swaps', () => {
   it('chained same-day swaps A -> B -> C store the final mapping A -> C', () => {
@@ -16,5 +17,31 @@ describe('session swaps', () => {
   it('swapping back to the planned exercise clears the mapping', () => {
     const d = withSwap({ swapsToday: { bench: 'db_bench' } }, rootOf({ swapsToday: { bench: 'db_bench' } }, 'db_bench'), 'bench', 'today');
     expect(d).toEqual({ swapsToday: {}, swapsCycle: {} });
+  });
+});
+
+describe('warm-up state on a draft', () => {
+  const base = { entries: [], prescriptions: [], startedAt: '2027-01-01T00:00:00.000Z', current: 0 } as unknown as Draft;
+
+  it('a draft saved before warm-ups existed loads unchanged', () => {
+    const d = normaliseDraft(base);
+    expect(d.warm).toBeUndefined();
+    expect(warmupSetsToLog(d)).toEqual([]);
+  });
+
+  it('only ramp sets marked done are logged, flagged as warm-ups', () => {
+    let d = withRampState(base, rampKey('squat', 0), { exerciseId: 'squat', load: 20, reps: 10 }, 'done');
+    d = withRampState(d, rampKey('squat', 1), { exerciseId: 'squat', load: 50, reps: 5 }, 'skipped');
+    d = withRampState(d, rampKey('squat', 2), { exerciseId: 'squat', load: 70, reps: 3 }, 'done');
+    d = withRampState(d, rampKey('squat', 2), { exerciseId: 'squat', load: 70, reps: 3 }, null); // undo
+    expect(warmupSetsToLog(d)).toEqual([{ exerciseId: 'squat', load: 20, reps: 10, warmup: true }]);
+  });
+
+  it('general ticks are kept without touching ramp sets', () => {
+    let d = withRampState(base, rampKey('squat', 0), { exerciseId: 'squat', load: 20, reps: 10 }, 'done');
+    d = withGeneralTick(d, 'cardio', true);
+    expect(d.warm?.general).toEqual({ cardio: true });
+    expect(warmupSetsToLog(d)).toHaveLength(1);
+    expect(withGeneralTick(d, 'cardio', false).warm?.general).toEqual({ cardio: false });
   });
 });

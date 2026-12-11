@@ -16,10 +16,12 @@ export interface Settings {
   sound: boolean;
   /** Preferred session length in minutes (asked at onboarding). */
   sessionMinutes: number;
+  /** Show the general warm-up (easy cardio and mobility) at the top of each session. Ramp-up sets are separate and always offered. */
+  generalWarmup: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  units: 'kg', theme: 'system', restDefaults: { main: 150, accessory: 90 }, sound: true, sessionMinutes: 60,
+  units: 'kg', theme: 'system', restDefaults: { main: 150, accessory: 90 }, sound: true, sessionMinutes: 60, generalWarmup: true,
 };
 
 const STORES = {

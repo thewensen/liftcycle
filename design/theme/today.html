@@ -1,0 +1,40 @@
+<!doctype html><html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>LiftCycle · Today</title><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="theme.css">
+<style>
+.hero{display:flex;gap:18px;align-items:center}
+.hero .tx{flex:1}
+.feel{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:12px}
+.feel button{min-height:64px;border-radius:var(--r-sm);border:1.5px solid var(--line-strong);background:transparent;color:var(--text);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:600 12px var(--font-ui);color:var(--text-2)}
+.feel button b{font:400 24px/1 var(--font-display);color:var(--text)}
+.feel button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}.feel button[aria-pressed="true"] b{color:var(--accent)}
+.days{margin-top:20px}
+</style></head><body>
+<script src="icons.js"></script><script src="theme.js"></script>
+<main class="app">
+ <p class="eyebrow">Week 4 · Building</p>
+ <h1 class="t-title1" style="margin-top:4px">Lower body</h1>
+ <p class="muted" style="margin-top:6px">6 exercises · about 55 min</p>
+
+ <section class="card hero" style="margin-top:20px" aria-label="Cycle progress">
+  <div class="hero"><div id="r1" data-label="Week 4 of 6. 9 of 15 sessions done."></div>
+   <div class="tx"><div class="eyebrow">Cycle 2</div><div class="t-title2" style="margin:2px 0 4px">9 of 15 sessions</div><p class="muted small">Peak next week, then a light week to recover.</p></div></div>
+ </section>
+
+ <div class="seg days" role="group" aria-label="Day"><button aria-pressed="false">Day 1</button><button aria-pressed="true">Day 2</button><button aria-pressed="false">Day 3</button></div>
+
+ <section class="card" style="margin-top:12px"><h2 class="t-title3">How are you feeling?</h2>
+  <div class="feel" role="group" aria-label="Readiness"><button aria-pressed="false"><b>1</b>Rough</button><button aria-pressed="false"><b>2</b>Low</button><button aria-pressed="false"><b>3</b>OK</button><button aria-pressed="true"><b>4</b>Good</button><button aria-pressed="false"><b>5</b>Great</button></div></section>
+
+ <a class="btn primary block xl" href="session.html" style="margin-top:12px"><svg class="ico"><use href="#i-play"/></svg>Start session</a>
+
+ <section class="card" style="margin-top:12px;padding-top:8px;padding-bottom:8px"><h2 class="eyebrow" style="padding:12px 0 4px">Today's lifts</h2>
+  <div class="ex"><div><div class="nm">Back Squat</div><div class="sub num">4 × 8 · 2 reps left</div></div><div class="r load m">85<span class="u">kg</span></div></div>
+  <div class="ex"><div><div class="nm">Romanian Deadlift</div><div class="sub num">3 × 8–12</div></div><div class="r load m">70<span class="u">kg</span></div></div>
+  <div class="ex"><div><div class="nm">Leg Press</div><div class="sub num">3 × 10–12</div></div><div class="r load m">140<span class="u">kg</span></div></div>
+  <div class="ex"><div><div class="nm">Leg Curl</div><div class="sub num">4 × 10–15</div></div><div class="r load m">40<span class="u">kg</span></div></div>
+ </section>
+</main>
+<div class="tabbar"><nav aria-label="Main"><a class="tab" href="today.html" aria-current="page"><svg class="ico"><use href="#i-today"/></svg>Today</a><a class="tab" href="cycle.html"><svg class="ico"><use href="#i-cycle"/></svg>Cycle</a><a class="tab" href="progress.html"><svg class="ico"><use href="#i-progress"/></svg>Progress</a><a class="tab" href="settings.html"><svg class="ico"><use href="#i-settings"/></svg>Settings</a></nav></div>
+<script>
+cadenceRing(document.getElementById('r1'),{states:['done','done','done','now','peak','dl'],size:108,stroke:10,center:'4'});
+document.querySelectorAll('.feel button,.days button').forEach(b=>b.onclick=()=>{b.parentNode.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b))});
+</script></body></html>

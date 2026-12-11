@@ -381,15 +381,3 @@ export function preferredVariant(exId: string, eq: EquipmentProfile, prefer: str
   const own = variantsOf(exId).filter((id) => prefer.includes(id) && canDo(id, eq) && !exclude.includes(id));
   return own.sort((a, b) => rank(prefer, a) - rank(prefer, b))[0] ?? null;
 }
-
-/** Warm-up ramp for a barbell lift: bar x 10, 50% x 5, 70% x 3, 85% x 1 (loadable, below the work set). */
-export function warmupSets(ex: Exercise | string, eq: EquipmentProfile, workLoad: number): { load: number; reps: number }[] {
-  const e = typeof ex === 'string' ? getExercise(ex) : ex;
-  if (e.loadType !== 'barbell' || workLoad <= eq.barWeight) return [];
-  const out: { load: number; reps: number }[] = [{ load: eq.barWeight, reps: 10 }];
-  for (const [pct, reps] of [[0.5, 5], [0.7, 3], [0.85, 1]] as const) {
-    const load = snapLoad(e, eq, workLoad * pct, 'floor');
-    if (load > out[out.length - 1].load + EPS && load < workLoad - EPS) out.push({ load, reps });
-  }
-  return out;
-}

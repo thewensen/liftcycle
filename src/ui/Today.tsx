@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, CalendarCheck, Check, Feather, Play, Trophy } from 'lucide-react';
-import { getExercise, isStalled, shouldReactiveDeload } from '../engine';
+import { getExercise, isStalled, sessionWarmupMinutes, shouldReactiveDeload } from '../engine';
+import type { EquipmentProfile } from '../engine';
 import type { LoggedSession, Mesocycle, PlannedSession, Prescription } from '../engine';
 import {
-  DRAFT_KEY, getActiveMeso, getAllLogs, getLogs, getProfile, lastLoads, pickSession, prescribeSession, weekChoices,
+  DRAFT_KEY, getActiveMeso, getAllLogs, getLogs, getProfile, getSettings, lastLoads, loadEquipment, pickSession, prescribeSession, weekChoices,
 } from '../data/app';
 import type { StoredProfile } from '../data/backup';
 import { getMeta, setMeta } from '../data/db';
@@ -19,8 +20,8 @@ const FACES = [
 ];
 const NUDGE_KEY = 'backupNudgeUntil';
 
-/** Minutes estimate: about 2.5 min per working set plus 5 min warm-up. */
-const minutesFor = (rx: Prescription[]) => Math.round((5 + rx.reduce((a, p) => a + p.sets, 0) * 2.5) / 5) * 5;
+/** Minutes estimate: about 2.5 min per working set, plus the warm-up (general warm-up when on, and ramp-up sets). */
+const minutesFor = (rx: Prescription[], warmMinutes: number) => Math.round((warmMinutes + rx.reduce((a, p) => a + p.sets, 0) * 2.5) / 5) * 5;
 
 /** Today (spec 3.2). */
 export function Today({ draft, onStart, onReview, onChanged }: {
@@ -37,6 +38,7 @@ export function Today({ draft, onStart, onReview, onChanged }: {
   const [deloadNow, setDeloadNow] = useState(false);
   const [suggestion, setSuggestion] = useState<string | null>(null);
   const [nudge, setNudge] = useState(false);
+  const [warmEnv, setWarmEnv] = useState<{ eq: EquipmentProfile; general: boolean } | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -53,6 +55,7 @@ export function Today({ draft, onStart, onReview, onChanged }: {
       const [m, p, all] = await Promise.all([getActiveMeso(db), getProfile(db), getAllLogs(db)]);
       setMeso(m);
       setProfile(p);
+      setWarmEnv({ eq: await loadEquipment(db), general: (await getSettings(db)).generalWarmup });
       setLast(lastLoads(all));
       setLastDate(all.length ? all[all.length - 1].date : null);
       if (m) {
@@ -178,7 +181,7 @@ export function Today({ draft, onStart, onReview, onChanged }: {
         {effective!.deload && <Badge tone="light" icon={<Feather size={16} aria-hidden />}>Deload</Badge>}
         {lightDay && <Badge tone="light" icon={<Feather size={16} aria-hidden />}>Light day</Badge>}
       </div>
-      <p className="muted num">{rx.length} exercises · about {minutesFor(rx)} min · {doneCount} of {meso.sessions.length} sessions done</p>
+      <p className="muted num">{rx.length} exercises · about {minutesFor(rx, warmEnv ? sessionWarmupMinutes(rx.map((p) => ({ exerciseId: p.exerciseId, load: p.load })), warmEnv.eq, warmEnv.general) : 5)} min · {doneCount} of {meso.sessions.length} sessions done</p>
       {choices.length > 1 && (
         <div className="mt12">
           <Segmented label="Choose a session" scroll value={session.id} onChange={setChosenId}

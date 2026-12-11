@@ -288,3 +288,13 @@ details.day > summary::-webkit-details-marker { display: none; }
 .day .exw .ex { border-top: 0; flex: 1; min-width: 0; }
 .exw .info-btn { align-self: center; margin-right: 4px; }
 .ex-row .ex-name { display: flex; align-items: center; gap: 2px; }
+
+/* Warm-ups: lighter than working sets */
+.wu-list { padding: 0 16px; }
+.wu-item { padding: 8px 0; border-top: 1px solid var(--line); }
+.wu-item .check { align-items: flex-start; }
+.ramp h3 { color: var(--text-2); }
+.wset { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 2px 8px 2px 12px; border-radius: var(--r-sm); border: 1px dashed var(--line); background: transparent; }
+.wset .n { width: 28px; flex: none; font-size: 13px; font-weight: 600; color: var(--text-2); display: inline-flex; justify-content: center; }
+.wset.done { background: var(--surface-2); border-style: solid; }
+.wset.skipped { opacity: .75; }

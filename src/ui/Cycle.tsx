@@ -75,7 +75,7 @@ export function Cycle({ onReview }: { onReview: () => void }) {
   const peakWeek = meso.model === 'dup' ? (deloadWeek ? deloadWeek - 1 : meso.weeks) : null;
   const weeks = Array.from({ length: meso.weeks }, (_, i) => i + 1);
   const detailLift = detail ? lifts[detail] : undefined;
-  const recent = detail ? logs.filter((l) => l.sets.some((s) => s.exerciseId === detail)).slice(-3).reverse() : [];
+  const recent = detail ? logs.filter((l) => l.sets.some((s) => s.exerciseId === detail && !s.warmup)).slice(-3).reverse() : [];
 
   return (
     <main className="app">

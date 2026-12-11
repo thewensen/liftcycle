@@ -1,0 +1,33 @@
+<!doctype html><html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>LiftCycle · Cycle</title><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="theme.css">
+<style>
+.wk{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:16px;text-align:center}
+.wk div{font:600 12px var(--font-ui);color:var(--text-2)}.wk b{display:block;font:400 20px/1.2 var(--font-display);color:var(--text)}
+.wk .now b{color:var(--accent)}.wk .dl b{color:var(--light)}.wk .dl{color:var(--light)}
+details.day{padding:0;margin-top:10px}details.day summary{list-style:none;display:flex;gap:14px;align-items:center;padding:16px;min-height:72px;cursor:pointer}
+details.day summary::-webkit-details-marker{display:none}
+.dot{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font:500 16px var(--font-display);border:1.5px solid var(--line-strong);color:var(--text-2);flex:none}
+.dot.ok{background:var(--go);border-color:var(--go);color:var(--bg)}.dot.nx{border-color:var(--accent);color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+details.day[open] summary .ico.chev{transform:rotate(90deg)}.chev{margin-left:auto;color:var(--text-3);transition:transform var(--d-fast) var(--ease-settle)}
+.exr{display:flex;gap:12px;padding:14px 16px;border-top:1px solid var(--line)}.exr .why{font-size:14px;color:var(--text-2);margin-top:2px}.exr .r{margin-left:auto;text-align:right;flex:none}
+.chg{color:var(--go);font-weight:600;font-size:14px}
+</style></head><body>
+<script src="icons.js"></script><script src="theme.js"></script>
+<main class="app">
+ <p class="eyebrow">Cycle 2 · Hypertrophy 60 / Strength 40</p>
+ <h1 class="t-title1" style="margin-top:4px">Your cycle</h1>
+ <section class="card hero" style="margin-top:16px;text-align:center;padding-bottom:16px">
+  <div id="big" data-label="Week 4 of 6, building. Weeks 1 to 3 done, week 5 is the peak, week 6 is a deload." style="display:flex;justify-content:center"></div>
+  <p class="eyebrow" style="margin-top:-4px">Week 4 of 6</p><h2 class="t-title2" style="margin-top:2px">Building week</h2><p class="muted small num" style="margin-top:2px">9 of 18 sessions done</p>
+  <div class="wk num" aria-hidden="true"><div>1<b>✓</b></div><div>2<b>✓</b></div><div>3<b>✓</b></div><div class="now">now<b>4</b></div><div>peak<b>5</b></div><div class="dl">deload<b>6</b></div></div>
+ </section>
+ <div class="notice" style="margin-top:12px"><svg class="ico"><use href="#i-feather"/></svg><div><b>Deload in week 6</b><span class="small">Fewer sets and lighter weights so you recover and come back stronger. Then your end-of-cycle review.</span></div></div>
+ <h2 class="t-title3" style="margin:24px 0 2px">Week 4 plan</h2>
+ <details class="card day"><summary><span class="dot ok"><svg class="ico sm" style="width:16px;height:16px"><use href="#i-check"/></svg></span><div><b>Day 1 · Upper</b><div class="muted small">Mon · 5 exercises · 52 min</div></div><svg class="ico chev"><use href="#i-chevron"/></svg></summary></details>
+ <details class="card day" open><summary><span class="dot nx">2</span><div><b>Day 2 · Lower</b><div class="muted small">Next up · 4 exercises · ~45 min</div></div><svg class="ico chev"><use href="#i-chevron"/></svg></summary>
+  <div class="exr"><div><b>Back Squat</b><p class="why">e1RM 115 kg × 75% for 8 reps, 2 left in the tank.</p></div><div class="r"><b class="num">4 × 8</b><br><span class="load s">85<span class="u">kg</span></span><br><span class="chg num">+2.5</span></div></div>
+  <div class="exr"><div><b>Romanian Deadlift</b><p class="why">Hit the top of 8–12 last week, so the weight goes up.</p></div><div class="r"><b class="num">3 × 8–12</b><br><span class="load s">70<span class="u">kg</span></span><br><span class="chg num">+5</span></div></div>
+  <div class="exr"><div><b>Leg Curl</b><p class="why">Hamstrings were under target; one set added this cycle.</p></div><div class="r"><b class="num">4 × 10–15</b><br><span class="load s">40<span class="u">kg</span></span></div></div></details>
+ <details class="card day"><summary><span class="dot">3</span><div><b>Day 3 · Full body</b><div class="muted small">Fri · 6 exercises · ~55 min</div></div><svg class="ico chev"><use href="#i-chevron"/></svg></summary></details>
+</main>
+<div class="tabbar"><nav aria-label="Main"><a class="tab" href="today.html"><svg class="ico"><use href="#i-today"/></svg>Today</a><a class="tab" href="cycle.html" aria-current="page"><svg class="ico"><use href="#i-cycle"/></svg>Cycle</a><a class="tab" href="progress.html"><svg class="ico"><use href="#i-progress"/></svg>Progress</a><a class="tab" href="settings.html"><svg class="ico"><use href="#i-settings"/></svg>Settings</a></nav></div>
+<script>cadenceRing(document.getElementById('big'),{states:['done','done','done','now','peak','dl'],size:200,stroke:14,gap:30,center:'4'});</script></body></html>
