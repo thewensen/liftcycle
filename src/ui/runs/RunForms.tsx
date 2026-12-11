@@ -21,6 +21,19 @@ export function structureText(s: RunStructure) {
   return parts.filter(Boolean).join(' · ');
 }
 
+/** Where a program week comes from, for the picker. */
+export function programSource(week: number): string {
+  const w = C25K[week - 1];
+  if (!w) return '';
+  if (w.source === 'user-example') return "Week 1 follows your own plan: 4 × (5' run + 2' walk). The NHS Couch to 5K week 1 is gentler: 7 × (1' jog + 1'30\" walk), then a 1' jog.";
+  return w.verified
+    ? `Week ${week} follows the NHS Couch to 5K plan.${week <= 4 ? ' It is easier than your own week 1: adjust the intervals if you like.' : ''}`
+    : `Week ${week} is from the common Couch to 5K plan and has not been checked against the NHS page: check against your program. You can edit the intervals.`;
+}
+
+/** A short warning for the next-run card when the week's intervals are unverified, else null. */
+export const unverifiedNote = (week: number) => (C25K[week - 1] && !C25K[week - 1].verified ? 'Not verified: check against your program.' : null);
+
 export const programLabel = (p: RunProgramRef) => `Week ${p.week} · Run ${p.run}`;
 
 const parseClock = (t: string) => {
@@ -31,7 +44,6 @@ const secStep = (unit: number, min = 0) => (v: number, dir: 1 | -1) => Math.max(
 
 /** Program week and run picker; `onPick` loads that run's template. */
 export function ProgramPicker({ value, onPick }: { value: RunProgramRef; onPick: (p: RunProgramRef) => void }) {
-  const src = C25K[value.week - 1]?.source;
   return (
     <div className="stack">
       <div>
@@ -45,11 +57,7 @@ export function ProgramPicker({ value, onPick }: { value: RunProgramRef; onPick:
         <Segmented label="Run" value={value.run} onChange={(r) => onPick({ program: 'c25k', week: value.week, run: r })}
           options={Array.from({ length: RUNS_PER_WEEK }, (_, i) => ({ value: i + 1, label: `Run ${i + 1}` }))} />
       </div>
-      <p className="muted small" data-testid="program-source">
-        {src === 'user-example' ? "Week 1 follows your own plan: 4 × (5' run + 2' walk). The usual Couch-to-5K week 1 is gentler: 8 × (1' run + 1'30\" walk)."
-          : src === 'estimate' ? 'Weeks 2–4 are an estimate: a bridge from your week 1 to 20 minutes of running. Adjust the intervals to suit you.'
-          : 'Weeks 5–9 follow the common Couch-to-5K build-up to 30 minutes of running. Adjust if you need to.'}
-      </p>
+      <p className="muted small" data-testid="program-source">{programSource(value.week)}</p>
     </div>
   );
 }
@@ -87,7 +95,7 @@ export function IntervalEditor({ value, onChange, week }: { value: RunStructure;
       ))}
       <Button block icon={<Plus aria-hidden />} onClick={() => set({ blocks: [...value.blocks, { run: 300, walk: 0, reps: 1 }] })}>Add an interval</Button>
       {week === 1 && (
-        <Button block variant="ghost" onClick={() => onChange(cloneStructure(C25K_STANDARD_WEEK1))}>Use the usual week 1: 8 × (1' run + 1'30" walk)</Button>
+        <Button block variant="ghost" onClick={() => onChange(cloneStructure(C25K_STANDARD_WEEK1))}>Use the NHS week 1: 7 × (1' jog + 1'30" walk), then 1' jog</Button>
       )}
       {err ? <p className="field-error" role="alert">{err}</p> : <p className="muted num">Total {minsText(totalSecs(value))}</p>}
     </div>

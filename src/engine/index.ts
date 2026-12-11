@@ -14,3 +14,5 @@ export * from './howto';
 export * from './warmup';
 export * from './backfill';
 export * from './runs';
+export * from './runSchedule';
+export * from './runStats';

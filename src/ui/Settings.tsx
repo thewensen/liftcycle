@@ -4,7 +4,7 @@ import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { getExercise } from '../engine';
 import type { EquipmentProfile, Goals } from '../engine';
 import {
-  applyIronLedger, isPlanStale, previewIronLedgerAgainst, getProfile, impossibleInActive, readIronLedger, saveSettings, updateEquipment, updateProfile,
+  applyIronLedger, isPlanStale, previewIronLedgerAgainst, previewIronLedgerRuns, getProfile, impossibleInActive, readIronLedger, saveSettings, updateEquipment, updateProfile,
 } from '../data/app';
 import { ImportError } from '../data/importers/ironLedger';
 import type { IronLedgerImport } from '../data/importers/ironLedger';
@@ -217,6 +217,7 @@ function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () =
   const [eraseText, setEraseText] = useState('');
   const [il, setIl] = useState<IronLedgerImport | null>(null);
   const [ilCounts, setIlCounts] = useState<Awaited<ReturnType<typeof previewIronLedgerAgainst>> | null>(null);
+  const [ilRunCounts, setIlRunCounts] = useState<Awaited<ReturnType<typeof previewIronLedgerRuns>> | null>(null);
   useEffect(() => {
     getMeta<string>(db, 'lastBackupAt').then(setLastBackup);
     navigator.storage?.persisted?.().then(setPersisted).catch(() => setPersisted(null));
@@ -245,17 +246,20 @@ function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () =
     try {
       const imp = readIronLedger(await f.text(), new Date().toISOString());
       setIlCounts(await previewIronLedgerAgainst(db, imp));
+      setIlRunCounts(await previewIronLedgerRuns(db, imp));
       setIl(imp);
     } catch (e) {
       setError(e instanceof ImportError ? e.message : "Couldn't read that file.");
     }
   }
-  const changes = ilCounts ? ilCounts.added + ilCounts.updated : il?.preview.sessions ?? 0;
+  const sessionChanges = ilCounts ? ilCounts.added + ilCounts.updated : il?.preview.sessions ?? 0;
+  const runChanges = ilRunCounts ? ilRunCounts.added + ilRunCounts.updated : il?.runs.length ?? 0;
+  const changes = sessionChanges + runChanges;
   async function applyIl() {
     if (!il) return;
     await applyIronLedger(db, il, new Date().toISOString());
     setIl(null);
-    toast({ message: `Imported ${changes} session${changes === 1 ? '' : 's'}` });
+    toast({ message: `Imported ${[sessionChanges ? `${sessionChanges} session${sessionChanges === 1 ? '' : 's'}` : '', runChanges ? `${runChanges} run${runChanges === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ')}` });
     onChanged();
   }
   async function apply(mode: 'merge' | 'replace') {
@@ -280,7 +284,7 @@ function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () =
       </Card>
       <Card className="stack mt12">
         <h3>Import from FitRPG / Iron Ledger</h3>
-        <p className="muted">Bring in your workout history. In FitRPG open Settings, tap "Export my data", then pick that file here. It's added to what you have; nothing is replaced.</p>
+        <p className="muted">Bring in your workout and run history. In FitRPG open Settings, tap "Export my data", then pick that file here. It's added to what you have; nothing is replaced.</p>
         <label className="btn block">Import from FitRPG / Iron Ledger<input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => pickIronLedger(e.target.files?.[0])} /></label>
       </Card>
       <Card className="stack mt12">
@@ -308,8 +312,8 @@ function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () =
       )}
       {il && (
         <Sheet title="Import your FitRPG history?" onClose={() => setIl(null)} actions={
-          <Button variant="primary" block disabled={!changes} onClick={applyIl}>{changes ? `Import ${changes} session${changes > 1 ? 's' : ''}` : 'Nothing new to import'}</Button>}>
-          {il.preview.sessions ? <IronLedgerPreview p={il.preview} counts={ilCounts ?? undefined} /> : <p className="muted">No workouts found in this file.</p>}
+          <Button variant="primary" block disabled={!changes} onClick={applyIl}>{changes ? `Import ${[sessionChanges ? `${sessionChanges} session${sessionChanges > 1 ? 's' : ''}` : '', runChanges ? `${runChanges} run${runChanges > 1 ? 's' : ''}` : ''].filter(Boolean).join(' and ')}` : 'Nothing new to import'}</Button>}>
+          {il.preview.sessions || il.preview.runs.count ? <IronLedgerPreview p={il.preview} counts={ilCounts ?? undefined} runCounts={ilRunCounts ?? undefined} /> : <p className="muted">No workouts or runs found in this file.</p>}
         </Sheet>
       )}
       {erase && (

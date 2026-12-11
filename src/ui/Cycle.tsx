@@ -11,6 +11,8 @@ import { db } from '../data/instance';
 import { Badge, Button, Card, CadenceRing, cycleRing, Load, EmptyState, ExerciseInfoButton, Notice, openEquipmentSettings, Sheet, Skeleton, useToast } from './components';
 import { EQUIPMENT_LABEL, LOAD_TYPE_LABEL, MODEL_PLAIN, goalBlend, phaseName, extraRepsNote, setsReps, whyLine } from './copy';
 import { SwapSheet } from './session/SwapSheet';
+import { RunScheduleSheet, WeekAgenda } from './runs/RunSchedule';
+import { useRunPlan } from './runs/useRunPlan';
 import { fmtShort, useUnits } from './util';
 
 /** Cycle overview (spec 3.4, mockup cycle-overview.html). */
@@ -34,6 +36,8 @@ export function Cycle({ onReview }: { onReview: () => void }) {
   const [stale, setStale] = useState(false);
   const [backfill, setBackfill] = useState(false);
   const offer = useBackfillOffer([logs]);
+  const { state: runPlan, reload: reloadRunPlan } = useRunPlan();
+  const [scheduling, setScheduling] = useState(false);
 
   async function load() {
     setState('loading');
@@ -144,6 +148,9 @@ export function Cycle({ onReview }: { onReview: () => void }) {
       {meso.substitutions && Object.keys(meso.substitutions).length > 0 && (
         <p className="muted small mt12">Swapped for your equipment: {Object.entries(meso.substitutions).map(([a, b]) => `${getExercise(a).name} → ${getExercise(b).name}`).join(', ')}.</p>
       )}
+
+      {runPlan && <WeekAgenda state={runPlan} onEdit={() => setScheduling(true)} />}
+      {scheduling && runPlan && <RunScheduleSheet state={runPlan} onClose={() => setScheduling(false)} onSaved={() => { setScheduling(false); reloadRunPlan(); }} />}
 
       <div className="row between" style={{ margin: '20px 0 8px' }}>
         <h3>Week {w} plan</h3>

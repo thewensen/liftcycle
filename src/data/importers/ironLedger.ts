@@ -5,9 +5,13 @@
 //   sessions/<YYYY-MM-DD>_<SessionName>  { date, session, week, sets: [{ exercise, muscle, set, load_kg,
 //                                          bodyweight?, reps, rir?, skipped?, cardio?, minutes?, km? }], done, started, updated }
 //   program/routine                      { rot, days, deloadUntil? }  (deload week = the 7 days ending deloadUntil)
-//   runs/*, program/targets, settings/*, coach/*: not training history, ignored.
+//   runs/<id>                            { date, plan_week?, session?, detail?, run_min?, walk_min?, total_min?, dist_km?, logged_at?, ... }
+//                                        a run or run/walk logged with the run timer or a watch: imported as a Run log.
+//   sessions' cardio sets                { cardio: true, exercise, minutes, km?, iv? }: running entries ("Running", "Treadmill", ...)
+//                                        are imported as Run logs; walking, cycling and the like are left out.
+//   program/targets, settings/*, coach/*: not training history, ignored.
 import { estimate1RM, getExercise, hasExercise } from '../../engine';
-import type { LiftState, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession } from '../../engine';
+import type { LiftState, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, RunLog, RunStructure } from '../../engine';
 
 export const IRON_LEDGER_APP = 'Iron Ledger';
 export const IMPORT_SOURCE = 'iron-ledger';
@@ -165,6 +169,83 @@ export function mapExercise(name: string): string | null {
   return best && best.s >= 0.6 && hasExercise(best.id) ? best.id : null;
 }
 
+// ---- Runs ----
+
+const RUN_NAME = /^(running|run\b|treadmill|interval run|jogging|jog\b)/i;
+const isRunningName = (name: string) => RUN_NAME.test(name.trim());
+const isoOr = (x: unknown, fallback: string) => (typeof x === 'string' && !Number.isNaN(Date.parse(x)) ? new Date(x).toISOString() : fallback);
+const dayStamp = (date: string) => `${date}T12:00:00.000Z`;
+
+const km = (x: unknown) => { const v = num(x); return v !== null && v > 0 && v < 200 ? Math.round(v * 100) / 100 : undefined; };
+
+/** FitRPG's own run/walk doc text: "8 × (1 run / 2 walk) + 5 min walk each end" (minutes). */
+const PLAN_DETAIL = /^(\d+)\s*[×x]\s*\((\d+(?:\.\d+)?)\s*run\s*\/\s*(\d+(?:\.\d+)?)\s*walk\)/;
+/** FitRPG's built-in run/walk plan (js/train.js PLAN, WU, CD): week -> [rounds, run secs, walk secs]; 5 min warm-up and cool-down walks. */
+const FITRPG_PLAN: Record<number, [number, number, number]> = { 1: [8, 60, 120], 2: [6, 120, 120], 3: [5, 180, 120], 4: [4, 240, 120], 5: [3, 360, 120], 6: [3, 360, 120], 7: [2, 600, 120], 8: [1, 1200, 0] };
+
+function planStructure(week: number): RunStructure | null {
+  const p = FITRPG_PLAN[week];
+  if (!p) return null;
+  const [n, run, walk] = p;
+  const blocks = n > 1 && walk > 0 ? [{ run, walk, reps: n - 1 }, { run, walk: 0, reps: 1 }] : [{ run, walk: 0, reps: n }];
+  return { warmup: 300, blocks, cooldown: 300 };
+}
+
+function runStructure(d: Record<string, unknown>, path: string, runMin: number | null, walkMin: number | null, durationSecs: number): { structure: RunStructure; mixed: boolean } {
+  const m = typeof d.detail === 'string' ? d.detail.match(PLAN_DETAIL) : null;
+  if (m && +m[1] >= 1 && +m[1] <= 30) {
+    return { structure: { warmup: 300, blocks: [{ run: Math.round(+m[2] * 60), walk: Math.round(+m[3] * 60), reps: +m[1] }], cooldown: 300 }, mixed: false };
+  }
+  const week = num(d.plan_week);
+  const isInterval = /_IV\d+$/.test(path); // the program's own interval weeks: breakdown not in the doc
+  const plan = week !== null && !isInterval ? planStructure(week) : null;
+  if (plan) return { structure: plan, mixed: false };
+  if (week === null && !(walkMin && walkMin > 0)) return { structure: { warmup: 0, blocks: [{ run: durationSecs, walk: 0, reps: 1 }], cooldown: 0 }, mixed: false };
+  // Intervals whose breakdown is not in the file: keep the totals, never count it as one continuous run.
+  const run = Math.round((runMin ?? 0) * 60);
+  return { structure: { warmup: 0, blocks: [{ run: run > 0 ? run : durationSecs, walk: Math.round((walkMin ?? 0) * 60), reps: 1 }], cooldown: 0 }, mixed: true };
+}
+
+function runFromDoc(path: string, d: Record<string, unknown>, exported: string): RunLog | null {
+  const date = isDate(d.date) ? d.date : path.slice(5, 15);
+  if (!isDate(date)) return null;
+  const runMin = num(d.run_min);
+  const walkMin = num(d.walk_min);
+  let total = num(d.total_min) ?? num(d.minutes) ?? (runMin !== null ? runMin + (walkMin ?? 0) : null);
+  if (total === null) {
+    // A finished plan run saved without a time: the plan's own length.
+    const plan = d.done || d.completed ? planStructure(num(d.plan_week) ?? 0) : null;
+    if (plan && !/_IV\d+$/.test(path)) total = plan.blocks.reduce((a, b) => a + (b.run + b.walk) * b.reps, plan.warmup + plan.cooldown) / 60;
+  }
+  if (total === null || total <= 0 || total > 24 * 60) return null;
+  const durationSecs = Math.round(total * 60);
+  const { structure, mixed } = runStructure(d, path, runMin, walkMin, durationSecs);
+  const distanceKm = km(d.dist_km);
+  const changed = isoOr(d.updated, isoOr(d.logged_at, exported));
+  return {
+    id: `il-run:${path}`, date: dayStamp(date), structure, durationSecs, ...(distanceKm !== undefined ? { distanceKm } : {}), source: 'import',
+    sourceUpdatedAt: changed, updatedAt: dayStamp(date), ...(mixed ? { mixed: true } : {}),
+  };
+}
+
+function runFromCardioSet(id: string, date: string, s: ILSet & Record<string, unknown>, updated: unknown, exported: string): RunLog | null {
+  const minutes = num(s.minutes) ?? num(s.reps);
+  if (minutes === null || minutes <= 0 || minutes > 24 * 60) return null;
+  const durationSecs = Math.round(minutes * 60);
+  const iv = s.iv && typeof s.iv === 'object' ? (s.iv as { work_min?: unknown }) : null;
+  const work = iv ? num(iv.work_min) : null;
+  const run = Math.round((work ?? minutes) * 60);
+  const structure: RunStructure = iv
+    ? { warmup: 0, blocks: [{ run: run > 0 ? run : durationSecs, walk: Math.max(0, durationSecs - run), reps: 1 }], cooldown: 0 }
+    : { warmup: 0, blocks: [{ run: durationSecs, walk: 0, reps: 1 }], cooldown: 0 };
+  const mixed = !!iv;
+  const distanceKm = km(s.km);
+  return {
+    id: `il-run:${id}`, date: dayStamp(date), structure, durationSecs, ...(distanceKm !== undefined ? { distanceKm } : {}), source: 'import',
+    sourceUpdatedAt: isoOr(updated, exported), updatedAt: dayStamp(date), ...(mixed ? { mixed: true } : {}),
+  };
+}
+
 // ---- Conversion ----
 
 export interface ImportPreview {
@@ -175,9 +256,14 @@ export interface ImportPreview {
   to: string | null;
   mapped: { name: string; id: string; sets: number }[];
   unmapped: { name: string; sets: number }[];
-  /** Cardio / run entries and skipped exercises, not imported. */
+  /** Skipped exercises and cardio that is not running, not imported. */
   ignored: number;
+  runs: RunPreview;
 }
+
+/** Runs found: dedicated run docs and running cardio sets. They become Run logs, never lifting sessions. */
+export interface RunPreview { count: number; km: number; minutes: number; from: string | null; to: string | null; fromRunDocs: number; fromCardio: number }
+export interface RunImportCounts { added: number; updated: number; unchanged: number; skippedOlder: number }
 
 export interface IronLedgerImport {
   preview: ImportPreview;
@@ -185,6 +271,8 @@ export interface IronLedgerImport {
   logs: LoggedSession[];
   /** Starting states for each imported lift; replay over `logs` fills in the rest. */
   lifts: LiftState[];
+  /** Run logs (ids `il-run:<doc path>`), kept apart from the lifting data above. */
+  runs: RunLog[];
 }
 
 const num = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : typeof x === 'string' && x.trim() !== '' && Number.isFinite(+x) ? +x : null);
@@ -218,18 +306,35 @@ export function convertIronLedger(file: IronLedgerFile, now: string): IronLedger
   const mapped = new Map<string, { id: string; sets: number }>();
   const unmapped = new Map<string, number>();
   let ignored = 0;
+  let cardioRuns = 0;
+  const runs: RunLog[] = [];
   const workouts: { path: string; date: string; name: string; sets: LoggedSet[]; changed: string }[] = [];
 
   for (const [path, raw] of Object.entries(file.docs)) {
+    if (path.startsWith('runs/') && raw && typeof raw === 'object') {
+      const r = runFromDoc(path, raw as Record<string, unknown>, file.exported);
+      if (r) runs.push(r); else ignored++;
+      continue;
+    }
     if (!path.startsWith('sessions/') || !raw || typeof raw !== 'object') continue;
     const doc = raw as ILSession;
     const date = isDate(doc.date) ? doc.date : path.slice(9, 19);
     if (!isDate(date) || !Array.isArray(doc.sets)) continue;
     const name = typeof doc.session === 'string' ? doc.session : path.slice(20) || 'Workout';
     const sets: LoggedSet[] = [];
+    let cardioKey = 0;
     for (const s of doc.sets as ILSet[]) {
       if (!s || typeof s !== 'object' || typeof s.exercise !== 'string') continue;
-      if (s.skipped || s.cardio) { ignored++; continue; }
+      if (s.skipped) { ignored++; continue; }
+      if (s.cardio) {
+        if (isRunningName(s.exercise)) {
+          // Id: the doc path and the position among this doc's running sets (FitRPG's own `set` numbers are not stable).
+          const r = runFromCardioSet(`${path}#${cardioKey++}`, date, s as ILSet & Record<string, unknown>, doc.updated, file.exported);
+          if (r) { runs.push(r); cardioRuns++; continue; }
+        }
+        ignored++;
+        continue;
+      }
       const reps = num(s.reps);
       if (reps === null || reps <= 0) { ignored++; continue; }
       const id = mapExercise(s.exercise);
@@ -255,8 +360,14 @@ export function convertIronLedger(file: IronLedgerFile, now: string): IronLedger
     mapped: [...mapped].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.sets - a.sets),
     unmapped: [...unmapped].map(([name, sets]) => ({ name, sets })).sort((a, b) => b.sets - a.sets),
     ignored,
+    runs: { count: 0, km: 0, minutes: 0, from: null, to: null, fromRunDocs: 0, fromCardio: 0 },
   };
-  if (!workouts.length) return { preview, meso: null, logs: [], lifts: [] };
+  runs.sort((a, b) => (a.date === b.date ? (a.id < b.id ? -1 : 1) : a.date < b.date ? -1 : 1));
+  preview.runs = {
+    count: runs.length, km: Math.round(runs.reduce((a, r) => a + (r.distanceKm ?? 0), 0) * 10) / 10, minutes: Math.round(runs.reduce((a, r) => a + r.durationSecs, 0) / 60),
+    from: runs[0]?.date.slice(0, 10) ?? null, to: runs.at(-1)?.date.slice(0, 10) ?? null, fromRunDocs: runs.length - cardioRuns, fromCardio: cardioRuns,
+  };
+  if (!workouts.length) return { preview, meso: null, logs: [], lifts: [], runs };
 
   const t0 = Date.parse(`${workouts[0].date}T00:00:00Z`);
   const sessions: PlannedSession[] = [];
@@ -302,7 +413,7 @@ export function convertIronLedger(file: IronLedgerFile, now: string): IronLedger
       e1rm: null, e1rmHistory: [], outcomes: [], missStreak: 0, resets: 0, painFlag: false, updatedAt: now,
     });
   }
-  return { preview, meso, logs, lifts };
+  return { preview, meso, logs, lifts, runs };
 }
 
 /** Best recent set per lift (for onboarding baselines when history is imported). */
@@ -409,4 +520,33 @@ export function resolveImport(local: { logs: LoggedSession[]; mesocycles: Mesocy
       : { ...storedMeso, sessions, weeks: Math.max(storedMeso.weeks, imp.meso.weeks), updatedAt: now };
   }
   return { logs, meso, counts };
+}
+
+
+/**
+ * Decide, run by run, what an import may change (same rules as the lifting sessions above, by `sourceUpdatedAt`).
+ * - Not stored yet: added.
+ * - Source older than the stored copy: skipped.
+ * - Same source time (e.g. the same file again): unchanged.
+ * - Newer source: its date, intervals, time and distance replace the stored ones; what the user added
+ *   here (effort, notes) is kept.
+ * Only changed or new runs are returned (stamped `now`), so importing the same file twice is a no-op.
+ */
+export function resolveRuns(local: RunLog[], incoming: RunLog[], now: string): { runs: RunLog[]; counts: RunImportCounts } {
+  const counts: RunImportCounts = { added: 0, updated: 0, unchanged: 0, skippedOlder: 0 };
+  const stored = new Map(local.map((r) => [r.id, r]));
+  const runs: RunLog[] = [];
+  for (const inc of incoming) {
+    const cur = stored.get(inc.id);
+    if (!cur) { counts.added++; runs.push({ ...inc, updatedAt: now }); continue; }
+    const curT = cur.sourceUpdatedAt ?? '';
+    const incT = inc.sourceUpdatedAt ?? '';
+    if (incT < curT) { counts.skippedOlder++; continue; }
+    if (incT === curT) { counts.unchanged++; continue; }
+    const next: RunLog = { ...inc, ...(cur.rpe !== undefined ? { rpe: cur.rpe } : {}), ...(cur.notes !== undefined ? { notes: cur.notes } : {}), updatedAt: now };
+    if (JSON.stringify({ ...next, updatedAt: '', sourceUpdatedAt: '' }) === JSON.stringify({ ...cur, updatedAt: '', sourceUpdatedAt: '' })) { counts.unchanged++; continue; }
+    counts.updated++;
+    runs.push(next);
+  }
+  return { runs, counts };
 }
