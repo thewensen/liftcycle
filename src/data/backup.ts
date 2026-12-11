@@ -1,9 +1,12 @@
 // Backup file format and merge logic. Pure functions, no storage access.
-import { DEFAULT_EQUIPMENT, initLiftState, migrateLegacyEquipment, prescribe, sanitiseEquipment, swapPlanned, updateLiftState } from '../engine';
+import { DEFAULT_EQUIPMENT, initLiftState, LEGACY_DEFAULT_EQUIPMENT, migrateLegacyEquipment, migratePlateInventory, prescribe, sanitiseEquipment, swapPlanned, updateLiftState } from '../engine';
 import type { CycleChange, EquipmentProfile, LiftState, LoggedSession, Mesocycle, PlannedSession, Profile, Weakness } from '../engine';
 
-/** v3: equipment split (specific machines, Smith, EZ/hex bar, ...) and more exercise ids. v2: profile.equipment, LoggedSession.lightDay. */
-export const SCHEMA_VERSION = 3;
+/**
+ * v4: plate inventory (`plates` as sizes with optional pair counts) and per-bar weights (`bars`).
+ * v3: equipment split (specific machines, Smith, EZ/hex bar, ...) and more exercise ids. v2: profile.equipment, LoggedSession.lightDay.
+ */
+export const SCHEMA_VERSION = 4;
 
 /** Equipment for a profile; older profiles without one get commercial-gym defaults. */
 export function getEquipment(profile: Pick<Profile, 'equipment'> | null | undefined): EquipmentProfile {
@@ -87,14 +90,14 @@ function sanitiseBackup(f: BackupFile): BackupFile {
   };
 }
 
-/** Bring an older backup up to the current schema. v1 -> v2: default equipment (same behaviour). v2 -> v3: equipment split. */
+/** Bring an older backup up to the current schema. v1 -> v2: default equipment (same behaviour). v2 -> v3: equipment split. v3 -> v4: plate inventory and bar weights. */
 function upgradeBackup(file: BackupFile): BackupFile {
   let f = file;
   if (f.schemaVersion < 2) {
     const deloads = new Map(f.mesocycles.flatMap((m) => m.sessions.map((s) => [`${m.id}/${s.id}`, s.deload] as const)));
     f = {
       ...f, schemaVersion: 2,
-      profile: f.profile ? { ...f.profile, equipment: f.profile.equipment ?? DEFAULT_EQUIPMENT } : null,
+      profile: f.profile ? { ...f.profile, equipment: f.profile.equipment ?? LEGACY_DEFAULT_EQUIPMENT } : null,
       logs: f.logs.map((l) => inferLightDay(l, deloads.get(`${l.mesoId}/${l.plannedSessionId}`) ?? false)),
     };
   }
@@ -103,6 +106,16 @@ function upgradeBackup(file: BackupFile): BackupFile {
     const up = (eq: EquipmentProfile) => migrateLegacyEquipment(eq);
     f = {
       ...f, schemaVersion: 3,
+      profile: f.profile?.equipment ? { ...f.profile, equipment: up(f.profile.equipment) } : f.profile,
+      mesocycles: f.mesocycles.map((m) => (m.equipmentSnapshot ? { ...m, equipmentSnapshot: up(m.equipmentSnapshot) } : m)),
+      logs: f.logs.map((l) => (l.equipment ? { ...l, equipment: up(l.equipment) } : l)),
+    };
+  }
+  if (f.schemaVersion < 4) {
+    // v3 -> v4: plate sizes become an inventory (derived from the old smallest plate plus defaults); other bars keep the old bar weight.
+    const up = (eq: EquipmentProfile) => migratePlateInventory(eq);
+    f = {
+      ...f, schemaVersion: 4,
       profile: f.profile?.equipment ? { ...f.profile, equipment: up(f.profile.equipment) } : f.profile,
       mesocycles: f.mesocycles.map((m) => (m.equipmentSnapshot ? { ...m, equipmentSnapshot: up(m.equipmentSnapshot) } : m)),
       logs: f.logs.map((l) => (l.equipment ? { ...l, equipment: up(l.equipment) } : l)),
