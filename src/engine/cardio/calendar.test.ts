@@ -154,3 +154,33 @@ describe('endurance share: accessory trims', () => {
     expect(plan.reason).toMatch(/only part/);
   });
 });
+
+describe('moved sessions and calendar order', () => {
+  const lifts = [L(MON, true, 1), L(WED, false, 2), L(FRI, true, 3)];
+
+  it('a moved session stays on its day; the rest are placed around it and scored with it', () => {
+    const cal = planCalendarWeek({ lifts, cardio: [C('e', 'easy'), C('t', 'tempo'), C('l', 'long', 60)], fixed: [{ sessionId: 't', weekday: SAT }] });
+    expect(dayOf(cal, 't')).toBe(SAT);
+    expect(cal.placements.find((p) => p.sessionId === 't')!.chosen).toBe(true);
+    // The long run is not put next to the pinned tempo (back-to-back hard) nor on heavy legs.
+    expect([FRI, SUN, MON]).not.toContain(dayOf(cal, 'l'));
+  });
+
+  it('warns about hard sessions on back-to-back days when the user puts them there', () => {
+    const cal = planCalendarWeek({ lifts: [], cardio: [C('t', 'tempo'), C('l', 'long')], fixed: [{ sessionId: 't', weekday: SAT }, { sessionId: 'l', weekday: SUN }] });
+    expect(cal.placements.every((p) => p.notes.some((n) => /back-to-back/.test(n)))).toBe(true);
+  });
+
+  it('sessions of the same type keep program order through the week', () => {
+    const cal = planCalendarWeek({ lifts, cardio: [C('r1', 'runwalk'), C('r2', 'runwalk'), C('r3', 'runwalk')], chosenDays: [THU, SAT], availableDays: [WED, THU, FRI, SAT, SUN] });
+    const order = ['r1', 'r2', 'r3'].map((id) => (dayOf(cal, id) + 6) % 7);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it('with no free day the moved session still shows and the others are listed as unplaced', () => {
+    const cal = planCalendarWeek({ lifts, cardio: [C('a', 'easy'), C('b', 'easy')], availableDays: [], fixed: [{ sessionId: 'a', weekday: TUE }] });
+    expect(cal.placements.map((p) => p.sessionId)).toEqual(['a']);
+    expect(cal.unplaced).toEqual(['b']);
+  });
+});
+

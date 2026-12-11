@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
-import { CalendarClock, FastForward, Footprints, History, Play, Plus, Repeat } from 'lucide-react';
-import { describeBlocks, modalityOf, nextRunDay, programRun, PROGRAM_WEEKS, repeatWeekRef, totalSecs, weeksDone, WEEKDAY_SHORT } from '../../engine';
-import type { RunLog, RunProgramRef } from '../../engine';
-import { deleteRun, getRunDraft, listRuns, nextRun, repeatRunWeek, restoreRun, saveRun, saveRunPlan, skipRun } from '../../data/app';
-import type { RunDraft } from '../../data/app';
+import { CalendarClock, FastForward, Feather, Footprints, History, Info, Play, Plus, RefreshCw, Repeat, Settings2, Shield } from 'lucide-react';
+import { describeBlocks, modalityOf, nextRunDay, programRun, PROGRAM_WEEKS, repeatWeekRef, segmentsToStructure, totalSecs, weeksDone, WEEKDAY_SHORT } from '../../engine';
+import type { CardioCycle, CardioPrescription, RunLog, RunProgramRef } from '../../engine';
+import { deleteRun, draftFromPrescription, getRunDraft, listRuns, nextRun, repeatRunWeek, restoreRun, saveRun, saveRunPlan, skipRun } from '../../data/app';
+import type { CardioWeek, RunDraft } from '../../data/app';
 import { db } from '../../data/instance';
-import { Button, CadenceRing, Card, Sheet, Skeleton, useToast } from '../components';
+import { Badge, Button, CadenceRing, Card, Notice, Sheet, Skeleton, useToast } from '../components';
 import type { RingState } from '../components';
 import { fmtClock, fmtDate, fmtDay, uid } from '../util';
+import { isC25k, programName, recoverName, rxLabel, segmentsText, sessionTitle, targetText, workName } from './cardioCopy';
+import { CardioSetupSheet, setupOf } from './CardioSetup';
+import { useCardioWeek, WeekCalendarCard } from './WeekCalendar';
 import { MODALITY_LABEL, minsText, PastRunForm, parseIncline, parseKm, programLabel, structureText, toRunLog, unverifiedNote } from './RunForms';
 import { LinkRunSheet, LinkSuggestion, ProgramRunRow } from './RunLink';
 import { nudgeText, RunScheduleSheet } from './RunSchedule';
@@ -30,39 +33,58 @@ export function useRuns(deps: unknown[] = []) {
   return { state, reload: load };
 }
 
-/** Today card: "Next run: Week 1 · Run 2", or resume a run in progress. */
+/** When the next session is placed on the week calendar: "Today", "Tomorrow" or "Thu 17 Dec". */
+function whenText(w: CardioWeek): string | null {
+  const rx = w.now.rx;
+  if (!rx) return null;
+  const day = w.days.find((d) => d.planned.some((p) => p.session.id === rx.sessionId));
+  if (!day) return null;
+  if (day.date === w.now.today) return 'Today';
+  const tomorrow = w.days.find((d) => d.date > w.now.today);
+  return tomorrow && tomorrow.date === day.date ? 'Tomorrow' : fmtDay(day.date);
+}
+
+/** One line for a prescription: "38 min · 4 × (5' run + 2' walk)". */
+export const rxSummary = (rx: CardioPrescription) => `${minsText(rx.totalSecs)} · ${rx.structure ? describeBlocks(rx.structure) : segmentsText(rx.segments, rx.modality, rx.type)}`;
+
+/** Today card: the next prescribed cardio session ("Next run: Week 1 · Run 3"), or resume one in progress. */
 export function NextRunCard({ onOpen }: { onOpen: (d: RunDraft) => void }) {
   const { state } = useRuns();
-  const { state: ps } = useRunPlan();
-  if (!state) return null;
-  const { next, draft } = state;
-  const s = programRun(next.week, next.run);
-  const when = ps ? nextRunDay({ today: ps.today, runDays: ps.runDays, runsPerWeek: ps.plan.runsPerWeek, runDates: ps.runDates }) : null;
-  const whenText = when ? (when.daysAway === 0 ? 'Today' : when.daysAway === 1 ? 'Tomorrow' : fmtDay(when.date)) : null;
+  const { state: w } = useCardioWeek();
+  if (!state || !w) return null;
+  const { draft } = state;
+  const { cycle, rx } = w.now;
+  if (!draft && !rx) return null;
+  const c25k = isC25k(cycle);
+  const when = whenText(w);
   return (
-    <Card className="mt12 run-card" aria-label="Next run" data-testid="next-run-card">
+    <Card className="mt12 run-card" aria-label={c25k ? 'Next run' : 'Next cardio session'} data-testid="next-run-card">
       <div className="row">
         <span className="run-ic" aria-hidden><Footprints size={22} /></span>
         <div className="grow">
           {draft ? (
             <>
-              <p className="eyebrow">{draft.clock ? 'Run in progress' : 'Run ready'}</p>
-              <h3 className="num">{draft.planned ? programLabel(draft.planned) : 'Free run'}</h3>
+              <p className="eyebrow">{draft.clock ? 'Session in progress' : 'Session ready'}</p>
+              <h3 className="num">{draft.planned ? programLabel(draft.planned) : draftTitle(draft)}</h3>
             </>
-          ) : (
+          ) : rx && (
             <>
-              <p className="eyebrow" data-testid="next-run-when">Next run{whenText ? ` · ${whenText}` : ''}</p>
-              <h3 className="num">{programLabel(next)}</h3>
-              <p className="muted small num">{minsText(totalSecs(s))} · {describeBlocks(s)}</p>
-              {unverifiedNote(next.week) && <p className="muted small">{unverifiedNote(next.week)}</p>}
+              <p className="eyebrow" data-testid="next-run-when">{c25k ? 'Next run' : 'Next cardio'}{when ? ` · ${when}` : ''}</p>
+              <h3 className="num">{rxLabel(cycle, rx)}</h3>
+              <p className="muted small num">{rxSummary(rx)}</p>
+              {c25k && unverifiedNote(rx.week) && <p className="muted small">{unverifiedNote(rx.week)}</p>}
             </>
           )}
         </div>
-        <Button size="sm" variant="primary" icon={<Play size={18} aria-hidden />} onClick={() => onOpen(draft ?? newRunDraft(next))}>{draft ? 'Resume' : 'Start'}</Button>
+        <Button size="sm" variant="primary" icon={<Play size={18} aria-hidden />} disabled={!draft && !!rx?.rest}
+          onClick={() => onOpen(draft ?? draftFromPrescription(cycle, rx!, uid()))}>{draft ? 'Resume' : 'Start'}</Button>
       </div>
     </Card>
   );
 }
+
+/** Title of a draft that is not a program run. */
+export const draftTitle = (d: RunDraft) => (d.sessionType && d.sessionType !== 'runwalk' ? sessionTitle(d.sessionType, d.modality ?? 'run') : 'Free run');
 
 export function programRing(runs: RunLog[], next: RunProgramRef) {
   const done = weeksDone(runs);
@@ -80,7 +102,9 @@ const fromLog = (r: RunLog): RunFormValue => ({
 });
 
 /** History row title: the program run, "Free run", "Incline walk" or "Cycling". */
-const logTitle = (r: RunLog) => (modalityOf(r) === 'run' ? (r.planned ? programLabel(r.planned) : 'Free run') : MODALITY_LABEL[modalityOf(r)]);
+const logTitle = (r: RunLog) => (r.planned && modalityOf(r) === 'run' ? programLabel(r.planned)
+  : r.cycleId && r.sessionType && r.sessionType !== 'runwalk' ? sessionTitle(r.sessionType, modalityOf(r))
+    : modalityOf(r) === 'run' ? 'Free run' : MODALITY_LABEL[modalityOf(r)]);
 /** History row detail after the date: intervals for a run, the incline for a walk. */
 const logDetail = (r: RunLog) => (modalityOf(r) === 'run' ? describeBlocks(r.structure)
   : r.inclinePct !== undefined ? `${r.inclinePct.toLocaleString('en-AU')}% incline` : '');
@@ -88,23 +112,120 @@ const logDetail = (r: RunLog) => (modalityOf(r) === 'run' ? describeBlocks(r.str
 /** Monday 00:00 local of the week containing `d`. */
 const weekStart = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
 
-/** Cardio tab: next Couch-to-5K run, log a cardio session (running, incline walk or cycling), history. */
+/** Cardio-cycle progress ring: weeks done, this week, still to come. */
+function cycleRingOf(cycle: CardioCycle, week: number) {
+  const states: RingState[] = Array.from({ length: cycle.weeks }, (_, i) => (i + 1 < week ? 'done' : i + 1 === week ? 'now' : 'todo'));
+  return { states, label: `${programName(cycle)} week ${week} of ${cycle.weeks}.` };
+}
+
+/** The phases of a prescription, grouped: warm-up, repeats of work and recovery, cool-down. */
+function PhaseSummary({ rx }: { rx: CardioPrescription }) {
+  const s = rx.structure ?? segmentsToStructure(rx.segments);
+  const work = rx.segments.find((x) => x.kind === 'work');
+  const w = workName(rx.modality, rx.type, work?.zone);
+  const r = recoverName(rx.modality, rx.type);
+  const warm = rx.type === 'runwalk' ? 'Warm-up walk' : 'Warm-up';
+  const cool = rx.type === 'runwalk' ? 'Cool-down walk' : 'Cool-down';
+  return (
+    <ol className="phase-list num compact" data-testid="rx-phases" aria-label="Phases and intervals">
+      {s.warmup > 0 && <li className="k-warmup"><span className="dot" aria-hidden /><span className="grow">{warm}</span><span className="muted">{fmtClock(s.warmup)}</span></li>}
+      {s.blocks.map((b, i) => (
+        <li key={i} className="k-run"><span className="dot" aria-hidden /><span className="grow">{b.reps > 1 ? `${b.reps} × ` : ''}{w} {fmtClock(b.run)}{b.walk ? ` + ${r.toLowerCase()} ${fmtClock(b.walk)}` : ''}</span></li>
+      ))}
+      {s.cooldown > 0 && <li className="k-cooldown"><span className="dot" aria-hidden /><span className="grow">{cool}</span><span className="muted">{fmtClock(s.cooldown)}</span></li>}
+    </ol>
+  );
+}
+
+/** "This week" hero: the next prescribed session with its structure, target effort and the reasons behind it. */
+function NextCardioHero({ w, runs, onStart, onSetup }: { w: CardioWeek; runs: RunLog[]; onStart: (d: RunDraft) => void; onSetup: () => void }) {
+  const { cycle, rx } = w.now;
+  const c25k = isC25k(cycle);
+  if (!rx) {
+    return (
+      <Card hero className="mt12" aria-label="Next session">
+        <p className="eyebrow">{programName(cycle)}</p>
+        <h2>Program complete. Nice work.</h2>
+        <p className="muted">Choose your next cardio goal to keep going.</p>
+        <Button variant="primary" size="lg" block className="mt16" onClick={onSetup}>Choose a cardio goal</Button>
+      </Card>
+    );
+  }
+  const ring = c25k ? programRing(runs, { program: 'c25k', week: rx.week, run: rx.slot }) : cycleRingOf(cycle, rx.week);
+  const when = whenText(w);
+  return (
+    <Card hero className="mt12" aria-label={c25k ? 'Next run' : 'Next session'} data-testid="next-cardio">
+      <div className="hero-row">
+        <CadenceRing states={ring.states} size={108} stroke={10} center={rx.week} label={ring.label} />
+        <div className="grow">
+          <p className="eyebrow">{c25k ? 'Next run' : 'Next session'}{when ? ` · ${when}` : ''}</p>
+          <h2 className="num">{rxLabel(cycle, rx)}</h2>
+          <p className="muted small num">{rxSummary(rx)}</p>
+          {c25k && unverifiedNote(rx.week) && <p className="muted small" data-testid="unverified-note">{unverifiedNote(rx.week)}</p>}
+        </div>
+      </div>
+      <div className="row mt12" style={{ gap: 6, flexWrap: 'wrap' }}>
+        {rx.recovery && <Badge tone="light" icon={<Feather size={14} aria-hidden />}>Recovery week</Badge>}
+        {rx.taper && <Badge tone="light" icon={<Feather size={14} aria-hidden />}>Taper</Badge>}
+        {rx.capped.length > 0 && <Badge tone="warn" icon={<Shield size={14} aria-hidden />}>Capped</Badge>}
+      </div>
+      <p className="small mt8" data-testid="rx-target"><b>{targetText(rx)}</b></p>
+      <PhaseSummary rx={rx} />
+      {rx.reasons.length > 0 && (
+        <ul className="reasons small mt8" data-testid="rx-reasons" aria-label="Why this session">
+          {rx.reasons.map((r) => <li key={r}><Info size={16} aria-hidden /><span>{r}</span></li>)}
+        </ul>
+      )}
+      {rx.rest ? (
+        <div className="mt12"><Notice tone="light" title="Rest today">This week's cardio minutes are used up. Move this session to next week.</Notice></div>
+      ) : (
+        <Button variant="primary" size="lg" block className="mt16" icon={<Play aria-hidden />} onClick={() => onStart(draftFromPrescription(cycle, rx, uid()))}>
+          {rx.modality === 'run' ? 'Start run' : 'Start session'}
+        </Button>
+      )}
+    </Card>
+  );
+}
+
+/** Program card: the cycle, where you are, and the setup and rebuild actions. */
+function ProgramCard({ w, onChange, onRebuild }: { w: CardioWeek; onChange: () => void; onRebuild: () => void }) {
+  const { cycle, rx, saved } = w.now;
+  return (
+    <Card className="mt12" aria-label="Cardio program" data-testid="cardio-program">
+      <div className="row between">
+        <div className="grow">
+          <p className="eyebrow">Program</p>
+          <h3>{programName(cycle)}</h3>
+          <p className="muted small num">{rx ? `Week ${rx.week} of ${cycle.weeks}` : 'Complete'} · {w.runPlan.runsPerWeek} session{w.runPlan.runsPerWeek > 1 ? 's' : ''} a week{cycle.rebuilds ? ` · rebuilt ${cycle.rebuilds}×` : ''}</p>
+        </div>
+      </div>
+      <div className="row mt12" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <Button size="sm" icon={<Settings2 size={18} aria-hidden />} onClick={onChange}>Change program</Button>
+        {saved && <Button size="sm" icon={<RefreshCw size={18} aria-hidden />} onClick={onRebuild}>Rebuild cardio plan</Button>}
+      </div>
+      <p className="muted small mt8">Progress comes from your logged sessions, so a change or rebuild keeps them. Your lifting plan stays as it is.</p>
+    </Card>
+  );
+}
+
+/** Cardio tab: this week (next prescribed session and the shared calendar), the program, logging and history. */
 export function Runs({ onOpen }: { onOpen: (d: RunDraft) => void }) {
   const toast = useToast();
   const { state, reload } = useRuns();
   const [sheet, setSheet] = useState<{ id: string; value: RunFormValue; source: RunLog['source']; existing?: RunLog } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [scheduling, setScheduling] = useState(false);
+  const [setup, setSetup] = useState<'change' | 'rebuild' | null>(null);
   const [linking, setLinking] = useState<RunLog | null>(null);
   const { state: ps, reload: reloadPlan } = useRunPlan();
-  const refresh = () => { reload(); reloadPlan(); };
-  if (!state) return <main className="app"><Skeleton /></main>;
+  const { state: w, reload: reloadWeek } = useCardioWeek();
+  const refresh = () => { reload(); reloadPlan(); reloadWeek(); };
+  if (!state || !w) return <main className="app"><Skeleton /></main>;
   const { runs, next, draft } = state;
-  const s = programRun(next.week, next.run);
-  const ring = programRing(runs, next);
   const since = weekStart(new Date()).toISOString();
   const week = runs.filter((r) => r.date >= since);
   const km = week.reduce((a, r) => a + (r.distanceKm ?? 0), 0);
+  const c25k = isC25k(w.now.cycle);
 
   async function submit() {
     if (!sheet) return;
@@ -114,44 +235,40 @@ export function Runs({ onOpen }: { onOpen: (d: RunDraft) => void }) {
     if (!r.ok) { setError(r.message); return; }
     setSheet(null);
     toast({ message: sheet.existing ? 'Session updated' : 'Session logged' });
-    reload();
+    refresh();
   }
   async function remove() {
     if (!sheet?.existing) return;
     const gone = await deleteRun(db, sheet.existing.id);
     setSheet(null);
-    reload();
-    if (gone) toast({ message: 'Session deleted', undo: async () => { await restoreRun(db, gone); reload(); } });
+    refresh();
+    if (gone) toast({ message: 'Session deleted', undo: async () => { await restoreRun(db, gone); refresh(); } });
   }
 
   return (
     <main className="app">
-      <p className="eyebrow">Couch-to-5K</p>
+      <p className="eyebrow">{programName(w.now.cycle)}</p>
       <h1>Cardio</h1>
       {draft ? (
         <Card hero className="mt12" aria-label="Run in progress">
-          <p className="eyebrow">{draft.clock ? 'Run in progress' : 'Run ready'}</p>
-          <h2 className="num" style={{ margin: '4px 0 4px' }}>{draft.planned ? programLabel(draft.planned) : 'Free run'}</h2>
+          <p className="eyebrow">{draft.clock ? 'Session in progress' : 'Session ready'}</p>
+          <h2 className="num" style={{ margin: '4px 0 4px' }}>{draft.planned ? programLabel(draft.planned) : draftTitle(draft)}</h2>
           <p className="muted">{structureText(draft.structure)}</p>
           <Button variant="primary" size="lg" block className="mt16" icon={<Play aria-hidden />} onClick={() => onOpen(draft)}>Resume</Button>
         </Card>
       ) : (
-        <Card hero className="mt12" aria-label="Next run">
-          <div className="hero-row">
-            <CadenceRing states={ring.states} size={108} stroke={10} center={next.week} label={ring.label} />
-            <div className="grow">
-              <p className="eyebrow">Next run</p>
-              <h2 className="num">{programLabel(next)}</h2>
-              <p className="muted small num">{minsText(totalSecs(s))} · {describeBlocks(s)}</p>
-              {unverifiedNote(next.week) && <p className="muted small" data-testid="unverified-note">{unverifiedNote(next.week)}</p>}
-            </div>
-          </div>
-          <Button variant="primary" size="lg" block className="mt16" icon={<Play aria-hidden />} onClick={() => onOpen(newRunDraft(next))}>Start run</Button>
-        </Card>
+        <NextCardioHero w={w} runs={runs} onStart={onOpen} onSetup={() => setSetup('change')} />
       )}
-      <LinkSuggestion runs={runs} onChanged={refresh} />
+      {w.recovery?.reason && (
+        <div className="mt12" data-testid="recovery-align"><Notice tone="light" title={w.recovery.moved ? 'Line up your recovery week' : 'Recovery week lined up'}>
+          {w.recovery.moved ? `Suggested: take your cardio recovery week the week of ${fmtDay(w.recovery.weekStart)}, the same week as your lifting deload. You can keep it where it is.` : w.recovery.reason}
+        </Notice></div>
+      )}
+      {c25k && <LinkSuggestion runs={runs} onChanged={refresh} />}
       <Button block className="mt12" icon={<Plus aria-hidden />} onClick={() => { setError(null); setSheet({ id: uid(), value: blankPast(next), source: 'manual' }); }}>Log a cardio session</Button>
-      {ps && <ScheduleCard ps={ps} onEdit={() => setScheduling(true)} onChanged={refresh} />}
+      <WeekCalendarCard w={w} onChanged={refresh} onEditSchedule={() => setScheduling(true)} />
+      <ProgramCard w={w} onChange={() => setSetup('change')} onRebuild={() => setSetup('rebuild')} />
+      {c25k && ps && <ScheduleCard ps={ps} onEdit={() => setScheduling(true)} onChanged={refresh} />}
 
       <h2 className="group-title">History</h2>
       {week.length > 0 && <p className="muted num" data-testid="runs-week">This week: {week.length} session{week.length > 1 ? 's' : ''} · {minsText(week.reduce((a, r) => a + r.durationSecs, 0))}{km > 0 ? ` · ${km.toLocaleString('en-AU', { maximumFractionDigits: 1 })} km` : ''}</p>}
@@ -177,9 +294,13 @@ export function Runs({ onOpen }: { onOpen: (d: RunDraft) => void }) {
           </ul>
         </Card>
       )}
-      <p className="muted small mt16">Cardio is kept apart from your lifting: it doesn't change your weights, sets or plan.</p>
+      <p className="muted small mt16">Cardio progresses on its own track. It only changes your lifting if you set a weekly time budget and turn on accessory trimming in Settings.</p>
 
       {scheduling && ps && <RunScheduleSheet state={ps} onClose={() => setScheduling(false)} onSaved={() => { setScheduling(false); refresh(); }} />}
+      {setup && (
+        <CardioSetupSheet initial={setupOf(w.now.cycle, w.runPlan.runsPerWeek, w.runPlan.runDays)} current={w.now.saved ? w.now.cycle : null} rebuild={setup === 'rebuild'}
+          onClose={() => setSetup(null)} onDone={() => { setSetup(null); refresh(); }} />
+      )}
       {sheet && (
         <Sheet title={sheet.existing ? 'Edit cardio session' : 'Log a cardio session'} onClose={() => setSheet(null)} actions={<>
           {error && <p className="field-error" role="alert">{error}</p>}

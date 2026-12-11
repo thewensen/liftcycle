@@ -6,3 +6,4 @@ export * from './caps';
 export * from './replay';
 export * from './calendar';
 export * from './link';
+export * from './wire';

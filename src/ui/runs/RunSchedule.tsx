@@ -1,12 +1,10 @@
 import { useState } from 'react';
-import { CalendarClock, Dumbbell, Footprints, Sparkles } from 'lucide-react';
-import { liftWeek, MAX_RUNS_PER_WEEK, monFirst, normaliseRunPlan, resolveRunDays, runNudges, suggestRunDays, weekAgenda, WEEKDAY_LONG, WEEKDAY_SHORT } from '../../engine';
+import { Sparkles } from 'lucide-react';
+import { liftWeek, MAX_RUNS_PER_WEEK, monFirst, normaliseRunPlan, resolveRunDays, runNudges, suggestRunDays, WEEKDAY_LONG, WEEKDAY_SHORT } from '../../engine';
 import type { RunPlan } from '../../engine';
 import { saveRunPlan } from '../../data/app';
 import { db } from '../../data/instance';
-import { Button, Card, Chip, Notice, Segmented, Sheet, useToast } from '../components';
-import { fmtShort } from '../util';
-import { programLabel } from './RunForms';
+import { Button, Chip, Notice, Segmented, Sheet, useToast } from '../components';
 import type { RunPlanState } from './useRunPlan';
 
 const ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -69,34 +67,3 @@ export function RunScheduleSheet({ state, onClose, onSaved }: { state: RunPlanSt
 }
 
 const toggleDay = (days: number[], d: number) => (days.includes(d) ? days.filter((x) => x !== d) : [...days, d]);
-
-/** This week: lifting sessions and planned runs on their weekdays. */
-export function WeekAgenda({ state, onEdit }: { state: RunPlanState; onEdit: () => void }) {
-  const agenda = weekAgenda({ today: state.today, runDays: state.runDays, runsPerWeek: state.plan.runsPerWeek, lifts: state.lifts, runDates: state.runDates, next: state.next });
-  const rows = agenda.filter((d) => d.lift || d.run);
-  return (
-    <Card className="mt12" aria-label="This week" data-testid="week-agenda">
-      <div className="row between">
-        <h3>This week</h3>
-        <button type="button" className="link" onClick={onEdit}><CalendarClock size={18} aria-hidden />Edit schedule</button>
-      </div>
-      <ul className="list agenda mt8">
-        {agenda.map((d) => (
-          <li key={d.date} className={`agenda-row${d.date === state.today ? ' today' : ''}`} data-testid={`agenda-${WEEKDAY_SHORT[d.weekday].toLowerCase()}`}>
-            <span className="agenda-day num"><b>{WEEKDAY_SHORT[d.weekday]}</b><span className="muted small">{fmtShort(`${d.date}T12:00:00`)}</span></span>
-            <span className="agenda-items">
-              {d.lift && <span className="badge accent"><Dumbbell size={14} aria-hidden />Day {d.lift.day}{d.lift.heavyLower ? ' · legs' : ''}</span>}
-              {d.run?.state === 'done' && <span className="badge go"><Footprints size={14} aria-hidden />Run done</span>}
-              {d.run?.state === 'planned' && <span className="badge light"><Footprints size={14} aria-hidden />Run{d.run.ref ? ` · ${programLabel(d.run.ref)}` : ''}</span>}
-              {d.run?.state === 'missed' && <span className="badge"><Footprints size={14} aria-hidden />Run not done</span>}
-              {!d.lift && !d.run && <span className="muted small">Rest</span>}
-            </span>
-          </li>
-        ))}
-      </ul>
-      {rows.length === 0 && <p className="muted small">Nothing planned this week.</p>}
-      {state.nudges.map((n) => <p key={n.day} className="muted small mt8" data-testid="run-nudge">{nudgeText(n)}</p>)}
-      {state.liftDaysAssumed && <p className="muted small mt8">Lifting days assumed from your days a week. Set them in Edit schedule.</p>}
-    </Card>
-  );
-}

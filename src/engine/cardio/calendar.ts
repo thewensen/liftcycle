@@ -125,11 +125,19 @@ function permutations(n: number): number[][] {
  * day can take it; when it must, it goes after the lift with 6+ hours between. Two sessions share a day only
  * when there are more sessions than days.
  */
-export function planCalendarWeek(a: { lifts: LiftDay[]; cardio: CalendarCardioSession[]; chosenDays?: number[]; availableDays?: number[] }): WeekCalendar {
-  const sessions = a.cardio.slice(0, 7);
+export function planCalendarWeek(a: {
+  lifts: LiftDay[]; cardio: CalendarCardioSession[]; chosenDays?: number[]; availableDays?: number[];
+  /** Sessions the user moved to a day themselves: they stay there and the rest are placed around them. */
+  fixed?: { sessionId: string; weekday: number }[];
+}): WeekCalendar {
+  const all = a.cardio.slice(0, 7);
+  const fixedDay = new Map((a.fixed ?? []).filter((f) => validDays([f.weekday]).length && all.some((s) => s.id === f.sessionId)).map((f) => [f.sessionId, f.weekday]));
+  const pinned = all.filter((s) => fixedDay.has(s.id));
+  const pinDays = pinned.map((s) => fixedDay.get(s.id)!);
+  const sessions = all.filter((s) => !fixedDay.has(s.id));
   const n = sessions.length;
-  const chosen = validDays(a.chosenDays).slice(0, n);
-  const avail = a.availableDays ? validDays(a.availableDays) : WEEK;
+  const chosen = validDays(a.chosenDays).filter((d) => !pinDays.includes(d)).slice(0, n);
+  const avail = (a.availableDays ? validDays(a.availableDays) : WEEK).filter((d) => !pinDays.includes(d));
   const pool = avail.filter((d) => !chosen.includes(d));
   const need = n - chosen.length;
   // Sessions of the same type are interchangeable: keep one permutation per distinct type order.
@@ -148,23 +156,37 @@ export function planCalendarWeek(a: { lifts: LiftDay[]; cardio: CalendarCardioSe
       const dayList = [...chosen, ...extra];
       for (const perm of perms) {
         const days = sessions.map((_, i) => dayList[perm[i]]);
-        const p = score(days, sessions, a.lifts);
+        const p = score([...pinDays, ...days], [...pinned, ...sessions], a.lifts);
         if (p < best.p) { best.days = days; best.p = p; }
       }
     }
   };
+  const unplaced: string[] = [];
   if (n > 0 && !chosen.length && !pool.length) {
-    const days = WEEK.map((weekday) => { const lift = a.lifts.find((l) => l.weekday === weekday); return { weekday, ...(lift ? { lift } : {}), cardio: [], rest: !lift }; });
-    return { days, placements: [], unplaced: sessions.map((s) => s.id), score: 0, notes: ['No days are available for cardio this week: choose at least one day.'] };
+    unplaced.push(...sessions.map((s) => s.id));
+    best.days = [];
+    best.p = score(pinDays, pinned, a.lifts);
+  } else {
+    const doubled = () => combos(validDays([...pool, ...chosen]), need, true);
+    search(need <= 0 ? [[]] : pool.length >= need ? combos(pool, need, false) : doubled());
+    // Sharing a day beats a hard session on heavy legs: only then try doubling up.
+    if (need > 0 && pool.length >= need && best.p >= CALENDAR_PENALTY.hardOnHeavyLower) search(doubled());
   }
-  const doubled = () => combos(validDays([...pool, ...chosen]), need, true);
-  search(need <= 0 ? [[]] : pool.length >= need ? combos(pool, need, false) : doubled());
-  // Sharing a day beats a hard session on heavy legs: only then try doubling up.
-  if (need > 0 && pool.length >= need && best.p >= CALENDAR_PENALTY.hardOnHeavyLower) search(doubled());
-  const days = best.days;
+  // Sessions of one type are interchangeable for the score: give them their days in week order, so the program
+  // order (week 1 run 1 before run 2) is also the calendar order.
+  const freeDays = unplaced.length ? [] : [...best.days];
+  for (const type of new Set(sessions.map((s) => s.type))) {
+    const idx = sessions.map((s, i) => (s.type === type ? i : -1)).filter((i) => i >= 0);
+    const sorted = idx.map((i) => freeDays[i]).sort((x, y) => monFirst(x) - monFirst(y));
+    idx.forEach((i, k) => { freeDays[i] = sorted[k]; });
+  }
+  const dayOfSession = new Map<string, number>([...pinned.map((s, i) => [s.id, pinDays[i]] as const), ...(unplaced.length ? [] : sessions.map((s, i) => [s.id, freeDays[i]] as const))]);
+  const placed = all.filter((s) => dayOfSession.has(s.id));
+  const days = placed.map((s) => dayOfSession.get(s.id)!);
   const heavy = new Set(a.lifts.filter((l) => l.heavyLower).map((l) => l.weekday));
-  const notes: string[] = [];
-  const placements: CalendarPlacement[] = sessions.map((s, i) => {
+  const hardDays = new Set(placed.filter((s) => hardnessOf(s.type) !== 'easy').map((s) => dayOfSession.get(s.id)!));
+  const notes: string[] = unplaced.length ? ['No days are available for cardio this week: choose at least one day.'] : [];
+  const placements: CalendarPlacement[] = placed.map((s, i) => {
     const d = days[i];
     const hardness = hardnessOf(s.type);
     const lift = a.lifts.find((l) => l.weekday === d);
@@ -176,7 +198,8 @@ export function planCalendarWeek(a: { lifts: LiftDay[]; cardio: CalendarCardioSe
       else pn.push('After your lift is fine.');
     }
     if (hardness !== 'easy' && heavy.has(next(d))) pn.push('Heavy legs tomorrow: keep this one controlled if you can.');
-    return { sessionId: s.id, type: s.type, hardness, weekday: d, chosen: chosen.includes(d), afterLift: !!lift, gapHours, notes: pn };
+    if (hardness !== 'easy' && (hardDays.has(next(d)) || hardDays.has((d + 6) % 7))) pn.push('Hard sessions on back-to-back days: keep one of them easy if you can.');
+    return { sessionId: s.id, type: s.type, hardness, weekday: d, chosen: chosen.includes(d) || fixedDay.has(s.id), afterLift: !!lift, gapHours, notes: pn };
   });
   if (placements.some((p) => p.gapHours !== null)) notes.push('A hard session shares a day with heavy legs because no other day was free.');
   const calendar: CalendarDay[] = WEEK.map((weekday) => {
@@ -184,7 +207,7 @@ export function planCalendarWeek(a: { lifts: LiftDay[]; cardio: CalendarCardioSe
     const cardio = placements.filter((p) => p.weekday === weekday);
     return { weekday, ...(lift ? { lift } : {}), cardio, rest: !lift && !cardio.length };
   });
-  return { days: calendar, placements, unplaced: [], score: Number.isFinite(best.p) ? best.p : 0, notes };
+  return { days: calendar, placements, unplaced, score: Number.isFinite(best.p) ? best.p : 0, notes };
 }
 
 // ---- Combined load (information only) ----

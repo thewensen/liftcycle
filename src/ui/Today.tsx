@@ -13,7 +13,9 @@ import { BackfillNotice, BackfillSheet, useBackfillOffer } from './BackfillSheet
 import { extraRepsNote, setsReps } from './copy';
 import { newDraft } from './session/draft';
 import type { Draft } from './session/draft';
-import { daysAgo, useUnits } from './util';
+import { daysAgo, localDay, useUnits } from './util';
+import { TrimNotice } from './TrimNotice';
+import { useCardioWeek, WeekCalendarCard } from './runs/WeekCalendar';
 import { NextRunCard } from './runs/Runs';
 import type { RunDraft } from '../data/app';
 
@@ -46,6 +48,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [backfill, setBackfill] = useState(false);
   const offer = useBackfillOffer([logs]);
+  const { state: week, reload: reloadWeek } = useCardioWeek([logs]);
 
   const session: PlannedSession | null = meso ? pickSession(meso, logs, chosenId) : null;
   const choices = meso ? weekChoices(meso, logs) : [];
@@ -82,7 +85,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
 
   useEffect(() => {
     if (!effective) return;
-    prescribeSession(db, effective, { lightDay, now: new Date().toISOString() }).then(setRx).catch(() => setError(true));
+    prescribeSession(db, effective, { lightDay, now: new Date().toISOString(), today: localDay(new Date()) }).then(setRx).catch(() => setError(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.id, deloadNow, lightDay]);
 
@@ -239,6 +242,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
         </Button>
       </div>
       {onRun && <NextRunCard onOpen={onRun} />}
+      {week && <WeekCalendarCard w={week} compact onChanged={reloadWeek} />}
 
       <Card className="mt12">
         <h3>Exercises</h3>
@@ -259,6 +263,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
           })}
         </div>
       </Card>
+      <TrimNotice sessionId={session.id} deps={[rx]} />
       <OutgrownHint rx={rx} />
       {backupCard}
 
