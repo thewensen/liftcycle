@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS, DRAFT_KEY, getMeta } from './data/db';
 import type { Settings as AppSettings } from './data/db';
 import { db } from './data/instance';
 import { ToastProvider } from './ui/components';
+import { A2hsPrompt } from './ui/a2hs/A2hsPrompt';
 import { Cycle } from './ui/Cycle';
 import { Onboarding } from './ui/onboarding/Onboarding';
 import { Progress } from './ui/Progress';
@@ -52,12 +53,15 @@ export function App() {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [key, setKey] = useState(0);
+  const [runLive, setRunLive] = useState(false);
+  const [onboarded, setOnboarded] = useState(0);
 
   const refresh = useCallback(async () => {
     const [profile, s, d, run] = await Promise.all([getProfile(db), getSettings(db), getMeta<Draft>(db, DRAFT_KEY), getRunDraft(db)]);
     setSettings(s);
     applyTheme(s.theme);
     setDraft(d ? normaliseDraft(d) : null);
+    setRunLive(!!(run?.clock && !run.ended));
     setKey((k) => k + 1);
     // A run that was going when the app was closed or refreshed opens straight back on the timer.
     const live = run?.clock && !run.ended ? run : null;
@@ -79,7 +83,7 @@ export function App() {
 
   let body;
   if (view.kind === 'loading') body = <main className="app" aria-busy="true" />;
-  else if (view.kind === 'onboarding') body = <Onboarding onDone={() => { goTab('today'); refresh(); }} />;
+  else if (view.kind === 'onboarding') body = <Onboarding onDone={() => { setOnboarded((n) => n + 1); goTab('today'); refresh(); }} />;
   else if (view.kind === 'session') {
     body = (
       <Session
@@ -109,7 +113,7 @@ export function App() {
   return (
     <LucideProvider strokeWidth={1.75}>
       <UnitsContext.Provider value={units}>
-        <ToastProvider>{body}</ToastProvider>
+        <ToastProvider>{body}<A2hsPrompt onMainScreen={view.kind === 'tab'} busy={!!draft || runLive || view.kind === 'session' || view.kind === 'run'} onboarded={onboarded} /></ToastProvider>
       </UnitsContext.Provider>
     </LucideProvider>
   );

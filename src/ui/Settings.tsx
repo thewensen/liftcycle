@@ -16,6 +16,8 @@ import type { BackupFile, MergeSummary, StoredProfile } from '../data/backup';
 import type { Settings as AppSettings } from '../data/db';
 import { getMeta, readSnapshot, setMeta, writeSnapshot } from '../data/db';
 import { db } from '../data/instance';
+import { A2hsSheet } from './a2hs/A2hsSheet';
+import { currentPlatform } from './a2hs/platform';
 import { Button, Card, Lockup, Notice, Segmented, Sheet, useToast } from './components';
 import { DISCLAIMER, GLOSSARY, goalBlend } from './copy';
 import { EquipmentEditor, equipmentError } from './onboarding/EquipmentEditor';
@@ -54,6 +56,7 @@ export function Settings({ settings, onChanged, onReview }: { settings: AppSetti
   const [profile, setProfile] = useState<StoredProfile | null>(null);
   const [lastBackup, setLastBackup] = useState<string | undefined>();
   const [goalSheet, setGoalSheet] = useState<Goals | null>(null);
+  const [a2hs, setA2hs] = useState(false);
   const [rebuild, setRebuild] = useState(false);
   const [stale, setStale] = useState(false);
   useEffect(() => { isPlanStale(db).then(setStale); }, [page, rebuild]);
@@ -141,8 +144,10 @@ export function Settings({ settings, onChanged, onReview }: { settings: AppSetti
       <p className="eyebrow group-title">Your data</p>
       <Card flush><ul className="list">
         <Row label="Backup and data" value={<span className={backupOld ? 'warn-text' : undefined}>{lastBackup ? `Last ${fmtDate(lastBackup)}` : 'Never backed up'}</span>} onClick={() => setPage('backup')} />
+        <Row label="How to add to Home Screen" onClick={() => setA2hs(true)} />
         <Row label="About and legal" onClick={() => setPage('about')} />
       </ul></Card>
+      {a2hs && <A2hsSheet platform={currentPlatform()} onClose={() => setA2hs(false)} />}
     </main>
   );
 }
