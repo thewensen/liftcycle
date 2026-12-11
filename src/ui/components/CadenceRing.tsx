@@ -37,11 +37,6 @@ export function CadenceRing({ states, size = 108, stroke = 10, gap = 26, center,
   );
 }
 
-/** Logo mark: a fixed six-week ring (5 done/now/peak/deload), decorative. */
-export function LogoMark({ size = 88 }: { size?: number }) {
-  return <CadenceRing states={['done', 'done', 'done', 'now', 'todo', 'dl']} size={size} stroke={Math.round(size / 8.7)} label="" draw={false} />;
-}
-
 /** Ring segments for a cycle: weeks with every session logged are done, the first unfinished week is "now", then peak (DUP) and deload weeks. */
 export function cycleRing(meso: Mesocycle, doneIds: Set<string>) {
   const weeks = Array.from({ length: meso.weeks }, (_, i) => i + 1);

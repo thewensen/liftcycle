@@ -16,7 +16,7 @@ import type { BackupFile, MergeSummary, StoredProfile } from '../data/backup';
 import type { Settings as AppSettings } from '../data/db';
 import { getMeta, readSnapshot, setMeta, writeSnapshot } from '../data/db';
 import { db } from '../data/instance';
-import { Button, Card, Notice, Segmented, Sheet, useToast } from './components';
+import { Button, Card, Lockup, Notice, Segmented, Sheet, useToast } from './components';
 import { DISCLAIMER, GLOSSARY, HEALTH_QUESTIONS, goalBlend } from './copy';
 import { EquipmentEditor, equipmentError } from './onboarding/EquipmentEditor';
 import { fmtDate, shareOrDownload } from './util';
@@ -72,7 +72,7 @@ export function Settings({ settings, onChanged, onReview }: { settings: AppSetti
         <Card className="stack"><h3>Disclaimer</h3>{DISCLAIMER.map((d) => <p key={d} className="muted">{d}</p>)}</Card>
         <Card className="stack mt12"><h3>Privacy</h3><p className="muted">Nothing leaves this phone. There are no accounts and no servers; your backup file is yours.</p></Card>
         <Card className="stack mt12"><h3>Glossary</h3>{GLOSSARY.map(([t, d]) => <p key={t}><b>{t}</b><br /><span className="muted">{d}</span></p>)}</Card>
-        <p className="muted mt16">LiftCycle {VERSION}</p>
+        <div className="about-brand mt16"><Lockup className="lockup lockup-sm" /><p className="muted">Version {VERSION}</p></div>
       </Sub>
     );
   }

@@ -292,7 +292,6 @@ details.day > summary::-webkit-details-marker { display: none; }
 
 .ticks li { display: flex; gap: 10px; align-items: center; min-height: 36px; }
 .ticks li svg { color: var(--go); }
-.logo { width: 88px; height: 88px; color: var(--text); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
@@ -331,4 +330,7 @@ details.day > summary::-webkit-details-marker { display: none; }
 @keyframes draw { to { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: reduce) { .ring-draw { animation: none; stroke-dashoffset: 0; } .btn:active { transform: none; } }
 .ex-load { margin-left: auto; text-align: right; }
-.wordmark { height: 40px; width: auto; color: var(--text); display: block; }
+.lockup { height: 44px; width: auto; color: var(--text); display: block; }
+.lockup .lk-ink-s { stroke: currentColor; } .lockup .lk-dim { stroke: currentColor; stroke-opacity: .4; } .lockup .lk-word { fill: currentColor; }
+.lockup .lk-now { stroke: var(--accent); } .lockup .lk-prev { stroke: var(--light); } .lockup .lk-now-f { fill: var(--accent); }
+.lockup-sm { height: 28px; } .about-brand { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

@@ -12,4 +12,4 @@ export * from './OutgrownHint';
 export * from './ExerciseInfo';
 export * from './CadenceRing';
 export * from './Load';
-export * from './Wordmark';
+export * from './Lockup';
