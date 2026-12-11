@@ -7,7 +7,7 @@ import type { EquipmentSwap } from '../data/app';
 import { WeeklyVolume } from './PlanExplained';
 import { RebuildSheet, StalePlanNotice } from './RebuildSheet';
 import { db } from '../data/instance';
-import { Badge, Button, Card, EmptyState, Notice, openEquipmentSettings, Sheet, Skeleton, useToast } from './components';
+import { Badge, Button, Card, EmptyState, ExerciseInfoButton, Notice, openEquipmentSettings, Sheet, Skeleton, useToast } from './components';
 import { EQUIPMENT_LABEL, LOAD_TYPE_LABEL, MODEL_PLAIN, goalBlend, phaseName, extraRepsNote, setsReps, whyLine } from './copy';
 import { SwapSheet } from './session/SwapSheet';
 import { fmtShort, useUnits } from './util';
@@ -163,14 +163,14 @@ export function Cycle({ onReview }: { onReview: () => void }) {
                 const prev = last[p.exerciseId];
                 const diff = prev !== undefined && p.load > 0 ? Math.round((p.load - prev) * 100) / 100 : null;
                 return (
-                  <button type="button" key={p.exerciseId} className="ex" onClick={() => setDetail(p.exerciseId)} aria-label={`${getExercise(p.exerciseId).name}: details`}>
+                  <div key={p.exerciseId} className="exw"><button type="button" className="ex" onClick={() => setDetail(p.exerciseId)} aria-label={`${getExercise(p.exerciseId).name}: details`}>
                     <div><b>{getExercise(p.exerciseId).name}</b><p className="why">{whyLine(p)}{extraRepsNote(p) ? ` (${extraRepsNote(p)})` : ''}</p></div>
                     <div className="num">
                       <b>{setsReps(p)}</b><br />
                       <span className="muted">{p.load > 0 ? `${future ? 'about ' : ''}${u.fmt(p.load)}` : 'bodyweight'}</span><br />
                       {diff !== null && !isDone && (diff > 0 ? <span className="go-text">+{u.num(diff)}</span> : diff < 0 ? <span className="muted">{u.num(diff)}</span> : <span className="muted small">same</span>)}
                     </div>
-                  </button>
+                  </button><ExerciseInfoButton exerciseId={p.exerciseId} name={getExercise(p.exerciseId).name} /></div>
                 );
               })}
             </details>

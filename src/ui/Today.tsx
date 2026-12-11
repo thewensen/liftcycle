@@ -8,7 +8,7 @@ import {
 import type { StoredProfile } from '../data/backup';
 import { getMeta, setMeta } from '../data/db';
 import { db } from '../data/instance';
-import { Badge, Button, Card, EmptyState, Notice, OutgrownHint, Segmented, Sheet, Skeleton } from './components';
+import { Badge, Button, Card, EmptyState, ExerciseInfoButton, Notice, OutgrownHint, Segmented, Sheet, Skeleton } from './components';
 import { extraRepsNote, setsReps } from './copy';
 import { newDraft } from './session/draft';
 import type { Draft } from './session/draft';
@@ -231,7 +231,7 @@ export function Today({ draft, onStart, onReview, onChanged }: {
             const diff = prev !== undefined && p.load > 0 ? Math.round((p.load - prev) * 100) / 100 : 0;
             return (
               <div key={p.exerciseId} className="ex-row">
-                <div><b>{ex.name}</b><div className="muted num">{setsReps(p)}{extraRepsNote(p) && <span className="small"> · {extraRepsNote(p)}</span>}</div></div>
+                <div><div className="ex-name"><b>{ex.name}</b><ExerciseInfoButton exerciseId={p.exerciseId} name={ex.name} /></div><div className="muted num">{setsReps(p)}{extraRepsNote(p) && <span className="small"> · {extraRepsNote(p)}</span>}</div></div>
                 <div className="r num">
                   {p.load > 0 ? <b>{u.fmt(p.load)}</b> : <span className="muted">Bodyweight</span>}
                   {diff > 0 && <div className="go-text small">+{u.num(diff)}</div>}

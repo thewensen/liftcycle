@@ -276,3 +276,15 @@ details.day > summary::-webkit-details-marker { display: none; }
 
 .toast.leaving { transform: translateY(calc(100% + 24px)); } /* slide out; no opacity change so contrast stays AA */
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+
+/* Exercise how-to (info button, sheet, new-exercise prompt) */
+.info-btn { color: var(--accent); flex: none; }
+.sheet .cues { margin: 6px 0 0; padding-left: 22px; display: grid; gap: 6px; line-height: 22px; }
+.sheet .offline-note { display: flex; gap: 8px; align-items: flex-start; margin: 0; }
+.newex { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 8px 14px; border-radius: var(--r-sm); border: 1px solid var(--accent); background: var(--accent-soft); color: var(--text); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.newex svg { color: var(--accent); flex: none; }
+.newex u { color: var(--accent); }
+.day .exw { display: flex; align-items: stretch; border-top: 1px solid var(--line); }
+.day .exw .ex { border-top: 0; flex: 1; min-width: 0; }
+.exw .info-btn { align-self: center; margin-right: 4px; }
+.ex-row .ex-name { display: flex; align-items: center; gap: 2px; }
