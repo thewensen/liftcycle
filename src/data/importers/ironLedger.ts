@@ -569,7 +569,7 @@ export function resolveImport(local: { logs: LoggedSession[]; mesocycles: Mesocy
  * - Source older than the stored copy: skipped.
  * - Same source time (e.g. the same file again): unchanged.
  * - Newer source: its date, intervals, time and distance replace the stored ones; what the user added
- *   here (effort, notes, an incline walk's incline) is kept.
+ *   here (effort, notes, pain, stopped-early, average heart rate, an incline walk's incline) is kept.
  * Only changed or new runs are returned (stamped `now`), so importing the same file twice is a no-op.
  */
 export function resolveRuns(local: RunLog[], incoming: RunLog[], now: string): { runs: RunLog[]; counts: RunImportCounts } {
@@ -585,6 +585,7 @@ export function resolveRuns(local: RunLog[], incoming: RunLog[], now: string): {
     if (incT === curT) { counts.unchanged++; continue; }
     const next: RunLog = {
       ...inc, ...(cur.rpe !== undefined ? { rpe: cur.rpe } : {}), ...(cur.notes !== undefined ? { notes: cur.notes } : {}),
+      ...(cur.pain !== undefined ? { pain: cur.pain } : {}), ...(cur.stoppedEarly !== undefined ? { stoppedEarly: cur.stoppedEarly } : {}), ...(cur.avgHr !== undefined ? { avgHr: cur.avgHr } : {}),
       ...(cur.inclinePct !== undefined && inc.modality === 'incline-walk' ? { inclinePct: cur.inclinePct } : {}), updatedAt: now,
     };
     if (JSON.stringify({ ...next, updatedAt: '', sourceUpdatedAt: '' }) === JSON.stringify({ ...cur, updatedAt: '', sourceUpdatedAt: '' })) { counts.unchanged++; continue; }
