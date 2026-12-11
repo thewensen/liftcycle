@@ -387,3 +387,13 @@ textarea.text-input { min-height: 88px; padding: 12px 14px; resize: vertical; }
 .stat-grid .stat b { display: block; font: 700 22px/1.2 var(--font-num); }
 .chart .rbar { fill: var(--c1); } .chart .rbar.now { fill: var(--accent); } .chart .rbar.sel { stroke: var(--text); stroke-width: 2; }
 .chart .rbar.empty { fill: var(--surface-3); }
+
+/* Add to Home Screen sheet */
+.a2hs-steps { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.a2hs-step { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; background: var(--surface-2); border-radius: var(--r-md, 12px); line-height: 21px; }
+.a2hs-n { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 13px; display: grid; place-items: center; }
+.a2hs-ic { flex: none; min-width: 44px; height: 44px; display: grid; place-items: center; color: var(--accent); }
+.a2hs-add { font-weight: 600; font-size: 15px; }
+.a2hs-alt { color: var(--text-2); }
+.a2hs-note { margin: 12px 0 0; font-size: 14px; line-height: 20px; color: var(--text-2); }
+@media (prefers-reduced-motion: reduce) { .backdrop, .sheet { animation: none; } }
