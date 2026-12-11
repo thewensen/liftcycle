@@ -11,7 +11,7 @@ import { IronLedgerPreview } from '../IronLedgerPreview';
 import { PlanExplained } from '../PlanExplained';
 import { PriorityPicker } from '../PriorityPicker';
 import { db } from '../../data/instance';
-import { Button, Card, Chip, LogoMark, Notice, OptionGroup, Segmented, Stepper, Wordmark } from '../components';
+import { Button, Card, Chip, Lockup, Notice, OptionGroup, Segmented, Stepper } from '../components';
 import { DISCLAIMER, HEALTH_QUESTIONS, MODEL_PLAIN, RED_FLAG, goalBlend } from '../copy';
 import { uid } from '../util';
 import { EquipmentEditor, equipmentError } from './EquipmentEditor';
@@ -121,8 +121,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
 
       {step === 0 && (
         <section style={{ paddingTop: 48 }}>
-          <div className="logo" aria-hidden><LogoMark size={88} /></div>
-          <h1 className="mt24" style={{ fontSize: 34, lineHeight: '38px' }}><Wordmark className="wordmark" /></h1>
+          <h1><Lockup className="lockup" /></h1>
           <p style={{ fontSize: 20, lineHeight: '27px' }}>A training plan that adjusts to you, week by week.</p>
           <p className="muted mt24 row"><Smartphone size={18} aria-hidden />Your data stays on this phone.</p>
         </section>
