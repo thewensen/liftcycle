@@ -5,6 +5,7 @@ import type { EquipmentProfile, LiftState, LoggedSession, Mesocycle, Prescriptio
 import { equipmentSwaps, isPlanStale, getActiveMeso, getLogs, lastLoads, loadEquipment, nextPlannedSession, prescribeCycle, restoreEquipmentSwap, swapForCycle } from '../data/app';
 import type { EquipmentSwap } from '../data/app';
 import { WeeklyVolume } from './PlanExplained';
+import { BackfillNotice, BackfillSheet, useBackfillOffer } from './BackfillSheet';
 import { RebuildSheet, StalePlanNotice } from './RebuildSheet';
 import { db } from '../data/instance';
 import { Badge, Button, Card, CadenceRing, cycleRing, Load, EmptyState, ExerciseInfoButton, Notice, openEquipmentSettings, Sheet, Skeleton, useToast } from './components';
@@ -31,6 +32,8 @@ export function Cycle({ onReview }: { onReview: () => void }) {
   const [eqSwaps, setEqSwaps] = useState<EquipmentSwap[]>([]);
   const [rebuild, setRebuild] = useState(false);
   const [stale, setStale] = useState(false);
+  const [backfill, setBackfill] = useState(false);
+  const offer = useBackfillOffer([logs]);
 
   async function load() {
     setState('loading');
@@ -126,6 +129,8 @@ export function Cycle({ onReview }: { onReview: () => void }) {
         </span>
       </div>
       {stale && <StalePlanNotice onRebuild={() => setRebuild(true)} />}
+      {offer.gaps > 0 && <BackfillNotice days={offer.gaps} onOpen={() => setBackfill(true)} />}
+      {backfill && <BackfillSheet onClose={() => setBackfill(false)} onDone={() => { setBackfill(false); load(); }} />}
       {rebuild && <RebuildSheet onClose={() => setRebuild(false)} onDone={() => { setRebuild(false); load(); }} />}
 
       <div className="mt12"><WeeklyVolume meso={meso} /></div>

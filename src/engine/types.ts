@@ -127,6 +127,8 @@ export interface LoggedSession {
   source?: string;
   /** Imported logs: when the source last changed this session (its own `updated`, else the export time). */
   sourceUpdatedAt?: string;
+  /** Backfill markers (source 'backfill', no sets): the id of the imported log that did this planned session. */
+  backfillOf?: string;
   sets: LoggedSet[];
   updatedAt: string;
 }

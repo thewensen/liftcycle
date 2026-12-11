@@ -1,11 +1,11 @@
 // Application services: glue between the pure engine and IndexedDB.
 import {
-  ALL_GROUPS, blendParams, canDo, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
+  ALL_GROUPS, BACKFILL_SOURCE, backfillCandidates, backfillMarker, blendParams, canDo, currentWeek, gapSessions, matchBackfill, weekStartIso, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
   missingFor, suggestedPriorities, weekVolume, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, substitute, swapPlanned, updateLiftState,
 } from '../engine';
 import type {
   CycleChange, Equipment, EquipmentProfile, Goals, LiftState, MuscleGroup, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
-  Track, Weakness,
+  BackfillMatch, Track, Weakness,
 } from '../engine';
 import { getEquipment, mergeSnapshots, replayLiftStates } from './backup';
 import type { MergeSummary, Review, StoredProfile } from './backup';
@@ -644,4 +644,74 @@ export async function applyRebuild(db: LiftCycleDB, preview: RebuildPreview): Pr
     await db.kv.delete(PLAN_STALE_KEY);
   });
   return { ok: true, preview };
+}
+
+// ---- Fill in earlier days from imported history ----
+
+export interface BackfillPreview {
+  week: number;
+  weekStart: string;
+  /** Undone days before a done day, each with the imported workout it would use (null = none fits). */
+  days: BackfillMatch[];
+  /** Imported workouts of this week not yet linked, for "pick a different workout". */
+  candidates: LoggedSession[];
+}
+
+export type BackfillResult = { ok: true; preview: BackfillPreview } | { ok: false; reason: string };
+
+/** What "Fill in earlier days" would do. Pure read: nothing is saved. */
+export async function previewBackfill(db: LiftCycleDB, now: string): Promise<BackfillResult> {
+  const meso = await getActiveMeso(db);
+  if (!meso) return { ok: false, reason: 'There is no active plan.' };
+  const all = await db.logs.toArray();
+  const logs = all.filter((l) => l.mesoId === meso.id);
+  const week = currentWeek(meso, logs);
+  const gaps = gapSessions(meso, logs);
+  if (week === null || !gaps.length) return { ok: false, reason: 'There are no earlier days to fill in this week.' };
+  const weekStart = weekStartIso(meso, logs, now);
+  const candidates = backfillCandidates(all, meso, weekStart, now);
+  const days = matchBackfill(gaps, candidates);
+  if (!days.some((d) => d.log)) {
+    return { ok: false, reason: 'No imported workouts from this week match the days you have not done. Nothing was changed.' };
+  }
+  return { ok: true, preview: { week, weekStart, days, candidates } };
+}
+
+/**
+ * Mark planned days done by imported workouts. Writes sets-free marker logs only, so lift states are
+ * not touched (the import already seeded them). Idempotent: a day already done or a workout already
+ * used is skipped. Returns how many days were filled.
+ */
+export async function applyBackfill(db: LiftCycleDB, links: { sessionId: string; logId: string }[], now: string): Promise<number> {
+  if (await db.kv.get(DRAFT_KEY)) return 0;
+  return db.transaction('rw', [db.logs, db.mesocycles], async () => {
+    const meso = await getActiveMeso(db);
+    if (!meso) return 0;
+    const all = await db.logs.toArray();
+    const done = new Set(all.filter((l) => l.mesoId === meso.id).map((l) => l.plannedSessionId));
+    const used = new Set(all.filter((l) => l.source === BACKFILL_SOURCE).map((l) => l.backfillOf));
+    const markers: LoggedSession[] = [];
+    for (const { sessionId, logId } of links) {
+      const session = meso.sessions.find((s) => s.id === sessionId);
+      const imported = all.find((l) => l.id === logId);
+      if (!session || !imported || imported.source === BACKFILL_SOURCE || imported.mesoId === meso.id) continue;
+      if (done.has(session.id) || used.has(imported.id)) continue;
+      done.add(session.id);
+      used.add(imported.id);
+      markers.push(backfillMarker(meso, session, imported, now));
+    }
+    await db.logs.bulkPut(markers);
+    return markers.length;
+  });
+}
+
+/** How many earlier days could be filled in, and how many unlinked imported workouts exist this week. */
+export async function backfillOffer(db: LiftCycleDB, now: string): Promise<{ gaps: number; workouts: number }> {
+  const meso = await getActiveMeso(db);
+  if (!meso) return { gaps: 0, workouts: 0 };
+  const all = await db.logs.toArray();
+  const logs = all.filter((l) => l.mesoId === meso.id);
+  const gaps = gapSessions(meso, logs).length;
+  if (!gaps) return { gaps: 0, workouts: 0 };
+  return { gaps, workouts: backfillCandidates(all, meso, weekStartIso(meso, logs, now), now).length };
 }

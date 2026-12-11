@@ -10,6 +10,7 @@ import type { StoredProfile } from '../data/backup';
 import { getMeta, setMeta } from '../data/db';
 import { db } from '../data/instance';
 import { Badge, Button, Card, CadenceRing, Load, cycleRing, EmptyState, ExerciseInfoButton, Notice, OutgrownHint, Segmented, Sheet, Skeleton } from './components';
+import { BackfillNotice, BackfillSheet, useBackfillOffer } from './BackfillSheet';
 import { extraRepsNote, setsReps } from './copy';
 import { newDraft } from './session/draft';
 import type { Draft } from './session/draft';
@@ -43,6 +44,8 @@ export function Today({ draft, onStart, onReview, onChanged }: {
   const [error, setError] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [chosenId, setChosenId] = useState<string | null>(null);
+  const [backfill, setBackfill] = useState(false);
+  const offer = useBackfillOffer([logs]);
 
   const session: PlannedSession | null = meso ? pickSession(meso, logs, chosenId) : null;
   const choices = meso ? weekChoices(meso, logs) : [];
@@ -209,6 +212,8 @@ export function Today({ draft, onStart, onReview, onChanged }: {
       })()}
       {lastDate && <p className="muted mt12">Last trained {daysAgo(lastDate)}. {Date.now() - Date.parse(lastDate) > 5 * 86400000 ? 'Pick up where you left off.' : ''}</p>}
       {healthRow}
+      {offer.gaps > 0 && offer.workouts > 0 && <BackfillNotice days={offer.gaps} onOpen={() => setBackfill(true)} />}
+      {backfill && <BackfillSheet onClose={() => setBackfill(false)} onDone={() => { setBackfill(false); load(); onChanged(); }} />}
 
       {effective!.deload && (
         <div className="mt12"><Notice tone="light" title="Deload week: half the sets, a bit lighter.">An easy week so you recover and come back stronger.</Notice></div>

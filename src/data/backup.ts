@@ -1,5 +1,5 @@
 // Backup file format and merge logic. Pure functions, no storage access.
-import { DEFAULT_EQUIPMENT, initLiftState, LEGACY_DEFAULT_EQUIPMENT, migrateLegacyEquipment, migratePlateInventory, prescribe, sanitiseEquipment, swapPlanned, updateLiftState } from '../engine';
+import { BACKFILL_SOURCE, DEFAULT_EQUIPMENT, initLiftState, LEGACY_DEFAULT_EQUIPMENT, migrateLegacyEquipment, migratePlateInventory, prescribe, sanitiseEquipment, swapPlanned, updateLiftState } from '../engine';
 import type { CycleChange, EquipmentProfile, LiftState, LoggedSession, Mesocycle, PlannedSession, Profile, Weakness } from '../engine';
 
 /**
@@ -211,6 +211,7 @@ export function replayLiftStates(lifts: LiftState[], logs: LoggedSession[], meso
     const atOrigin = ordered.find((l) => l.equipment && l.date >= lift.origin!.at)?.equipment ?? current;
     let s = initLiftState(lift.exerciseId, lift.origin.track, lift.origin.baseline, lift.origin.at, atOrigin);
     for (const log of ordered) {
+      if (log.source === BACKFILL_SOURCE) continue; // marks a day done; its sets were already replayed from the imported log
       if (log.date < lift.origin.at) continue; // replay only from the lift's origin
       const m = mesos.get(log.mesoId);
       // A rebuilt cycle keeps the sessions it replaced in `retired`, so older logs still replay.
