@@ -3,7 +3,7 @@ import type { Locator, Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import path from 'node:path';
 
-const OUT = path.resolve('design/screens-v2');
+const OUT = path.resolve('design/screens-v3');
 const SEED = path.resolve('e2e/seed-backup.json');
 const FITRPG = path.resolve('src/data/importers/fixtures/iron-ledger-export.json');
 const violations: string[] = [];

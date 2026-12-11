@@ -1,8 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
-import '@fontsource-variable/inter';
 import { App } from './App';
+import './ui/fonts.css';
 import './ui/tokens.css';
 import './ui/app.css';
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 
 /**
- * Big stepper (spec 1.4): 56x64 buttons, value centred. `step(value, dir)` returns the next real
+ * Big stepper (Cadence): 52x76 buttons, tick ruler under the value, value centred. `step(value, dir)` returns the next real
  * value (e.g. the next achievable load for the equipment). Long-press repeats after 400 ms at 8/s;
  * tap the value to type it.
  */
@@ -57,6 +57,7 @@ export function Stepper({ label, value, unit, step, onChange, format = (v) => St
         </button>
       )}
       {btn(1)}
+      <span className="ruler" aria-hidden />
     </div>
   );
 }

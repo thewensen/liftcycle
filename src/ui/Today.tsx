@@ -9,7 +9,7 @@ import {
 import type { StoredProfile } from '../data/backup';
 import { getMeta, setMeta } from '../data/db';
 import { db } from '../data/instance';
-import { Badge, Button, Card, EmptyState, ExerciseInfoButton, Notice, OutgrownHint, Segmented, Sheet, Skeleton } from './components';
+import { Badge, Button, Card, CadenceRing, Load, cycleRing, EmptyState, ExerciseInfoButton, Notice, OutgrownHint, Segmented, Sheet, Skeleton } from './components';
 import { extraRepsNote, setsReps } from './copy';
 import { newDraft } from './session/draft';
 import type { Draft } from './session/draft';
@@ -132,10 +132,10 @@ export function Today({ draft, onStart, onReview, onChanged }: {
         <h1>Today</h1>
         <Card hero>
           <p className="eyebrow">Session in progress</p>
-          <h2 className="num" style={{ fontSize: 24, margin: '4px 0 12px' }}>{done} of {draft.entries.length} sets</h2>
+          <h2 className="num" style={{ margin: '4px 0 12px' }}>{done} of {draft.entries.length} sets</h2>
           <div className="progress" aria-hidden><i style={{ width: `${(done / Math.max(1, draft.entries.length)) * 100}%` }} /></div>
           <div className="row mt16">
-            <button type="button" className="btn lg grow" style={{ background: 'var(--accent-ink)', color: 'var(--accent)' }} onClick={() => onStart(draft)}><Play aria-hidden />Resume</button>
+            <Button variant="primary" size="lg" className="grow" onClick={() => onStart(draft)} icon={<Play aria-hidden />}>Resume</Button>
           </div>
         </Card>
         <Button variant="ghost" block className="mt12" onClick={() => setConfirmDiscard(true)}>Discard session</Button>
@@ -157,9 +157,9 @@ export function Today({ draft, onStart, onReview, onChanged }: {
         <h1>Today</h1>
         <Card hero>
           <Trophy size={32} aria-hidden />
-          <h2 style={{ fontSize: 24, margin: '8px 0 4px' }}>Cycle {meso.index} done. Nice work.</h2>
+          <h2 style={{ margin: '8px 0 4px' }}>Cycle {meso.index} done. Nice work.</h2>
           <p className="muted">See how it went and get a better next cycle.</p>
-          <button type="button" className="btn lg block mt16" style={{ background: 'var(--accent-ink)', color: 'var(--accent)' }} onClick={onReview}>See your review</button>
+          <Button variant="primary" size="lg" block className="mt16" onClick={onReview}>See your review</Button>
         </Card>
         {backupCard}
         {healthRow}
@@ -192,7 +192,22 @@ export function Today({ draft, onStart, onReview, onChanged }: {
             }))} />
         </div>
       )}
-      {lastDate && <p className="muted">Last trained {daysAgo(lastDate)}. {Date.now() - Date.parse(lastDate) > 5 * 86400000 ? 'Pick up where you left off.' : ''}</p>}
+      {(() => {
+        const ring = cycleRing(meso, new Set(logs.map((l) => l.plannedSessionId)));
+        return (
+          <Card hero className="mt16" aria-label="Cycle progress">
+            <div className="hero-row">
+              <CadenceRing states={ring.states} size={108} stroke={10} center={ring.nowWeek} label={ring.label} />
+              <div className="grow">
+                <p className="eyebrow">Cycle {meso.index}</p>
+                <h2 className="num">{doneCount} of {meso.sessions.length} sessions</h2>
+                <p className="muted small">Week {ring.nowWeek} of {meso.weeks}.</p>
+              </div>
+            </div>
+          </Card>
+        );
+      })()}
+      {lastDate && <p className="muted mt12">Last trained {daysAgo(lastDate)}. {Date.now() - Date.parse(lastDate) > 5 * 86400000 ? 'Pick up where you left off.' : ''}</p>}
       {healthRow}
 
       {effective!.deload && (
@@ -236,7 +251,7 @@ export function Today({ draft, onStart, onReview, onChanged }: {
               <div key={p.exerciseId} className="ex-row">
                 <div><div className="ex-name"><b>{ex.name}</b><ExerciseInfoButton exerciseId={p.exerciseId} name={ex.name} /></div><div className="muted num">{setsReps(p)}{extraRepsNote(p) && <span className="small"> · {extraRepsNote(p)}</span>}</div></div>
                 <div className="r num">
-                  {p.load > 0 ? <b>{u.fmt(p.load)}</b> : <span className="muted">Bodyweight</span>}
+                  {p.load > 0 ? <Load text={u.fmt(p.load)} size="m" /> : <span className="muted">Bodyweight</span>}
                   {diff > 0 && <div className="go-text small">+{u.num(diff)}</div>}
                 </div>
               </div>

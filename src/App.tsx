@@ -1,3 +1,4 @@
+import { LucideProvider } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getProfile, getSettings } from './data/app';
 import { DEFAULT_SETTINGS, DRAFT_KEY, getMeta } from './data/db';
@@ -34,6 +35,12 @@ export function applyTheme(theme: AppSettings['theme']) {
   const root = document.documentElement;
   if (theme === 'system') delete root.dataset.theme;
   else root.dataset.theme = theme;
+  // Browser chrome colour follows the app theme: the two media-scoped metas cover System; an override pins both.
+  const colours = { light: '#F4F0E8', dark: '#131311' };
+  document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((m) => {
+    const scheme = m.media.includes('dark') ? 'dark' : 'light';
+    m.content = theme === 'system' ? colours[scheme] : colours[theme];
+  });
 }
 
 export function App() {
@@ -90,8 +97,10 @@ export function App() {
     );
   }
   return (
-    <UnitsContext.Provider value={units}>
-      <ToastProvider>{body}</ToastProvider>
-    </UnitsContext.Provider>
+    <LucideProvider strokeWidth={1.75}>
+      <UnitsContext.Provider value={units}>
+        <ToastProvider>{body}</ToastProvider>
+      </UnitsContext.Provider>
+    </LucideProvider>
   );
 }
