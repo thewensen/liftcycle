@@ -1,23 +1,68 @@
-/* Design tokens (spec 1.1-1.3). Source: design/mockups/tokens.css. */
+/* LiftCycle theme "Cadence" tokens (from design/theme/tokens.css). Fonts load from fonts.css. */
+
 :root{
---bg:#F5F6F8;--surface:#FFFFFF;--surface-2:#EEF0F4;--line:#DCE0E7;
---text:#12151C;--text-2:#535B6B;--accent:#2F5BEA;--accent-ink:#FFFFFF;--accent-soft:#E4EBFF;
---go:#0E8A55;--go-soft:#DDF3E8;--warn:#9A5B00;--warn-soft:#FFF1D6;--danger:#C2283A;--danger-soft:#FCE3E6;
---light:#6B4FD8;--light-soft:#ECE7FF;
---r-sm:10px;--r-md:16px;--r-lg:24px;--shadow:0 1px 2px rgba(16,24,40,.06),0 4px 16px rgba(16,24,40,.06);
---font:'Inter Variable','Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--num:'Inter Variable','Inter',system-ui,sans-serif;
+/* type */
+--font-ui:'Instrument Sans Variable','Instrument Sans',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+--font-display:var(--font-ui);
+--font-num:'Barlow Semi Condensed','Arial Narrow','Roboto Condensed',system-ui,sans-serif;
+--font:var(--font-ui);--num:var(--font-ui);
+/* shape */
+--r-xs:8px;--r-sm:12px;--r-md:20px;--r-lg:28px;--r-pill:999px;
+/* space (4px base) */
+--s-1:4px;--s-2:8px;--s-3:12px;--s-4:16px;--s-5:20px;--s-6:24px;--s-8:32px;--s-10:40px;
+/* motion */
+--ease-settle:cubic-bezier(.16,1,.3,1);--ease-inout:cubic-bezier(.65,0,.35,1);
+--d-instant:90ms;--d-fast:160ms;--d-base:260ms;--d-slow:420ms;--d-ring:900ms;
+/* light: "Paper" */
+color-scheme:light;
+--bg:#F4F0E8;--surface:#FBF9F4;--surface-2:#ECE6DA;--surface-3:#E1D9C9;
+--line:#DDD5C5;--line-strong:#8C8269;
+--text:#1C1B17;--text-2:#5A564B;--text-3:#7A7567;
+--accent:#0E6B63;--accent-ink:#FFFFFF;--accent-soft:#D6E9E3;--accent-hi:#0A5750;
+--go:#37721F;--go-soft:#E0EBD0;--go-ink:#37721F;
+--warn:#955500;--warn-soft:#F6E5C3;
+--danger:#B0263A;--danger-soft:#F6DADD;
+--light:#5C529E;--light-soft:#E5E1F3;
+--shadow:0 1px 2px rgba(70,52,20,.06),0 6px 20px rgba(70,52,20,.07);
+--shadow-up:0 -6px 24px rgba(70,52,20,.08);
+--scrim:rgba(28,27,23,.45);
+/* chart series (ordered; always direct-label or pair with shape) */
+--c1:#0E6B63;--c2:#B26A12;--c3:#5C529E;--c4:#B0263A;--c5:#4A6F9A;
+--chart-grid:#DDD5C5;--chart-band:#E5E1F3;
+/* muscle groups */
+--m-chest:#B5472A;--m-back:#2B66B0;--m-shoulders:#9A6F00;--m-biceps:#7A4FB0;--m-triceps:#C23C7A;
+--m-quads:#2E7D4F;--m-hamstrings:#0F7F8A;--m-glutes:#8A5A2B;--m-calves:#5B6B7C;
 }
-
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
---bg:#0D0F14;--surface:#171A21;--surface-2:#21252E;--line:#2C313C;--text:#F2F4F8;--text-2:#A3ABBA;
---accent:#7C9BFF;--accent-ink:#0D0F14;--accent-soft:#1F2A4D;--go:#3DD68C;--go-soft:#123224;--warn:#F5B94A;--warn-soft:#3A2B10;
---danger:#FF6B7D;--danger-soft:#3D1820;--light:#B3A1FF;--light-soft:#2A2350;--shadow:none}}
-
-:root[data-theme="dark"]{--bg:#0D0F14;--surface:#171A21;--surface-2:#21252E;--line:#2C313C;--text:#F2F4F8;--text-2:#A3ABBA;
---accent:#7C9BFF;--accent-ink:#0D0F14;--accent-soft:#1F2A4D;--go:#3DD68C;--go-soft:#123224;--warn:#F5B94A;--warn-soft:#3A2B10;
---danger:#FF6B7D;--danger-soft:#3D1820;--light:#B3A1FF;--light-soft:#2A2350;--shadow:none}
-
-/* Text-safe green: --go (#0E8A55) is ~4.4:1 on white, below AA for small text (axe). Fills keep --go. */
-:root{--go-ink:#0B7347}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--go-ink:var(--go)}}
-:root[data-theme="dark"]{--go-ink:var(--go)}
+color-scheme:dark;
+--bg:#131311;--surface:#1C1C18;--surface-2:#26261F;--surface-3:#32312A;
+--line:#35342C;--line-strong:#7E7966;
+--text:#F1EDE3;--text-2:#B0AB9B;--text-3:#8A8575;
+--accent:#62C8B8;--accent-ink:#0A1F1C;--accent-soft:#163029;--accent-hi:#86D9CB;
+--go:#9CCB6B;--go-soft:#25301A;--go-ink:#9CCB6B;
+--warn:#E8B04E;--warn-soft:#352A14;
+--danger:#F2889A;--danger-soft:#3A1D23;
+--light:#B3A9EC;--light-soft:#2A2547;
+--shadow:inset 0 1px 0 rgba(255,255,255,.04);--shadow-up:0 -1px 0 rgba(255,255,255,.04);
+--scrim:rgba(0,0,0,.62);
+--c1:#62C8B8;--c2:#E3A150;--c3:#B3A9EC;--c4:#F2889A;--c5:#86A9D6;
+--chart-grid:#35342C;--chart-band:#2A2547;
+--m-chest:#E8896A;--m-back:#6FA3E6;--m-shoulders:#D9B24A;--m-biceps:#B793EA;--m-triceps:#EE7FB1;
+--m-quads:#6FCB92;--m-hamstrings:#4FC4CF;--m-glutes:#C79868;--m-calves:#9AABBD;}}
+:root[data-theme="dark"]{
+color-scheme:dark;
+--bg:#131311;--surface:#1C1C18;--surface-2:#26261F;--surface-3:#32312A;
+--line:#35342C;--line-strong:#7E7966;
+--text:#F1EDE3;--text-2:#B0AB9B;--text-3:#8A8575;
+--accent:#62C8B8;--accent-ink:#0A1F1C;--accent-soft:#163029;--accent-hi:#86D9CB;
+--go:#9CCB6B;--go-soft:#25301A;--go-ink:#9CCB6B;
+--warn:#E8B04E;--warn-soft:#352A14;
+--danger:#F2889A;--danger-soft:#3A1D23;
+--light:#B3A9EC;--light-soft:#2A2547;
+--shadow:inset 0 1px 0 rgba(255,255,255,.04);--shadow-up:0 -1px 0 rgba(255,255,255,.04);
+--scrim:rgba(0,0,0,.62);
+--c1:#62C8B8;--c2:#E3A150;--c3:#B3A9EC;--c4:#F2889A;--c5:#86A9D6;
+--chart-grid:#35342C;--chart-band:#2A2547;
+--m-chest:#E8896A;--m-back:#6FA3E6;--m-shoulders:#D9B24A;--m-biceps:#B793EA;--m-triceps:#EE7FB1;
+--m-quads:#6FCB92;--m-hamstrings:#4FC4CF;--m-glutes:#C79868;--m-calves:#9AABBD;}
+@media (prefers-reduced-motion:reduce){:root{--d-instant:1ms;--d-fast:1ms;--d-base:1ms;--d-slow:1ms;--d-ring:1ms}}

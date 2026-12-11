@@ -47,17 +47,18 @@ export function LineChart({ points, bands = [], rough, label, fmt }: {
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={label} onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)} style={{ touchAction: 'pan-y' }}>
         {bands.map(([a, b], i) => {
           const xa = x(Math.max(t0, Date.parse(a))); const xb = Math.max(xa + 8, x(Math.min(t1, Date.parse(b))));
-          return <g key={i}><rect x={xa - 4} y={T - 4} width={xb - xa + 8} height={B - T + 8} rx={4} fill="var(--light-soft)" /><text x={xa - 2} y={T + 8}>deload</text></g>;
+          return <g key={i}><rect x={xa - 4} y={T - 4} width={xb - xa + 8} height={B - T + 8} rx={10} fill="var(--chart-band)" /><text x={xa - 2} y={T + 8}>deload</text></g>;
         })}
-        {grid.map((g) => <g key={g}><line x1={L} x2={W - R} y1={y(g)} y2={y(g)} stroke="var(--line)" /><text x={0} y={y(g) + 4}>{Math.round(g)}</text></g>)}
+        {grid.map((g) => <g key={g}><line x1={L} x2={W - R} y1={y(g)} y2={y(g)} stroke="var(--chart-grid)" /><text x={0} y={y(g) + 4}>{Math.round(g)}</text></g>)}
         {points.length >= 3 && (
           <>
-            <polyline points={xy.slice(0, -1).map(([a, b]) => `${a},${b}`).join(' ')} fill="none" stroke="var(--accent)" strokeWidth={3} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={rough ? '6 5' : undefined} />
-            <polyline points={xy.slice(-2).map(([a, b]) => `${a},${b}`).join(' ')} fill="none" stroke="var(--accent)" strokeWidth={3} strokeLinecap="round" strokeDasharray="1 6" />
+            <polygon points={`${xy[0][0]},${B} ${xy.map(([a, b]) => `${a},${b}`).join(' ')} ${xy[xy.length - 1][0]},${B}`} fill="var(--c1)" fillOpacity={0.1} />
+            <polyline points={xy.slice(0, -1).map(([a, b]) => `${a},${b}`).join(' ')} fill="none" stroke="var(--c1)" strokeWidth={3} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={rough ? '6 5' : undefined} />
+            <polyline points={xy.slice(-2).map(([a, b]) => `${a},${b}`).join(' ')} fill="none" stroke="var(--c1)" strokeWidth={3} strokeLinecap="round" strokeDasharray="1 6" />
           </>
         )}
         {xy.map(([a, b], i) => (points.length < 3 || i === xy.length - 1 || i === hover) && (
-          <circle key={i} cx={a} cy={b} r={5} fill="var(--accent)" stroke="var(--surface)" strokeWidth={2} />
+          <g key={i}>{i === xy.length - 1 && <circle cx={a} cy={b} r={10} fill="var(--c1)" fillOpacity={0.18} />}<circle cx={a} cy={b} r={5} fill="var(--c1)" stroke="var(--surface)" strokeWidth={2} /></g>
         ))}
         {hover !== null && <line x1={xy[hover][0]} x2={xy[hover][0]} y1={T} y2={B} stroke="var(--text-2)" strokeDasharray="2 3" />}
         {weekTicks(t0, t1).map((ms, i) => (

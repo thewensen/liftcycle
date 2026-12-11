@@ -23,12 +23,13 @@ export function Radar({ data, target }: { data: Record<MuscleGroup, number>; tar
     <div className="chart">
       <svg viewBox="0 0 360 290" width="100%" role="img"
         aria-label={`Balance of weekly sets against target. ${below.length ? `Below target: ${below.join(', ')}.` : 'Every muscle is at or above target.'}`}>
-        {[0.5, 1, 1.5].map((r) => <polygon key={r} points={poly(() => r)} fill="none" stroke="var(--line)" />)}
+        {[0.5, 1, 1.5].map((r) => <polygon key={r} points={poly(() => r)} fill="none" stroke="var(--chart-grid)" />)}
         <polygon points={poly(() => 1)} fill="none" stroke="var(--go)" strokeWidth={2} strokeDasharray="5 4" />
         <polygon points={poly((g) => data[g] / Math.max(1, target))} fill="var(--accent)" fillOpacity={0.25} stroke="var(--accent)" strokeWidth={2} />
+        {groups.map((g, i) => { const [dx, dy2] = pt(i, scale(data[g] / Math.max(1, target))); return <circle key={`d${g}`} cx={dx} cy={dy2} r={4} fill={`var(--m-${g})`} stroke="var(--surface)" strokeWidth={1.5} />; })}
         {groups.map((g, i) => {
           const [x, y] = pt(i, Rmax + LABEL_PAD);
-          return <text key={g} x={x} y={y + dy(i)} textAnchor={anchor(i)}>{muscleName(g)}</text>;
+          return <text key={g} x={x} y={y + dy(i)} textAnchor={anchor(i)} style={{ fill: 'var(--text)' }}>{muscleName(g)}</text>;
         })}
       </svg>
     </div>

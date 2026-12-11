@@ -1,0 +1,5 @@
+/* Self-hosted, latin subsets only (files from @fontsource packages), so the PWA precaches them and works offline.
+   Barlow Semi Condensed runs visually small beside Instrument Sans: size-adjust 114% matches optical size. */
+@font-face{font-family:'Instrument Sans Variable';font-style:normal;font-display:swap;font-weight:400 700;src:url(../assets/fonts/instrument-sans-latin-wght-normal.woff2) format('woff2-variations'),url(../assets/fonts/instrument-sans-latin-wght-normal.woff2) format('woff2')}
+@font-face{font-family:'Barlow Semi Condensed';font-style:normal;font-display:swap;font-weight:600;size-adjust:114%;src:url(../assets/fonts/barlow-semi-condensed-latin-600-normal.woff2) format('woff2')}
+@font-face{font-family:'Barlow Semi Condensed';font-style:normal;font-display:swap;font-weight:700;size-adjust:114%;src:url(../assets/fonts/barlow-semi-condensed-latin-700-normal.woff2) format('woff2')}

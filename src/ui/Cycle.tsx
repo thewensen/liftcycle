@@ -7,7 +7,7 @@ import type { EquipmentSwap } from '../data/app';
 import { WeeklyVolume } from './PlanExplained';
 import { RebuildSheet, StalePlanNotice } from './RebuildSheet';
 import { db } from '../data/instance';
-import { Badge, Button, Card, EmptyState, ExerciseInfoButton, Notice, openEquipmentSettings, Sheet, Skeleton, useToast } from './components';
+import { Badge, Button, Card, CadenceRing, cycleRing, Load, EmptyState, ExerciseInfoButton, Notice, openEquipmentSettings, Sheet, Skeleton, useToast } from './components';
 import { EQUIPMENT_LABEL, LOAD_TYPE_LABEL, MODEL_PLAIN, goalBlend, phaseName, extraRepsNote, setsReps, whyLine } from './copy';
 import { SwapSheet } from './session/SwapSheet';
 import { fmtShort, useUnits } from './util';
@@ -82,14 +82,15 @@ export function Cycle({ onReview }: { onReview: () => void }) {
       <p className="eyebrow">Cycle {meso.index} · {goalBlend(meso.goals)}</p>
       <h1>Your cycle</h1>
       <Card hero>
-        <div className="row between" style={{ alignItems: 'flex-end' }}>
-          <div>
-            <div className="muted" style={{ fontSize: 14, fontWeight: 600 }}>Week {nowWeek} of {meso.weeks}</div>
-            <h2 style={{ fontSize: 24 }}>{next ? `${phaseName(meso, nowWeek)} week` : 'Cycle complete'}</h2>
-          </div>
-          <div className="num" style={{ fontWeight: 700 }}>{done.size} / {meso.sessions.length} sessions</div>
+        <div style={{ display: 'flex', justifyContent: 'center' }}>
+          <CadenceRing states={cycleRing(meso, done).states} size={148} stroke={13} center={nowWeek} label={cycleRing(meso, done).label} />
         </div>
-        <p className="muted small mt8">{MODEL_PLAIN[meso.model]}</p>
+        <div style={{ textAlign: 'center' }}>
+          <p className="eyebrow mt8">Week {nowWeek} of {meso.weeks}</p>
+          <h2 style={{ marginTop: 2 }}>{next ? `${phaseName(meso, nowWeek)} week` : 'Cycle complete'}</h2>
+          <p className="muted small num">{done.size} of {meso.sessions.length} sessions done</p>
+        </div>
+        <p className="muted small mt12" style={{ textAlign: 'center' }}>{MODEL_PLAIN[meso.model]}</p>
         <div className="weeks num" role="group" aria-label="Weeks" style={{ gridTemplateColumns: `repeat(${meso.weeks}, 1fr)` }}>
           {weeks.map((n) => {
             const past = meso.sessions.filter((s) => s.week === n).every((s) => done.has(s.id));
@@ -167,7 +168,7 @@ export function Cycle({ onReview }: { onReview: () => void }) {
                     <div><b>{getExercise(p.exerciseId).name}</b><p className="why">{whyLine(p)}{extraRepsNote(p) ? ` (${extraRepsNote(p)})` : ''}</p></div>
                     <div className="num">
                       <b>{setsReps(p)}</b><br />
-                      <span className="muted">{p.load > 0 ? `${future ? 'about ' : ''}${u.fmt(p.load)}` : 'bodyweight'}</span><br />
+                      {p.load > 0 ? <>{future && <span className="muted small">about </span>}<Load text={u.fmt(p.load)} size="s" /></> : <span className="muted">bodyweight</span>}<br />
                       {diff !== null && !isDone && (diff > 0 ? <span className="go-text">+{u.num(diff)}</span> : diff < 0 ? <span className="muted">{u.num(diff)}</span> : <span className="muted small">same</span>)}
                     </div>
                   </button><ExerciseInfoButton exerciseId={p.exerciseId} name={getExercise(p.exerciseId).name} /></div>

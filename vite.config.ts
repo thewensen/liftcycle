@@ -18,8 +18,8 @@ export default defineConfig({
         start_url: '/liftcycle/',
         scope: '/liftcycle/',
         display: 'standalone',
-        background_color: '#F5F6F8',
-        theme_color: '#2F5BEA',
+        background_color: '#F4F0E8',
+        theme_color: '#F4F0E8',
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
@@ -28,7 +28,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2,webmanifest}'],
         navigateFallback: '/liftcycle/index.html',
       },
     }),
