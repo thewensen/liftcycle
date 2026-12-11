@@ -3,9 +3,9 @@ import {
   autoregulate, CALIBRATION_LOAD_CAP, checkOverride, initLiftState, isCalibrating, isStalled, MAX_EXTRA_REPS, OUTGROWN_REASON, prescribe, progressedLoad, shouldGraduate, takesSmallestStep, accessoryStep, accessoryStepLimit,
   shouldReactiveDeload, updateLiftState,
 } from './progression';
-import { DEFAULT_EQUIPMENT, HOME_DEFAULT, platesFor } from './equipment';
+import { barWeightFor, DEFAULT_EQUIPMENT, dumbbellLoads, HOME_DEFAULT, plateBreakdown, plateInventory, plateStock, platesFor } from './equipment';
 import { getExercise } from './exercises';
-import type { LiftState, LoggedSet, PlannedExercise, Prescription } from './types';
+import type { EquipmentProfile, LiftState, LoggedSet, PlannedExercise, Prescription } from './types';
 
 const NOW = '2027-01-01';
 const ctx = { date: NOW, experienceMonths: 24 };
@@ -566,5 +566,82 @@ describe('equipment-aware progression', () => {
     expect(autoregulate(t, { reps: 5, rir: 5 }, { ...DEFAULT_EQUIPMENT, microplates: true })).toMatchObject({ kind: 'offer_up', load: 41 });
     expect(autoregulate(t, { reps: 3, rir: 0 }, BIG_PLATES)).toMatchObject({ kind: 'down', load: 35 });
     expect(autoregulate({ ...t, exerciseId: 'push_up', load: 0 }, { reps: 3 }).load).toBe(0);
+  });
+});
+
+describe('plate inventory and the safety caps', () => {
+  const MINE: EquipmentProfile = { ...HOME_DEFAULT, plates: plateStock([20, 15, 10, 5, 2.5]) }; // smallest jump 5 kg
+  const LIMITED: EquipmentProfile = { ...HOME_DEFAULT, plates: [{ kg: 20, pairs: 1 }, { kg: 15, pairs: 1 }, { kg: 10, pairs: 1 }, { kg: 5, pairs: 1 }, { kg: 2.5, pairs: 2 }] };
+  const ohpLp: PlannedExercise = { ...lpPlan, exerciseId: 'ohp' };
+  const lpCtx = { date: NOW, experienceMonths: 2 };
+
+  /** The load is bar + 2 x owned plates (pair counts honoured), or a dumbbell the lifter has. */
+  const buildable = (eq: EquipmentProfile, id: string, load: number) => {
+    const ex = getExercise(id);
+    if (ex.loadType === 'dumbbell') return dumbbellLoads(eq).includes(load);
+    if (ex.loadType !== 'barbell') return true;
+    const b = plateBreakdown(eq, load, barWeightFor(id, eq));
+    const inv = plateInventory(eq);
+    return b.exact && b.perSide.every((kg) => b.perSide.filter((x) => x === kg).length <= (inv.find((p) => p.kg === kg)?.pairs ?? 0));
+  };
+
+  it('holds and adds reps when the smallest jump the plates allow is over the cap', () => {
+    // 2.5 kg plates: the smallest jump is 5 kg, 8.3% of a 60 kg press (> 5% upper-body cap).
+    const s0: LiftState = { ...initLiftState('ohp', 'novice', null, NOW), workingLoad: 60 };
+    const rx = prescribe(ohpLp, s0, {}, MINE);
+    const s1 = updateLiftState(s0, rx, sets('ohp', 60, [5, 5, 5], 2), lpCtx, MINE);
+    expect(s1.workingLoad).toBe(60);
+    expect(s1.extraReps).toBe(1);
+    expect(prescribe(ohpLp, s1, {}, MINE)).toMatchObject({ load: 60, reps: 6 });
+    expect(prescribe(ohpLp, s1, {}, MINE).reasons).toContain('Your smallest jump is 5 kg; adding reps first.');
+    expect(progressedLoad(getExercise('ohp'), MINE, 60, 2.5)).toBeNull();
+    // A lower-body lift at 80 kg can take the 5 kg jump (6.25% <= 7.5%).
+    expect(progressedLoad(getExercise('squat'), MINE, 80, 2.5)).toBe(85);
+    // With reps maxed it still never jumps past the cap.
+    const maxed: LiftState = { ...s0, extraReps: MAX_EXTRA_REPS };
+    const rx2 = prescribe(ohpLp, maxed, {}, MINE);
+    const s2 = updateLiftState(maxed, rx2, sets('ohp', 60, [10, 10, 10], 2), lpCtx, MINE);
+    expect(s2.workingLoad).toBe(60);
+    expect(prescribe(ohpLp, s2, {}, MINE).reasons).toContain(OUTGROWN_REASON);
+  });
+
+  it('holds at the heaviest load the plates can make', () => {
+    const top = 20 + 2 * (20 + 15 + 10 + 5 + 2.5 * 2); // 130 kg
+    const s0: LiftState = { ...initLiftState('squat', 'novice', null, NOW), workingLoad: top };
+    const rx = prescribe(lpPlan, s0, {}, LIMITED);
+    expect(rx.load).toBe(top);
+    const s1 = updateLiftState(s0, rx, sets('squat', top, [5, 5, 5], 2), lpCtx, LIMITED);
+    expect(s1.workingLoad).toBe(top);
+    expect(prescribe(lpPlan, s1, {}, LIMITED).reasons).toContain('This is the heaviest weight your equipment allows: adding reps.');
+  });
+
+  it('every prescription across a sweep of loads can be built', () => {
+    const kits = [MINE, LIMITED, DEFAULT_EQUIPMENT, { ...DEFAULT_EQUIPMENT, microplates: true, barWeight: 15 }];
+    const plans: PlannedExercise[] = [
+      lpPlan, { ...lpPlan, exerciseId: 'ohp' }, dupPlan, { ...dupPlan, exerciseId: 'hex_deadlift' },
+      { ...dpPlan, exerciseId: 'ez_curl' }, dpPlan, { ...dupPlan, exerciseId: 'smith_squat', scheme: 'block' },
+    ];
+    let checked = 0;
+    for (const eq of kits) {
+      for (const plan of plans) {
+        for (let base = 10; base <= 200; base += 3.7) {
+          const track = plan.scheme === 'lp' ? 'novice' : 'main';
+          let s = initLiftState(plan.exerciseId, track, { load: base, reps: 6, rir: 2 }, NOW, eq);
+          // A few sessions of progress, a miss and a deload: every load along the way must be loadable.
+          for (let i = 0; i < 6; i++) {
+            for (const opts of [{}, { deload: true }, { lightDay: true }]) {
+              const rx = prescribe(plan, s, opts, eq);
+              expect(buildable(eq, plan.exerciseId, rx.load), `${plan.exerciseId} ${base} #${i} ${JSON.stringify(opts)} -> ${rx.load}`).toBe(true);
+              checked++;
+            }
+            const rx = prescribe(plan, s, {}, eq);
+            const reps = i === 3 ? Math.max(1, rx.repMin - 3) : rx.reps + 1;
+            s = updateLiftState(s, rx, sets(plan.exerciseId, rx.load, [reps, reps, reps], 2), { date: `2027-01-${String(2 + i).padStart(2, '0')}`, experienceMonths: 24 }, eq);
+            expect(buildable(eq, plan.exerciseId, s.workingLoad), `${plan.exerciseId} working ${s.workingLoad}`).toBe(true);
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(5000);
   });
 });

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   sanitiseEquipment, alternativesFor, blockedAlternatives, bodyweightOnly, canDo, DEFAULT_EQUIPMENT, dumbbellLoads, HOME_DEFAULT,
-  lightestLoad, loadableLoads, nextLoad, normaliseEquipment, plateBreakdown, platesFor, smallestJump, snapLoad,
-  substitute,
+  barFor, barWeightFor, HOME_PLATES, LB_PLATE_SET, LEGACY_DEFAULT_EQUIPMENT, lightestLoad, loadableLoads, migratePlateInventory, nextLoad,
+  normaliseEquipment, plateBreakdown, plateInventory, plateLabel, plateStock, platesFor, smallestJump, snapLoad, STANDARD_PLATES, substitute,
 } from './equipment';
 import { EXERCISES, getExercise } from './exercises';
-import type { EquipmentProfile } from './types';
+import type { EquipmentProfile, PlateStock } from './types';
 
 const eq = (over: Partial<EquipmentProfile> = {}): EquipmentProfile => ({ ...DEFAULT_EQUIPMENT, ...over });
 const BW_ONLY = eq({ gymType: 'custom', available: ['bodyweight'] });
@@ -60,7 +60,7 @@ describe('snapLoad', () => {
     expect(smallestJump('ohp', big, 40)).toBe(5);
     expect(snapLoad('ohp', big, 42, 'floor')).toBe(40);
     expect(smallestJump('ohp', eq({ plates: platesFor(2.5), microplates: true }), 40)).toBe(0.5);
-    expect(platesFor(1)).toEqual([25, 20, 15, 10, 5, 2.5, 1]);
+    expect(platesFor(1)).toEqual(plateStock([25, 20, 15, 10, 5, 2.5, 1]));
     expect(smallestJump('ohp', eq({ plates: platesFor(5) }), 40)).toBe(10);
   });
   it('dumbbell: nearest in the list, capped at the heaviest pair', () => {
@@ -127,13 +127,13 @@ describe('plateBreakdown', () => {
     expect(plateBreakdown(DEFAULT_EQUIPMENT, 20)).toEqual({ perSide: [], achieved: 20, exact: true });
   });
   it('finds exact loads greedy would miss', () => {
-    expect(plateBreakdown(eq({ plates: [20, 15] }), 80).perSide).toEqual([15, 15]);
+    expect(plateBreakdown(eq({ plates: plateStock([20, 15]) }), 80).perSide).toEqual([15, 15]);
   });
   it('includes microplates', () => {
     const r = plateBreakdown(eq({ microplates: true }), 61);
     expect(r).toEqual({ perSide: [20, 0.5], achieved: 61, exact: true });
   });
-  it('returns the nearest lower load when the target is not loadable', () => {
+  it('returns the nearest loadable total when the target is not loadable (ties go down)', () => {
     const r = plateBreakdown(eq({ plates: platesFor(2.5) }), 72.5);
     expect(r.achieved).toBe(70);
     expect(r.exact).toBe(false);
@@ -203,5 +203,159 @@ describe('sanitiseEquipment', () => {
     for (const id of ['squat', 'curl', 'leg_press']) expect(snapLoad(id, bad, 50)).toBeGreaterThan(0);
     expect(sanitiseEquipment(null)).toEqual(DEFAULT_EQUIPMENT);
     expect(sanitiseEquipment({ available: ['laser'], dumbbells: 'x' }).available).toEqual(['bodyweight']);
+  });
+});
+
+describe('plate inventory', () => {
+  const MINE = eq({ plates: plateStock([20, 15, 10, 5, 2.5]) }); // the user's own plates: no 25s, no 1.25s
+  /** Every plate in the plan is owned, and no size is used on a side more often than its pairs allow. */
+  const owned = (e: EquipmentProfile, perSide: number[]) => {
+    const inv = plateInventory(e);
+    for (const kg of new Set(perSide)) {
+      const stock = inv.find((p) => p.kg === kg);
+      expect(stock, `${kg} kg plate`).toBeDefined();
+      expect(perSide.filter((x) => x === kg).length, `${kg} kg pairs`).toBeLessThanOrEqual(stock!.pairs);
+    }
+  };
+
+  it('defaults: commercial has 25s, home does not; 0.5 / 0.25 come with microplates', () => {
+    expect(DEFAULT_EQUIPMENT.plates.map((p) => p.kg)).toEqual(STANDARD_PLATES);
+    expect(HOME_DEFAULT.plates.map((p) => p.kg)).toEqual(HOME_PLATES);
+    expect(HOME_PLATES).not.toContain(25);
+    expect(plateInventory(eq({ microplates: true })).map((p) => p.kg)).toEqual([...STANDARD_PLATES, 0.5, 0.25]);
+    expect(DEFAULT_EQUIPMENT.plates.every((p) => p.pairs === undefined)).toBe(true); // enough pairs
+  });
+
+  it('a 20/15/10/5/2.5 kit never uses a 25: 100 kg on a 20 kg bar is 40 kg a side without one', () => {
+    const r = plateBreakdown(MINE, 100);
+    expect(r.exact).toBe(true);
+    expect(r.perSide.reduce((a, b) => a + b, 0)).toBe(40);
+    expect(r.perSide).not.toContain(25);
+    expect(r.perSide).toEqual([20, 20]); // fewest plates
+    for (let load = 20; load <= 300; load += 5) {
+      const b = plateBreakdown(MINE, load);
+      expect(b.perSide, `${load} kg`).not.toContain(25);
+      owned(MINE, b.perSide);
+      expect(b.exact, `${load} kg`).toBe(true);
+    }
+    expect(plateBreakdown(HOME_DEFAULT, 70).perSide).toEqual([20, 5]);
+  });
+
+  it('with one pair of 20s it builds 100 kg from other plates', () => {
+    const one20 = eq({ plates: [{ kg: 20, pairs: 1 }, { kg: 15, pairs: 1 }, { kg: 10 }, { kg: 5 }, { kg: 2.5 }] });
+    const r = plateBreakdown(one20, 100);
+    expect(r).toMatchObject({ achieved: 100, exact: true });
+    expect(r.perSide).toEqual([20, 15, 5]); // 2 x (20 + 15 + 5)
+  });
+
+  it('honours pair counts: limited plates cap the heaviest load and the plan', () => {
+    const few: PlateStock[] = [{ kg: 20, pairs: 1 }, { kg: 10, pairs: 1 }, { kg: 5, pairs: 2 }];
+    const e = eq({ plates: few });
+    expect(loadableLoads('squat', e).at(-1)).toBe(20 + 2 * 40);
+    expect(snapLoad('squat', e, 150)).toBe(100);
+    expect(nextLoad('squat', e, 100, 1)).toBe(100);
+    expect(smallestJump('squat', e, 100)).toBeNull();
+    const r = plateBreakdown(e, 90);
+    expect(r).toEqual({ perSide: [20, 10, 5], achieved: 90, exact: true });
+    expect(plateBreakdown(e, 80).perSide).toEqual([20, 10]);
+    for (const load of loadableLoads('squat', e)) {
+      const b = plateBreakdown(e, load);
+      expect(b.exact, `${load}`).toBe(true);
+      owned(e, b.perSide);
+    }
+    // Two pairs of 5s only: 25 a side needs 20 + 5, and 35 needs 20 + 10 + 5.
+    expect(plateBreakdown(e, 90).perSide.filter((x) => x === 5).length).toBeLessThanOrEqual(2);
+  });
+
+  it('unreachable loads snap to the nearest achievable load', () => {
+    const coarse = eq({ plates: plateStock([20, 10]) });
+    expect(loadableLoads('squat', coarse).slice(0, 4)).toEqual([20, 40, 60, 80]);
+    expect(snapLoad('squat', coarse, 47.5)).toBe(40);
+    expect(snapLoad('squat', coarse, 52)).toBe(60);
+    expect(snapLoad('squat', coarse, 55, 'floor')).toBe(40);
+    expect(plateBreakdown(coarse, 47.5)).toEqual({ perSide: [10], achieved: 40, exact: false });
+    expect(plateBreakdown(coarse, 52)).toEqual({ perSide: [20], achieved: 60, exact: false });
+    expect(smallestJump('squat', coarse, 40)).toBe(20);
+  });
+
+  it('every snapped load can be built from owned plates (sweep)', () => {
+    const kits = [DEFAULT_EQUIPMENT, HOME_DEFAULT, MINE, eq({ microplates: true }),
+      eq({ plates: [{ kg: 20, pairs: 2 }, { kg: 15, pairs: 1 }, { kg: 10, pairs: 1 }, { kg: 2.5, pairs: 1 }, { kg: 1.25, pairs: 1 }] }),
+      eq({ plates: plateStock(LB_PLATE_SET.map((p) => p.kg)), barWeight: LB_PLATE_SET[0].kg })];
+    for (const kit of kits) {
+      for (const id of ['squat', 'ez_curl', 'hex_deadlift', 'smith_bench']) {
+        const bar = barWeightFor(id, kit);
+        for (let target = 0; target <= 320; target += 0.7) {
+          for (const mode of ['round', 'floor'] as const) {
+            const load = snapLoad(id, kit, target, mode);
+            const b = plateBreakdown(kit, load, bar);
+            expect(b.exact, `${id} ${target} -> ${load}`).toBe(true);
+            expect(b.achieved).toBe(load);
+            owned(kit, b.perSide);
+          }
+        }
+      }
+    }
+  });
+
+  it('offers an lb plate set (stored in kg)', () => {
+    expect(LB_PLATE_SET.map((p) => p.lb)).toEqual([45, 35, 25, 10, 5, 2.5]);
+    expect(LB_PLATE_SET[0].kg).toBe(20.41);
+    expect(plateLabel(20.41)).toBe('45 lb');
+    expect(plateLabel(20)).toBe('20 kg');
+    const lb = eq({ plates: plateStock(LB_PLATE_SET.map((p) => p.kg)), barWeight: 20.41 });
+    expect(plateBreakdown(lb, 61.23)).toEqual({ perSide: [20.41], achieved: 61.23, exact: true });
+  });
+});
+
+describe('bar weights', () => {
+  it('each plate-loaded exercise uses its bar type', () => {
+    expect(barFor('squat', DEFAULT_EQUIPMENT)).toBe('barbell');
+    expect(barFor('ez_curl', DEFAULT_EQUIPMENT)).toBe('ez');
+    expect(barFor('skull_crusher', DEFAULT_EQUIPMENT)).toBe('ez');
+    expect(barFor('skull_crusher', HOME_DEFAULT)).toBe('barbell'); // no EZ bar: done with the barbell
+    expect(barFor('smith_bench', DEFAULT_EQUIPMENT)).toBe('smith');
+    expect(barFor('hex_deadlift', DEFAULT_EQUIPMENT)).toBe('trap');
+  });
+  it('the empty bar is the lightest load, and each bar is editable', () => {
+    const e = eq({ barWeight: 15, bars: { ez: 7.5, smith: 12, trap: 27 } });
+    expect(lightestLoad('bench', e)).toBe(15); // women's bar
+    expect(lightestLoad('ez_curl', e)).toBe(7.5);
+    expect(lightestLoad('smith_squat', e)).toBe(12);
+    expect(lightestLoad('hex_deadlift', e)).toBe(27);
+    expect(snapLoad('ez_curl', e, 20)).toBe(20); // 7.5 + 2 x (5 + 1.25)
+    expect(plateBreakdown(e, 20, barWeightFor('ez_curl', e))).toEqual({ perSide: [5, 1.25], achieved: 20, exact: true });
+    expect(lightestLoad('ez_curl', DEFAULT_EQUIPMENT)).toBe(10);
+    expect(lightestLoad('hex_deadlift', DEFAULT_EQUIPMENT)).toBe(25);
+  });
+});
+
+describe('plate inventory migration', () => {
+  it('derives the list from the old smallest plate and the gym type, keeping every bar at the old weight', () => {
+    const old: { gymType: string; barWeight: number; plates: unknown[]; bars?: unknown } = { gymType: 'home', barWeight: 15, plates: [25, 20, 15, 10, 5, 2.5] };
+    const m = migratePlateInventory(old);
+    expect(m.plates).toEqual(plateStock([20, 15, 10, 5, 2.5]));
+    expect(m.bars).toEqual({ ez: 15, smith: 15, trap: 15 });
+    expect(migratePlateInventory({ gymType: 'commercial', barWeight: 20, plates: [25, 20, 15, 10, 5, 2.5, 1.25, 0.5] }).plates)
+      .toEqual(plateStock([25, 20, 15, 10, 5, 2.5, 0.5]));
+    expect(migratePlateInventory(m)).toEqual(m); // idempotent
+  });
+  it('keeps every load an old profile could make (and the jump size)', () => {
+    for (const plates of [[25, 20, 15, 10, 5, 2.5, 1.25], [20, 10, 5, 2.5], [25, 20, 15, 10, 5, 2.5, 1], [25, 20, 15, 10, 5, 2.5, 0.5], [25, 20, 15, 10, 5], [20, 10, 5]]) {
+      for (const gymType of ['home', 'commercial', 'custom'] as const) {
+        const before = { ...LEGACY_DEFAULT_EQUIPMENT, gymType, plates: plateStock(plates) };
+        const after = sanitiseEquipment({ ...LEGACY_DEFAULT_EQUIPMENT, gymType, plates, bars: undefined });
+        expect(after.bars).toEqual({ ez: 20, smith: 20, trap: 20 });
+        expect(smallestJump('squat', after, 60)).toBe(smallestJump('squat', before, 60));
+        for (const id of ['squat', 'ez_curl', 'hex_deadlift']) {
+          const now = new Set(loadableLoads(id, after));
+          expect(loadableLoads(id, before).filter((x) => !now.has(x)), `${gymType} ${plates} ${id}`).toEqual([]);
+        }
+      }
+    }
+  });
+  it('sanitises pair counts and junk plates', () => {
+    const s = sanitiseEquipment({ ...HOME_DEFAULT, plates: [{ kg: 20, pairs: 2.7 }, { kg: 10, pairs: 0 }, { kg: -5 }, 'x', { kg: 5 }, { kg: 5, pairs: 3 }] });
+    expect(s.plates).toEqual([{ kg: 20, pairs: 2 }, { kg: 5, pairs: 3 }]);
   });
 });

@@ -22,6 +22,11 @@ import { EquipmentEditor, equipmentError } from './onboarding/EquipmentEditor';
 import { fmtDate, shareOrDownload } from './util';
 
 type Page = 'root' | 'equipment' | 'training' | 'backup' | 'health' | 'about';
+
+/** Open Settings on Equipment, scrolled to the plates (the "Can't load this?" action). */
+export function openPlateSettings() {
+  try { sessionStorage.setItem('settingsPage', 'equipment'); sessionStorage.setItem('settingsFocus', 'plates'); } catch { /* private mode */ }
+}
 const VERSION = '2.0.0';
 
 function Row({ label, value, onClick, danger }: { label: string; value?: ReactNode; onClick: () => void; danger?: boolean }) {
@@ -145,6 +150,11 @@ function EquipmentPage({ profile, onBack }: { profile: StoredProfile; onBack: ()
   const toast = useToast();
   const [eq, setEq] = useState<EquipmentProfile>(getEquipment(profile));
   const [ask, setAsk] = useState<string[] | null>(null);
+  useEffect(() => {
+    let focus: string | null = null;
+    try { focus = sessionStorage.getItem('settingsFocus'); sessionStorage.removeItem('settingsFocus'); } catch { /* private mode */ }
+    if (focus === 'plates') document.getElementById('plates')?.scrollIntoView({ block: 'start' });
+  }, []);
   async function saveIt() {
     const bad = await impossibleInActive(db, eq);
     if (bad.length) return setAsk(bad);

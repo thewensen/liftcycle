@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_EQUIPMENT, dumbbellLoads, HOME_DEFAULT, loadableLoads } from './equipment';
+import { DEFAULT_EQUIPMENT, dumbbellLoads, HOME_DEFAULT, loadableLoads, plateStock } from './equipment';
 import { EXERCISES } from './exercises';
 import { sessionE1RM } from './e1rm';
 import { updateLiftState } from './progression';
@@ -7,7 +7,7 @@ import { generalWarmup, MOBILITY, rampSets, sessionWarmupMinutes } from './warmu
 import type { EquipmentProfile } from './types';
 
 const GYM = DEFAULT_EQUIPMENT;
-const HOME: EquipmentProfile = { ...HOME_DEFAULT, gymType: 'custom', available: ['barbell', 'rack', 'flat_bench', 'dumbbell', 'bodyweight'], plates: [20, 10, 5, 2.5, 1.25] };
+const HOME: EquipmentProfile = { ...HOME_DEFAULT, gymType: 'custom', available: ['barbell', 'rack', 'flat_bench', 'dumbbell', 'bodyweight'], plates: plateStock([20, 10, 5, 2.5, 1.25]) };
 
 describe('rampSets', () => {
   it('ramps 50% x 8, 70% x 5, 85% x 3 for a heavy barbell lift, snapped to loadable weights', () => {
