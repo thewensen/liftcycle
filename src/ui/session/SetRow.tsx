@@ -3,12 +3,13 @@ import type { SetEntry } from './draft';
 import { useUnits } from '../util';
 
 /** 56 px set row: number dot, "72.5 kg × 6", reps-left meta. Done rows can be edited or deleted. */
-export function SetRow({ n, e, current, editing, onEdit, onDelete, bodyweight }: {
-  n: number; e: SetEntry; current: boolean; editing: boolean; onEdit: () => void; onDelete: () => void; bodyweight: boolean;
+export function SetRow({ n, e, range, current, editing, onEdit, onDelete, bodyweight }: {
+  /** Planned reps as shown, e.g. "6–8". */
+  n: number; e: SetEntry; range?: string; current: boolean; editing: boolean; onEdit: () => void; onDelete: () => void; bodyweight: boolean;
 }) {
   const u = useUnits();
   const what = bodyweight ? `${e.reps} reps` : `${u.fmt(e.load)} × ${e.reps}`;
-  const plan = bodyweight ? `${e.targetReps} reps` : `${u.fmt(e.target)} × ${e.reps}`;
+  const plan = bodyweight ? `${range ?? e.targetReps} reps` : `${u.fmt(e.target)} × ${range ?? e.reps}`;
   if (!e.done) {
     return (
       <div className={`set${current ? ' cur' : ''}`} aria-current={current ? 'step' : undefined}>

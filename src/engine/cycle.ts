@@ -6,7 +6,7 @@ import type {
 } from './types';
 import { balanceVolume } from './volume';
 
-export const ENGINE_VERSION = '1.4.0';
+export const ENGINE_VERSION = '1.5.0';
 
 export const EMPTY_ADJUSTMENTS: Adjustments = { swaps: {}, added: [], extraSets: {}, repShift: [] };
 
@@ -203,7 +203,9 @@ function buildMesocycle(input: GenerateInput): Mesocycle {
         if (usualOf) reasons.push(`Your usual variant of ${getExercise(usualOf).name}`);
         if (ex.main && liftTrack === 'novice') {
           scheme = 'lp';
-          repMin = repMax = 5;
+          // A range like every other lift (the goal's heavy range, e.g. 6–8 or 3–5): the first sessions are
+          // RIR-led, then double progression adds weight once the top is made on every set.
+          [repMin, repMax] = params.mainReps;
           sets = id === 'deadlift' ? 2 : 3;
           targetRir = 2;
         } else if (ex.main) {

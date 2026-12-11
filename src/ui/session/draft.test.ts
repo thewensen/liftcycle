@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normaliseDraft, rampKey, rootOf, warmupSetsToLog, withGeneralTick, withRampState, withSwap } from './draft';
+import { entriesFor, normaliseDraft, rampKey, rootOf, warmupSetsToLog, withGeneralTick, withRampState, withSwap } from './draft';
 import type { Draft } from './draft';
 
 describe('session swaps', () => {
@@ -43,5 +43,19 @@ describe('warm-up state on a draft', () => {
     expect(d.warm?.general).toEqual({ cardio: true });
     expect(warmupSetsToLog(d)).toHaveLength(1);
     expect(withGeneralTick(d, 'cardio', false).warm?.general).toEqual({ cardio: false });
+  });
+});
+
+describe('logging prefill with rep ranges', () => {
+  const rx = { exerciseId: 'bench', scheme: 'dup' as const, sets: 3, reps: 6, repMin: 6, repMax: 8, targetRir: 2, load: 80, reasons: [] };
+  it('prefills the bottom of the range, or last time\'s reps when given', () => {
+    expect(entriesFor({ ...rx, startReps: 6 }).map((e) => e.reps)).toEqual([6, 6, 6]);
+    expect(entriesFor({ ...rx, startReps: 7 }).map((e) => e.reps)).toEqual([7, 7, 7]);
+    // Autoregulation still compares against the bottom of the range.
+    expect(entriesFor({ ...rx, startReps: 7 })[0].targetReps).toBe(6);
+  });
+  it('a draft saved before rep ranges (no startReps) still prefills', () => {
+    expect(entriesFor(rx)[0].reps).toBe(6);
+    expect(entriesFor({ ...rx, scheme: 'dp' })[0].reps).toBe(8);
   });
 });
