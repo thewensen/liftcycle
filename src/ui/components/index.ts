@@ -9,3 +9,4 @@ export * from './Sheet';
 export * from './Stepper';
 export * from './Toast';
 export * from './OutgrownHint';
+export * from './ExerciseInfo';

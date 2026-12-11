@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, ChevronDown, Feather, Flag, Info, Repeat } from 'lucide-react';
-import { autoregulate, checkOverride, getExercise, initialTrack, isLoadable, swapPlanned, warmupSets } from '../../engine';
+import { autoregulate, checkOverride, getExercise, initialTrack, isLoadable, isNewExercise, swapPlanned, warmupSets } from '../../engine';
 import type { EquipmentProfile, LoggedSet, Prescription } from '../../engine';
 import {
   DRAFT_KEY, findPRs, finishDraft, getAllLogs, getProfile, loadEquipment, prescribeSwap, swapForCycle, weeksSince,
@@ -8,7 +8,7 @@ import {
 import type { Settings } from '../../data/db';
 import { setMeta } from '../../data/db';
 import { db } from '../../data/instance';
-import { Badge, Button, Card, Notice, OutgrownHint, Sheet, useToast } from '../components';
+import { Badge, Button, Card, ExerciseInfoButton, ExerciseInfoSheet, Notice, OutgrownHint, Sheet, useToast } from '../components';
 import { explain, extraRepsNote, repsText } from '../copy';
 import { uid, useUnits } from '../util';
 import { Dock } from './Dock';
@@ -26,7 +26,7 @@ type Note = { kind: 'down'; exerciseId: string; load: number; undo: Draft['entri
 type SheetState =
   | { kind: 'over'; idx: number; pct: number; pain: boolean }
   | { kind: 'blocked'; idx: number; message: string }
-  | { kind: 'pain' } | { kind: 'swap' } | { kind: 'finish'; missing: number } | { kind: 'stale'; message: string } | null;
+  | { kind: 'pain' } | { kind: 'swap' } | { kind: 'info' } | { kind: 'finish'; missing: number } | { kind: 'stale'; message: string } | null;
 
 const restFor = (id: string, s: Settings) => (getExercise(id).main ? s.restDefaults.main : s.restDefaults.accessory);
 const restText = (id: string) => (getExercise(id).main ? 'rest 2–3 min' : 'rest 60–90 s');
@@ -40,6 +40,7 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
   const [draft, setDraft] = useState<Draft>(initial);
   const [eq, setEq] = useState<EquipmentProfile | null>(null);
   const [ctx, setCtx] = useState({ novice: false, weeksInApp: 99 });
+  const [loggedIds, setLoggedIds] = useState<ReadonlySet<string> | null>(null);
   const [painLifts, setPainLifts] = useState<Set<string>>(() => new Set());
   const [edit, setEdit] = useState<number | null>(null);
   const [dock, setDock] = useState<DockValue>({ load: 0, reps: 0 });
@@ -53,6 +54,7 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
   useEffect(() => {
     (async () => {
       setEq(await loadEquipment(db));
+      setLoggedIds(new Set((await getAllLogs(db)).flatMap((l) => l.sets.filter((x) => !x.warmup).map((x) => x.exerciseId))));
       const p = await getProfile(db);
       if (p) setCtx({ novice: initialTrack(p.experienceMonths) === 'novice', weeksInApp: weeksSince(p.createdAt, new Date().toISOString()) });
       const lifts = await db.lifts.bulkGet(initial.prescriptions.map((x) => x.exerciseId));
@@ -292,10 +294,16 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
             </div>
             {/* Swap is only offered before any set of this exercise is logged: logged sets must stay with
                 the exercise they were done on (guarded in e2e: screens.spec.ts "swap hidden after a set"). */}
+            <ExerciseInfoButton exerciseId={p.exerciseId} name={ex.name} />
             {!idxs.some((i) => draft.entries[i].done) && (
               <Button size="sm" onClick={() => setSheet({ kind: 'swap' })} icon={<Repeat size={20} aria-hidden />}>Swap</Button>
             )}
           </div>
+          {isNewExercise(p.exerciseId, loggedIds) && (
+            <button type="button" className="newex mt8" onClick={() => setSheet({ kind: 'info' })}>
+              <Info size={20} aria-hidden /><span>New exercise. <u>See how</u></span>
+            </button>
+          )}
           <div className="target num">
             {!bodyweight && <div><small>Target</small><b>{u.fmt(draft.entries[active ?? idxs[0]]?.target ?? p.load)}</b></div>}
             <div><small>Reps</small><b>{repsLabel}</b></div>
@@ -388,6 +396,7 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
           <p className="muted">This lift won't get heavier until it feels fine. If pain persists, see a health professional.</p>
         </Sheet>
       )}
+      {sheet?.kind === 'info' && <ExerciseInfoSheet exerciseId={p.exerciseId} onClose={() => setSheet(null)} />}
       {sheet?.kind === 'swap' && eq && (
         <SwapSheet planned={draft.session.exercises.find((x) => x.exerciseId === p.exerciseId) ?? { ...p, reasons: [] }} eq={eq}
           exclude={exclude} opts={{ deload: draft.session.deload, lightDay: draft.lightDay }} onPick={swap} onClose={() => setSheet(null)} />

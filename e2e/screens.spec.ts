@@ -89,6 +89,18 @@ for (const theme of ['light', 'dark'] as const) {
     await btn(page, /Start session/).click();
     await expect(btn(page, /Log set 1/)).toBeVisible();
     await shot(page, '20-session', theme, false);
+    // How-to: first-time prompt and (i) button open the same sheet; cues are bundled and the search link is built.
+    await expect(page.getByRole('button', { name: /New exercise\. See how/ })).toBeVisible();
+    await page.getByRole('button', { name: /New exercise\. See how/ }).click();
+    const howto = page.getByRole('dialog');
+    await expect(howto.getByRole('heading', { name: 'Set up' })).toBeVisible();
+    await expect(howto.getByRole('heading', { name: 'Common mistakes' })).toBeVisible();
+    await expect(howto.getByRole('link', { name: /Watch how/ })).toHaveAttribute('href', /youtube\.com\/results\?search_query=how%20to%20do%20.*%20proper%20form/);
+    await shot(page, '20b-session-howto', theme, false);
+    await howto.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('button', { name: /^How to do / }).first().click();
+    await expect(page.getByRole('dialog').getByRole('heading', { name: 'Set up' })).toBeVisible();
+    await page.keyboard.press('Escape');
     await btn(page, /Swap/).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await shot(page, '21-session-swap', theme, false);

@@ -3,7 +3,7 @@ import { alternativesFor, blockedAlternatives, getExercise } from '../../engine'
 import type { EquipmentProfile, PlannedExercise, Prescription } from '../../engine';
 import { prescribeSwap } from '../../data/app';
 import { db } from '../../data/instance';
-import { Button, OptionGroup, Sheet } from '../components';
+import { Button, ExerciseInfoButton, ExerciseInfoSheet, OptionGroup, Sheet } from '../components';
 import { EQUIPMENT_LABEL, LOAD_TYPE_LABEL, setsReps } from '../copy';
 import { useUnits } from '../util';
 
@@ -20,6 +20,7 @@ export function SwapSheet({ planned, eq, exclude, opts, onPick, onClose, cycleOn
   const u = useUnits();
   const [alts, setAlts] = useState<Prescription[] | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
   const [scope, setScope] = useState<SwapScope>(cycleOnly ? 'cycle' : 'today');
   const name = getExercise(planned.exerciseId).name;
   const blocked = blockedAlternatives(planned.exerciseId, eq);
@@ -30,11 +31,14 @@ export function SwapSheet({ planned, eq, exclude, opts, onPick, onClose, cycleOn
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planned.exerciseId]);
 
+  if (info) return <ExerciseInfoSheet exerciseId={info} onClose={() => setInfo(null)} cancelLabel="Back to swap" />;
+
   if (chosen) {
     return (
       <Sheet title={`Use ${getExercise(chosen).name}`} onClose={() => setChosen(null)} cancelLabel="Back"
         actions={<Button variant="primary" block onClick={() => onPick(chosen, scope)}>Swap</Button>}>
         <p className="muted">How long for?</p>
+        <p className="mt8"><Button size="sm" variant="ghost" onClick={() => setInfo(chosen)}>How to do {getExercise(chosen).name}</Button></p>
         <div className="mt12">
           <OptionGroup label="Swap for how long" value={scope} onChange={setScope} options={[
             ...(cycleOnly ? [] : [{ value: 'today' as const, title: 'Today only', desc: `Back to ${name} next session` }]),
@@ -58,6 +62,7 @@ export function SwapSheet({ planned, eq, exclude, opts, onPick, onClose, cycleOn
             return (
               <li key={p.exerciseId} className="row" style={{ minHeight: 64, padding: '8px 0' }}>
                 <div className="grow"><b>{ex.name}</b><br /><span className="muted num">{LOAD_TYPE_LABEL[ex.loadType]} · {load}</span></div>
+                <ExerciseInfoButton exerciseId={p.exerciseId} name={ex.name} onOpen={() => setInfo(p.exerciseId)} />
                 <Button size="sm" variant={i === 0 ? 'primary' : 'secondary'} onClick={() => setChosen(p.exerciseId)} aria-label={`Use ${ex.name}`}>Use</Button>
               </li>
             );
