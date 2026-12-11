@@ -125,7 +125,16 @@ export function planCalendarWeek(a: { lifts: LiftDay[]; cardio: CalendarCardioSe
   const avail = a.availableDays ? validDays(a.availableDays) : WEEK;
   const pool = avail.filter((d) => !chosen.includes(d));
   const need = n - chosen.length;
-  const perms = permutations(n);
+  // Sessions of the same type are interchangeable: keep one permutation per distinct type order.
+  const seen = new Set<string>();
+  const perms = permutations(n).filter((perm) => {
+    const slotTypes: string[] = [];
+    perm.forEach((slot, i) => { slotTypes[slot] = sessions[i].type; });
+    const key = slotTypes.join();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   const best = { days: [] as number[], p: Infinity };
   const search = (extras: number[][]) => {
     for (const extra of extras) {

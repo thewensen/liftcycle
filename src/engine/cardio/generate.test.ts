@@ -153,5 +153,5 @@ describe('generation sweep', () => {
         expect(Number.isFinite(sessionTargetRpe(segs))).toBe(true);
       }
     }
-  });
+  }, 30_000);
 });

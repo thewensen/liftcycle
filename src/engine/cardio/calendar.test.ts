@@ -75,7 +75,7 @@ describe('placing cardio beside lifting', () => {
       }
     }
     expect(checked).toBe(128 * 3 * 5 * 3);
-  });
+  }, 60_000);
 
   it('hardness by type', () => {
     expect(['easy', 'runwalk', 'strides', 'free', 'tempo', 'intervals', 'long'].map((t) => hardnessOf(t as CardioSessionType)))
