@@ -33,8 +33,10 @@ const restFor = (id: string, s: Settings) => (getExercise(id).main ? s.restDefau
 const restText = (id: string) => (getExercise(id).main ? 'rest 2–3 min' : 'rest 60–90 s');
 
 /** Active session (spec 3.3, mockup active-session.html). */
-export function Session({ draft: initial, settings, onPause, onFinished }: {
+export function Session({ draft: initial, settings, onPause, onFinished, onPlates }: {
   draft: Draft; settings: Settings; onPause: () => void; onFinished: (s: SummaryData) => void;
+  /** "Can't load this?": pause (the draft is kept) and open Settings, Equipment, Plates. */
+  onPlates?: () => void;
 }) {
   const u = useUnits();
   const toast = useToast();
@@ -340,7 +342,7 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
             </div>} /></div>
         )}
 
-        {eq && <PlateMath exerciseId={p.exerciseId} load={dock.load || p.load} eq={eq} />}
+        {eq && <PlateMath exerciseId={p.exerciseId} load={dock.load || p.load} eq={eq} onCantLoad={onPlates} />}
 
         {eq && (
           <RampSets exerciseId={p.exerciseId} sets={ramp} eq={eq} warm={draft.warm}

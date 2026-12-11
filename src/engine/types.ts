@@ -31,15 +31,27 @@ export type GymType = 'commercial' | 'home' | 'custom';
 export type LoadType = 'barbell' | 'dumbbell' | 'kettlebell' | 'stack' | 'bodyweight' | 'band';
 export type Pattern = 'squat' | 'hinge' | 'h_push' | 'v_push' | 'h_pull' | 'v_pull' | 'lunge' | 'isolation';
 
+/** One plate size the lifter owns (kg). `pairs` absent = enough pairs (unlimited). */
+export interface PlateStock {
+  kg: number;
+  pairs?: number;
+}
+
+/** Bar types that take plates. `barbell` is the profile's `barWeight`; the others live in `bars`. */
+export type BarType = 'barbell' | 'ez' | 'smith' | 'trap';
+export type Bars = Record<Exclude<BarType, 'barbell'>, number>;
+
 export interface EquipmentProfile {
   gymType: GymType;
   /** 'bodyweight' is always present. */
   available: Equipment[];
-  /** kg, default 20. */
+  /** Main (straight) barbell in kg: Olympic 20 (default) or women's 15, editable. */
   barWeight: number;
-  /** Single-plate sizes available (kg), e.g. [25, 20, 15, 10, 5, 2.5, 1.25]. Unlimited pairs of each. */
-  plates: number[];
-  /** Adds 0.5 and 0.25 kg plates. */
+  /** Other bars in kg, editable. Profiles from before schema v4 get `barWeight` for each (their old behaviour). */
+  bars: Bars;
+  /** Plate inventory: the plate sizes the lifter owns, each with an optional pair count (absent = enough pairs). */
+  plates: PlateStock[];
+  /** Adds 0.5 and 0.25 kg plates (enough pairs). */
   microplates: boolean;
   /** Per-dumbbell loads: `custom` (explicit list) wins over step/max. */
   dumbbells: { step: number; max: number; custom?: number[] };

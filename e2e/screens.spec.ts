@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import path from 'node:path';
 
@@ -15,7 +15,7 @@ async function shot(page: Page, name: string, theme: string, fullPage = true) {
   await page.screenshot({ path: `${OUT}/${name}-${theme}.png`, fullPage });
 }
 
-const btn = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
+const btn = (page: Page | Locator, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 
 for (const theme of ['light', 'dark'] as const) {
   test(`every screen, ${theme}`, async ({ browser }) => {
@@ -37,7 +37,18 @@ for (const theme of ['light', 'dark'] as const) {
     await btn(page, 'Continue').click();
     await shot(page, '04-onboarding-equipment', theme);
     await expect(page.getByTestId('equipment-checklist')).toBeVisible(); // every preset shows the checklist
+    // Plates: a commercial gym has 25s; a home gym starts without them, and any size can be toggled.
+    const plates = page.getByTestId('plates');
+    await expect(plates.getByRole('button', { name: '25 kg plates', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('radio', { name: /Home gym/ }).click();
+    await expect(plates.getByRole('button', { name: '25 kg plates', exact: true })).toHaveAttribute('aria-pressed', 'false');
+    await expect(plates.getByRole('button', { name: '20 kg plates', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await plates.getByRole('button', { name: '1.25 kg plates', exact: true }).click();
+    await expect(plates.getByRole('button', { name: '1.25 kg plates', exact: true })).toHaveAttribute('aria-pressed', 'false');
+    await plates.getByRole('button', { name: /only have a few pairs/ }).click();
+    await expect(page.getByTestId('plate-pairs').getByText('Enough').first()).toBeVisible();
+    await plates.scrollIntoViewIfNeeded();
+    await shot(page, '04c-onboarding-plates', theme, false);
     // Home gym: what's excluded is visible and can be added in one tap.
     await expect(page.getByText(/Not included: .*Machines/)).toBeVisible();
     await shot(page, '04b-onboarding-equipment-home', theme);
@@ -112,6 +123,15 @@ for (const theme of ['light', 'dark'] as const) {
       await rampDone.click();
       await expect(page.getByRole('button', { name: 'Undo warm-up set 1' })).toBeVisible();
     }
+    // Plate card: only owned plates; "Can't load this?" opens the plate settings and the session can be resumed.
+    const plateCard = page.getByTestId('plate-card'); // the first exercise is a back squat
+    await expect(plateCard).toContainText('per side');
+    await btn(plateCard, "Can't load this?").click();
+    await expect(page.getByRole('heading', { name: 'Equipment and weights' })).toBeVisible();
+    await expect(page.getByTestId('plates')).toBeInViewport();
+    await btn(page, 'Back to settings').click();
+    await page.getByRole('button', { name: /Session in progress/ }).click();
+    await expect(btn(page, /Log set 1/)).toBeVisible();
     await btn(page, /Swap/).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await shot(page, '21-session-swap', theme, false);

@@ -1,0 +1,1028 @@
+{
+ "app": "liftcycle",
+ "schemaVersion": 4,
+ "exportedAt": "2026-12-11T08:00:00.000Z",
+ "profile": {
+  "equipment": {
+   "gymType": "home",
+   "available": [
+    "barbell",
+    "rack",
+    "flat_bench",
+    "smith",
+    "ez_bar",
+    "dumbbell",
+    "bodyweight",
+    "m_calf"
+   ],
+   "barWeight": 15,
+   "bars": {
+    "ez": 7.5,
+    "smith": 15,
+    "trap": 25
+   },
+   "plates": [
+    {
+     "kg": 20,
+     "pairs": 1
+    },
+    {
+     "kg": 15
+    },
+    {
+     "kg": 10
+    },
+    {
+     "kg": 5
+    },
+    {
+     "kg": 2.5
+    }
+   ],
+   "microplates": true,
+   "dumbbells": {
+    "step": 2,
+    "max": 20
+   },
+   "stackStep": 5
+  },
+  "experienceMonths": 24,
+  "goals": {
+   "hyp": 0.6,
+   "str": 0.4,
+   "fit": 0,
+   "fat": 0
+  },
+  "daysPerWeek": 2,
+  "healthFlag": false,
+  "createdAt": "2027-02-01T00:00:00.000Z",
+  "updatedAt": "2027-02-01T00:00:00.000Z",
+  "disclaimerAcceptedAt": "2027-02-01T00:00:00.000Z"
+ },
+ "mesocycles": [
+  {
+   "id": "m1",
+   "index": 1,
+   "model": "block",
+   "blockPhase": "accumulation",
+   "goals": {
+    "hyp": 0.6,
+    "str": 0.4,
+    "fit": 0,
+    "fat": 0
+   },
+   "weeks": 5,
+   "sessions": [
+    {
+     "id": "m1-w1d1",
+     "week": 1,
+     "day": 1,
+     "deload": false,
+     "exercises": [
+      {
+       "exerciseId": "squat",
+       "scheme": "block",
+       "sets": 4,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 3,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "bench",
+       "scheme": "block",
+       "sets": 4,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 3,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "row",
+       "scheme": "block",
+       "sets": 4,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 3,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "db_leg_curl",
+       "scheme": "dp",
+       "sets": 3,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 3,
+       "reasons": [
+        "Equipment swap: replaces Leg Curl"
+       ]
+      },
+      {
+       "exerciseId": "lateral_raise",
+       "scheme": "dp",
+       "sets": 3,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 3,
+       "reasons": []
+      }
+     ]
+    },
+    {
+     "id": "m1-w1d2",
+     "week": 1,
+     "day": 2,
+     "deload": false,
+     "exercises": [
+      {
+       "exerciseId": "deadlift",
+       "scheme": "block",
+       "sets": 3,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 3,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "ohp",
+       "scheme": "block",
+       "sets": 4,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 3,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "db_row",
+       "scheme": "dp",
+       "sets": 3,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 3,
+       "reasons": [
+        "Equipment swap: replaces Lat Pulldown"
+       ]
+      },
+      {
+       "exerciseId": "goblet_squat",
+       "scheme": "dp",
+       "sets": 3,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 3,
+       "reasons": [
+        "Equipment swap: replaces Leg Press"
+       ]
+      },
+      {
+       "exerciseId": "curl",
+       "scheme": "dp",
+       "sets": 3,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 3,
+       "reasons": []
+      }
+     ]
+    },
+    {
+     "id": "m1-w2d1",
+     "week": 2,
+     "day": 1,
+     "deload": false,
+     "exercises": [
+      {
+       "exerciseId": "squat",
+       "scheme": "block",
+       "sets": 4,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 2,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "bench",
+       "scheme": "block",
+       "sets": 4,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 2,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "row",
+       "scheme": "block",
+       "sets": 4,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 2,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "db_leg_curl",
+       "scheme": "dp",
+       "sets": 3,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 2,
+       "reasons": [
+        "Equipment swap: replaces Leg Curl"
+       ]
+      },
+      {
+       "exerciseId": "lateral_raise",
+       "scheme": "dp",
+       "sets": 3,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 2,
+       "reasons": []
+      }
+     ]
+    },
+    {
+     "id": "m1-w2d2",
+     "week": 2,
+     "day": 2,
+     "deload": false,
+     "exercises": [
+      {
+       "exerciseId": "deadlift",
+       "scheme": "block",
+       "sets": 3,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 2,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "ohp",
+       "scheme": "block",
+       "sets": 4,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 2,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "db_row",
+       "scheme": "dp",
+       "sets": 3,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 2,
+       "reasons": [
+        "Equipment swap: replaces Lat Pulldown"
+       ]
+      },
+      {
+       "exerciseId": "goblet_squat",
+       "scheme": "dp",
+       "sets": 3,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 2,
+       "reasons": [
+        "Equipment swap: replaces Leg Press"
+       ]
+      },
+      {
+       "exerciseId": "curl",
+       "scheme": "dp",
+       "sets": 3,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 2,
+       "reasons": []
+      }
+     ]
+    },
+    {
+     "id": "m1-w3d1",
+     "week": 3,
+     "day": 1,
+     "deload": false,
+     "exercises": [
+      {
+       "exerciseId": "squat",
+       "scheme": "block",
+       "sets": 4,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 2,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "bench",
+       "scheme": "block",
+       "sets": 4,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 2,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "row",
+       "scheme": "block",
+       "sets": 4,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 2,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "db_leg_curl",
+       "scheme": "dp",
+       "sets": 4,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 2,
+       "reasons": [
+        "Equipment swap: replaces Leg Curl",
+        "Volume ramp"
+       ]
+      },
+      {
+       "exerciseId": "lateral_raise",
+       "scheme": "dp",
+       "sets": 4,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 2,
+       "reasons": [
+        "Volume ramp"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "m1-w3d2",
+     "week": 3,
+     "day": 2,
+     "deload": false,
+     "exercises": [
+      {
+       "exerciseId": "deadlift",
+       "scheme": "block",
+       "sets": 3,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 2,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "ohp",
+       "scheme": "block",
+       "sets": 4,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 2,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "db_row",
+       "scheme": "dp",
+       "sets": 4,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 2,
+       "reasons": [
+        "Equipment swap: replaces Lat Pulldown",
+        "Volume ramp"
+       ]
+      },
+      {
+       "exerciseId": "goblet_squat",
+       "scheme": "dp",
+       "sets": 4,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 2,
+       "reasons": [
+        "Equipment swap: replaces Leg Press",
+        "Volume ramp"
+       ]
+      },
+      {
+       "exerciseId": "curl",
+       "scheme": "dp",
+       "sets": 4,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 2,
+       "reasons": [
+        "Volume ramp"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "m1-w4d1",
+     "week": 4,
+     "day": 1,
+     "deload": false,
+     "exercises": [
+      {
+       "exerciseId": "squat",
+       "scheme": "block",
+       "sets": 4,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 1,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "bench",
+       "scheme": "block",
+       "sets": 4,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 1,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "row",
+       "scheme": "block",
+       "sets": 4,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 1,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "db_leg_curl",
+       "scheme": "dp",
+       "sets": 4,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 1,
+       "reasons": [
+        "Equipment swap: replaces Leg Curl",
+        "Volume ramp"
+       ]
+      },
+      {
+       "exerciseId": "lateral_raise",
+       "scheme": "dp",
+       "sets": 4,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 1,
+       "reasons": [
+        "Volume ramp"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "m1-w4d2",
+     "week": 4,
+     "day": 2,
+     "deload": false,
+     "exercises": [
+      {
+       "exerciseId": "deadlift",
+       "scheme": "block",
+       "sets": 3,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 1,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "ohp",
+       "scheme": "block",
+       "sets": 4,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 1,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "db_row",
+       "scheme": "dp",
+       "sets": 4,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 1,
+       "reasons": [
+        "Equipment swap: replaces Lat Pulldown",
+        "Volume ramp"
+       ]
+      },
+      {
+       "exerciseId": "goblet_squat",
+       "scheme": "dp",
+       "sets": 4,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 1,
+       "reasons": [
+        "Equipment swap: replaces Leg Press",
+        "Volume ramp"
+       ]
+      },
+      {
+       "exerciseId": "curl",
+       "scheme": "dp",
+       "sets": 4,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 1,
+       "reasons": [
+        "Volume ramp"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "m1-w5d1",
+     "week": 5,
+     "day": 1,
+     "deload": true,
+     "exercises": [
+      {
+       "exerciseId": "squat",
+       "scheme": "block",
+       "sets": 4,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 1,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "bench",
+       "scheme": "block",
+       "sets": 4,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 1,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "row",
+       "scheme": "block",
+       "sets": 4,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 1,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "db_leg_curl",
+       "scheme": "dp",
+       "sets": 3,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 1,
+       "reasons": [
+        "Equipment swap: replaces Leg Curl"
+       ]
+      },
+      {
+       "exerciseId": "lateral_raise",
+       "scheme": "dp",
+       "sets": 3,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 1,
+       "reasons": []
+      }
+     ]
+    },
+    {
+     "id": "m1-w5d2",
+     "week": 5,
+     "day": 2,
+     "deload": true,
+     "exercises": [
+      {
+       "exerciseId": "deadlift",
+       "scheme": "block",
+       "sets": 3,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 1,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "ohp",
+       "scheme": "block",
+       "sets": 4,
+       "repMin": 6,
+       "repMax": 8,
+       "targetRir": 1,
+       "reasons": [
+        "Strength block: accumulation"
+       ]
+      },
+      {
+       "exerciseId": "db_row",
+       "scheme": "dp",
+       "sets": 3,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 1,
+       "reasons": [
+        "Equipment swap: replaces Lat Pulldown"
+       ]
+      },
+      {
+       "exerciseId": "goblet_squat",
+       "scheme": "dp",
+       "sets": 3,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 1,
+       "reasons": [
+        "Equipment swap: replaces Leg Press"
+       ]
+      },
+      {
+       "exerciseId": "curl",
+       "scheme": "dp",
+       "sets": 3,
+       "repMin": 8,
+       "repMax": 13,
+       "targetRir": 1,
+       "reasons": []
+      }
+     ]
+    }
+   ],
+   "engineVersion": "1.1.0",
+   "startE1rm": {
+    "squat": 93.33333333333334,
+    "bench": 72
+   },
+   "adjustments": {
+    "swaps": {},
+    "added": [],
+    "extraSets": {},
+    "repShift": []
+   },
+   "equipmentSnapshot": {
+    "gymType": "home",
+    "available": [
+     "barbell",
+     "rack",
+     "flat_bench",
+     "dumbbell",
+     "bodyweight"
+    ],
+    "barWeight": 20,
+    "bars": {
+     "ez": 20,
+     "smith": 20,
+     "trap": 20
+    },
+    "plates": [
+     {
+      "kg": 20
+     },
+     {
+      "kg": 15
+     },
+     {
+      "kg": 10
+     },
+     {
+      "kg": 5
+     },
+     {
+      "kg": 2.5
+     },
+     {
+      "kg": 1.25
+     }
+    ],
+    "microplates": false,
+    "dumbbells": {
+     "step": 2,
+     "max": 20
+    },
+    "stackStep": 5
+   },
+   "substitutions": {
+    "leg_curl": "db_leg_curl",
+    "pulldown": "db_row",
+    "leg_press": "goblet_squat"
+   },
+   "dropped": [],
+   "status": "active",
+   "createdAt": "2027-02-01T00:00:00.000Z",
+   "updatedAt": "2027-02-01T00:00:00.000Z"
+  }
+ ],
+ "logs": [
+  {
+   "id": "l1",
+   "mesoId": "m1",
+   "plannedSessionId": "m1-w1d1",
+   "date": "2027-02-03T00:00:00.000Z",
+   "readiness": 2,
+   "lightDay": true,
+   "sets": [
+    {
+     "exerciseId": "squat",
+     "load": 70,
+     "reps": 7,
+     "rir": 4
+    },
+    {
+     "exerciseId": "squat",
+     "load": 70,
+     "reps": 7,
+     "rir": 4
+    },
+    {
+     "exerciseId": "squat",
+     "load": 70,
+     "reps": 7,
+     "rir": 4
+    },
+    {
+     "exerciseId": "bench",
+     "load": 55,
+     "reps": 7,
+     "rir": 4
+    },
+    {
+     "exerciseId": "bench",
+     "load": 55,
+     "reps": 7,
+     "rir": 4
+    },
+    {
+     "exerciseId": "bench",
+     "load": 55,
+     "reps": 7,
+     "rir": 4
+    },
+    {
+     "exerciseId": "row",
+     "load": 20,
+     "reps": 7,
+     "rir": 4
+    },
+    {
+     "exerciseId": "row",
+     "load": 20,
+     "reps": 7,
+     "rir": 4
+    },
+    {
+     "exerciseId": "row",
+     "load": 20,
+     "reps": 7,
+     "rir": 4
+    },
+    {
+     "exerciseId": "db_leg_curl",
+     "load": 8,
+     "reps": 8,
+     "rir": 4
+    },
+    {
+     "exerciseId": "db_leg_curl",
+     "load": 8,
+     "reps": 8,
+     "rir": 4
+    },
+    {
+     "exerciseId": "lateral_raise",
+     "load": 4,
+     "reps": 8,
+     "rir": 4
+    },
+    {
+     "exerciseId": "lateral_raise",
+     "load": 4,
+     "reps": 8,
+     "rir": 4
+    }
+   ],
+   "updatedAt": "2027-02-03T00:00:00.000Z"
+  }
+ ],
+ "lifts": [
+  {
+   "exerciseId": "bench",
+   "origin": {
+    "track": "main",
+    "baseline": {
+     "load": 60,
+     "reps": 5,
+     "rir": 1
+    },
+    "at": "2027-02-01T00:00:00.000Z"
+   },
+   "track": "main",
+   "workingLoad": 55,
+   "e1rm": 75.16666666666667,
+   "e1rmHistory": [
+    {
+     "date": "2027-02-01T00:00:00.000Z",
+     "value": 72
+    },
+    {
+     "date": "2027-02-03T00:00:00.000Z",
+     "value": 75.16666666666667
+    }
+   ],
+   "outcomes": [
+    "progress"
+   ],
+   "missStreak": 0,
+   "resets": 0,
+   "painFlag": false,
+   "updatedAt": "2027-02-03T00:00:00.000Z"
+  },
+  {
+   "exerciseId": "db_leg_curl",
+   "origin": {
+    "track": "main",
+    "baseline": null,
+    "at": "2027-02-03T00:00:00.000Z"
+   },
+   "track": "main",
+   "workingLoad": 8,
+   "e1rm": 11.2,
+   "e1rmHistory": [
+    {
+     "date": "2027-02-03T00:00:00.000Z",
+     "value": 11.2
+    }
+   ],
+   "outcomes": [
+    "repeat"
+   ],
+   "missStreak": 0,
+   "resets": 0,
+   "painFlag": false,
+   "updatedAt": "2027-02-03T00:00:00.000Z"
+  },
+  {
+   "exerciseId": "deadlift",
+   "origin": {
+    "track": "main",
+    "baseline": null,
+    "at": "2027-02-01T00:00:00.000Z"
+   },
+   "track": "main",
+   "workingLoad": 20,
+   "e1rm": null,
+   "e1rmHistory": [],
+   "outcomes": [],
+   "missStreak": 0,
+   "resets": 0,
+   "painFlag": false,
+   "updatedAt": "2027-02-01T00:00:00.000Z"
+  },
+  {
+   "exerciseId": "lateral_raise",
+   "origin": {
+    "track": "main",
+    "baseline": null,
+    "at": "2027-02-03T00:00:00.000Z"
+   },
+   "track": "main",
+   "workingLoad": 4,
+   "e1rm": 5.6,
+   "e1rmHistory": [
+    {
+     "date": "2027-02-03T00:00:00.000Z",
+     "value": 5.6
+    }
+   ],
+   "outcomes": [
+    "repeat"
+   ],
+   "missStreak": 0,
+   "resets": 0,
+   "painFlag": false,
+   "updatedAt": "2027-02-03T00:00:00.000Z"
+  },
+  {
+   "exerciseId": "ohp",
+   "origin": {
+    "track": "main",
+    "baseline": null,
+    "at": "2027-02-01T00:00:00.000Z"
+   },
+   "track": "main",
+   "workingLoad": 20,
+   "e1rm": null,
+   "e1rmHistory": [],
+   "outcomes": [],
+   "missStreak": 0,
+   "resets": 0,
+   "painFlag": false,
+   "updatedAt": "2027-02-01T00:00:00.000Z"
+  },
+  {
+   "exerciseId": "row",
+   "origin": {
+    "track": "main",
+    "baseline": null,
+    "at": "2027-02-01T00:00:00.000Z"
+   },
+   "track": "main",
+   "workingLoad": 20,
+   "e1rm": 27.333333333333336,
+   "e1rmHistory": [
+    {
+     "date": "2027-02-03T00:00:00.000Z",
+     "value": 27.333333333333336
+    }
+   ],
+   "outcomes": [
+    "progress"
+   ],
+   "missStreak": 0,
+   "resets": 0,
+   "painFlag": false,
+   "updatedAt": "2027-02-03T00:00:00.000Z"
+  },
+  {
+   "exerciseId": "squat",
+   "origin": {
+    "track": "main",
+    "baseline": {
+     "load": 80,
+     "reps": 5
+    },
+    "at": "2027-02-01T00:00:00.000Z"
+   },
+   "track": "main",
+   "workingLoad": 70,
+   "e1rm": 95.66666666666667,
+   "e1rmHistory": [
+    {
+     "date": "2027-02-01T00:00:00.000Z",
+     "value": 93.33333333333334
+    },
+    {
+     "date": "2027-02-03T00:00:00.000Z",
+     "value": 95.66666666666667
+    }
+   ],
+   "outcomes": [
+    "progress"
+   ],
+   "missStreak": 0,
+   "resets": 0,
+   "painFlag": false,
+   "updatedAt": "2027-02-03T00:00:00.000Z"
+  }
+ ],
+ "reviews": []
+}

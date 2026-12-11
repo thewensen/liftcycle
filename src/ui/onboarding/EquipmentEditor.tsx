@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { Building2, House, ListChecks } from 'lucide-react';
-import { ALL_EQUIPMENT, bodyweightOnly, DEFAULT_EQUIPMENT, EQUIPMENT_GROUPS, HOME_DEFAULT, isMachine, MACHINES, platesFor } from '../../engine';
-import type { Equipment, EquipmentProfile, GymType } from '../../engine';
+import {
+  ALL_EQUIPMENT, BARBELL_PRESETS, bodyweightOnly, DEFAULT_EQUIPMENT, EQUIPMENT_GROUPS, HOME_DEFAULT, HOME_PLATES, isMachine, LB_PLATE_SET, MACHINES,
+  PLATE_CHOICES, plateLabel, plateStock, smallestJump, STANDARD_PLATES,
+} from '../../engine';
+import type { Bars, Equipment, EquipmentProfile, GymType, PlateStock } from '../../engine';
 import { Badge, Button, Card, Notice, OptionGroup, Segmented, Stepper, Toggle } from '../components';
 import { EQUIPMENT_LABEL } from '../copy';
 
@@ -10,15 +13,23 @@ export function equipmentError(eq: EquipmentProfile): string | null {
   if (eq.available.includes('dumbbell') && !eq.dumbbells.custom?.length && eq.dumbbells.max < eq.dumbbells.step) {
     return 'Your heaviest dumbbell must be at least one step.';
   }
+  const plated = eq.available.some((e) => e === 'barbell' || e === 'smith' || e === 'ez_bar' || e === 'hex_bar');
+  if (plated && !eq.plates.length && !eq.microplates) return 'Choose at least one plate size.';
   return null;
 }
 
-const smallestPlate = (eq: EquipmentProfile) => Math.min(...eq.plates);
+/** Pair-count stepper: 1, 2, ... 10, then "enough" (no limit). */
+const ENOUGH = Infinity;
+const stepPairs = (v: number, d: 1 | -1) => (d > 0 ? (v >= 10 ? ENOUGH : v + 1) : v === ENOUGH ? 10 : Math.max(1, v - 1));
+const OTHER_BARS: { key: keyof Bars; label: string; needs: Equipment }[] = [
+  { key: 'ez', label: 'EZ bar', needs: 'ez_bar' }, { key: 'smith', label: 'Smith machine bar', needs: 'smith' }, { key: 'trap', label: 'Trap (hex) bar', needs: 'hex_bar' },
+];
 
 /** Equipment and increments editor (spec 3.1 step 4, mockup onboarding-equipment.html). */
 export function EquipmentEditor({ value, onChange }: { value: EquipmentProfile; onChange: (eq: EquipmentProfile) => void }) {
   const [unevenText, setUnevenText] = useState(value.dumbbells.custom?.join(', ') ?? '');
   const [showUneven, setShowUneven] = useState(!!value.dumbbells.custom?.length);
+  const [showPairs, setShowPairs] = useState(value.plates.some((p) => p.pairs !== undefined));
   const has = (e: Equipment) => value.available.includes(e);
   const set = (patch: Partial<EquipmentProfile>) => onChange({ ...value, ...patch });
   const toggle = (e: Equipment) => set({ available: has(e) ? value.available.filter((x) => x !== e) : [...value.available, e] });
@@ -30,8 +41,13 @@ export function EquipmentEditor({ value, onChange }: { value: EquipmentProfile; 
   const anyMachine = MACHINES.some(has);
   const plated = has('barbell') || has('smith') || has('ez_bar') || has('hex_bar');
   const excludedSummary = [...excludedOther.map((e) => EQUIPMENT_LABEL[e]), ...(missingMachines.length === MACHINES.length ? ['Machines'] : missingMachines.length ? [`${missingMachines.length} machines`] : [])].join(', ');
-  const small = smallestPlate(value);
-  const jump = value.microplates ? 0.5 : small * 2;
+  const jump = smallestJump('bench', value, value.barWeight);
+  const owns = (kg: number) => value.plates.some((p) => Math.abs(p.kg - kg) < 1e-6);
+  const setPlates = (plates: PlateStock[]) => set({ plates: [...plates].sort((a, b) => b.kg - a.kg) });
+  const togglePlate = (kg: number) => setPlates(owns(kg) ? value.plates.filter((p) => Math.abs(p.kg - kg) > 1e-6) : [...value.plates, { kg }]);
+  const setPairs = (kg: number, pairs: number) => setPlates(value.plates.map((p) => (p.kg === kg ? (pairs === ENOUGH ? { kg } : { kg, pairs }) : p)));
+  const lbPlates = value.plates.some((p) => LB_PLATE_SET.some((l) => l.kg === p.kg));
+  const bars: Bars = value.bars ?? { ez: value.barWeight, smith: value.barWeight, trap: value.barWeight };
 
   function pickGym(g: GymType) {
     // A preset brings its own dumbbell list: keep the uneven-list editor in sync with it.
@@ -93,27 +109,55 @@ export function EquipmentEditor({ value, onChange }: { value: EquipmentProfile; 
         </Card>
       )}
 
-      {(plated || has('dumbbell') || has('cable') || anyMachine) && (
-        <Card className="stack-lg">
-          <div className="row between"><h3>Weight steps</h3><Badge tone="go">Typical for AU gyms</Badge></div>
-          {plated && (
-            <div>
-              <p className="lbl">Smallest plates you can load (pair)</p>
-              <div className="pill-row" role="group" aria-label="Smallest plate">
-                {[0.5, 1, 1.25, 2.5, 5].map((p) => (
-                  <button type="button" key={p} className="pl num" aria-pressed={small === p} onClick={() => set({ plates: platesFor(p) })}>{p}</button>
-                ))}
-              </div>
-              <p className="muted mt8">Smallest barbell jump: <b className="num">{jump} kg</b></p>
-              <p className="lbl mt16">Bar weight</p>
-              <Segmented label="Bar weight" value={value.barWeight} onChange={(barWeight) => set({ barWeight })}
-                options={[20, 15, 10].map((v) => ({ value: v, label: `${v} kg` }))} />
-              <label className="check mt12">
-                <input type="checkbox" checked={value.microplates} onChange={(e) => set({ microplates: e.target.checked })} />
-                <span><b style={{ fontSize: 15 }}>I have microplates</b><br /><span className="muted">0.25–0.5 kg plates for small jumps</span></span>
-              </label>
+      {plated && (
+        <Card id="plates" className="stack" aria-label="Plates" data-testid="plates">
+          <h3>Plates</h3>
+          <p className="muted small">Tap the plates you have. We only prescribe weights you can load with them.</p>
+          <div className="pill-row" role="group" aria-label="Plate sizes">
+            {(lbPlates ? LB_PLATE_SET.map((l) => l.kg) : PLATE_CHOICES).map((kg) => (
+              <button type="button" key={kg} className="pl num" aria-pressed={owns(kg)} aria-label={`${plateLabel(kg)} plates`} onClick={() => togglePlate(kg)}>{lbPlates ? plateLabel(kg).replace(' lb', '') : kg}</button>
+            ))}
+          </div>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+            {lbPlates
+              ? <button type="button" className="link" onClick={() => setPlates(plateStock(value.gymType === 'home' ? HOME_PLATES : STANDARD_PLATES))}>Use kg plates</button>
+              : <button type="button" className="link" onClick={() => setPlates(plateStock(LB_PLATE_SET.map((l) => l.kg)))}>My plates are in lb (45, 35, 25, 10, 5, 2.5)</button>}
+          </div>
+          <label className="check">
+            <input type="checkbox" checked={value.microplates} onChange={(e) => set({ microplates: e.target.checked })} />
+            <span><b style={{ fontSize: 15 }}>I have microplates</b><br /><span className="muted">0.25–0.5 kg plates for small jumps</span></span>
+          </label>
+          {!value.plates.length && !value.microplates && <p className="field-error" role="alert">Choose at least one plate size.</p>}
+          <p className="muted">Smallest barbell jump: <b className="num">{jump === null ? '–' : `${jump} kg`}</b></p>
+          <button type="button" className="link" aria-expanded={showPairs} onClick={() => setShowPairs(!showPairs)}>I only have a few pairs of some plates</button>
+          {showPairs && (
+            <div className="stack" data-testid="plate-pairs">
+              {value.plates.map((p) => (
+                <div key={p.kg}>
+                  <p className="lbl">{plateLabel(p.kg)}: pairs</p>
+                  <Stepper label={`${plateLabel(p.kg)} pairs`} unit="pairs" value={p.pairs ?? ENOUGH} min={1} step={stepPairs}
+                    format={(v) => (v === ENOUGH ? 'Enough' : String(v))} onChange={(v) => setPairs(p.kg, v)}
+                    describe={(v) => `${plateLabel(p.kg)}: ${v === ENOUGH ? 'enough' : v} pairs`} />
+                </div>
+              ))}
             </div>
           )}
+          <p className="lbl mt8">Bar weight</p>
+          <Segmented label="Bar weight" value={value.barWeight} onChange={(barWeight) => set({ barWeight })}
+            options={[...BARBELL_PRESETS.map((b) => ({ value: b.kg, label: `${b.label} ${b.kg} kg` })), ...(lbPlates ? [{ value: LB_PLATE_SET[0].kg, label: '45 lb' }] : [{ value: 10, label: '10 kg' }])]} />
+          {OTHER_BARS.filter((b) => has(b.needs)).map((b) => (
+            <div key={b.key}>
+              <p className="lbl">{b.label}</p>
+              <Stepper label={b.label} unit="kg" value={bars[b.key]} min={0.5} step={(v, d) => Math.max(0.5, v + d * 0.5)}
+                onChange={(kg) => set({ bars: { ...bars, [b.key]: kg } })} describe={(v) => `${b.label} ${v} kg`} />
+            </div>
+          ))}
+        </Card>
+      )}
+
+      {(has('dumbbell') || has('cable') || anyMachine) && (
+        <Card className="stack-lg">
+          <div className="row between"><h3>Weight steps</h3><Badge tone="go">Typical for AU gyms</Badge></div>
           {has('dumbbell') && (
             <div>
               <p className="lbl">Dumbbells go up by</p>

@@ -14,7 +14,7 @@ import { Summary } from './ui/session/Summary';
 import type { SummaryData } from './ui/session/Summary';
 import { normaliseDraft } from './ui/session/draft';
 import type { Draft } from './ui/session/draft';
-import { Settings } from './ui/Settings';
+import { openPlateSettings, Settings } from './ui/Settings';
 import { TabBar } from './ui/TabBar';
 import type { Tab } from './ui/TabBar';
 import { Today } from './ui/Today';
@@ -80,6 +80,7 @@ export function App() {
         draft={view.draft} settings={settings}
         onPause={() => { goTab('today'); refresh(); }}
         onFinished={(data) => { setView({ kind: 'summary', data }); refresh(); }}
+        onPlates={() => { openPlateSettings(); goTab('settings'); refresh(); }}
       />
     );
   } else if (view.kind === 'summary') body = <Summary data={view.data} onDone={() => { goTab('today'); refresh(); }} />;

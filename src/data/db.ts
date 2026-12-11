@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie';
-import { DEFAULT_EQUIPMENT, migrateLegacyEquipment, sanitiseEquipment } from '../engine';
+import { LEGACY_DEFAULT_EQUIPMENT, migrateLegacyEquipment, migratePlateInventory, sanitiseEquipment } from '../engine';
 import type { LiftState, LoggedSession, Mesocycle } from '../engine';
 import { inferLightDay } from './backup';
 import type { Review, Snapshot, StoredProfile } from './backup';
@@ -52,7 +52,7 @@ export class LiftCycleDB extends Dexie {
       const kv = tx.table<KV, string>('kv');
       const row = await kv.get('profile');
       const profile = row?.value as StoredProfile | undefined;
-      if (profile && !profile.equipment) await kv.put({ key: 'profile', value: { ...profile, equipment: DEFAULT_EQUIPMENT } });
+      if (profile && !profile.equipment) await kv.put({ key: 'profile', value: { ...profile, equipment: LEGACY_DEFAULT_EQUIPMENT } });
       if (!(await kv.get(SETTINGS_KEY))) await kv.put({ key: SETTINGS_KEY, value: DEFAULT_SETTINGS });
       // v1 logs have no lightDay flag: readiness <= 2 outside a deload was a light day.
       const mesos = await tx.table<Mesocycle, string>('mesocycles').toArray();
@@ -75,6 +75,21 @@ export class LiftCycleDB extends Dexie {
       });
       await tx.table<LoggedSession, string>('logs').toCollection().modify((l) => {
         if (l.equipment) l.equipment = sanitiseEquipment(migrateLegacyEquipment(l.equipment));
+      });
+    });
+    // v4: plate inventory (sizes with optional pair counts) and per-bar weights (EZ, Smith, trap).
+    // The plate list is derived from the old smallest plate plus the gym type's defaults; the other bars
+    // keep the old bar weight, so every load the user could make before is still loadable.
+    this.version(4).stores(STORES).upgrade(async (tx) => {
+      const kv = tx.table<KV, string>('kv');
+      const row = await kv.get('profile');
+      const profile = row?.value as StoredProfile | undefined;
+      if (profile?.equipment) await kv.put({ key: 'profile', value: { ...profile, equipment: sanitiseEquipment(migratePlateInventory(profile.equipment)) } });
+      await tx.table<Mesocycle, string>('mesocycles').toCollection().modify((m) => {
+        if (m.equipmentSnapshot) m.equipmentSnapshot = sanitiseEquipment(migratePlateInventory(m.equipmentSnapshot));
+      });
+      await tx.table<LoggedSession, string>('logs').toCollection().modify((l) => {
+        if (l.equipment) l.equipment = sanitiseEquipment(migratePlateInventory(l.equipment));
       });
     });
   }
