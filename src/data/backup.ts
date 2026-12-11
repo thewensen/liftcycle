@@ -1,7 +1,7 @@
 // Backup file format and merge logic. Pure functions, no storage access.
 import { BACKFILL_SOURCE, DEFAULT_EQUIPMENT, initLiftState, LEGACY_DEFAULT_EQUIPMENT, migrateLegacyEquipment, migratePlateInventory, prescribe, sanitiseEquipment, swapPlanned, updateLiftState } from '../engine';
 import { RUN_SOURCES } from '../engine';
-import type { CycleChange, EquipmentProfile, LiftState, LoggedSession, Mesocycle, PlannedSession, Profile, RunLog, Weakness } from '../engine';
+import type { RunPlan, CycleChange, EquipmentProfile, LiftState, LoggedSession, Mesocycle, PlannedSession, Profile, RunLog, Weakness } from '../engine';
 
 /**
  * v5: run logs (`runs`, Couch-to-5K alongside lifting). Kept apart from lifting logs: they never feed volume, e1RM, progression, weaknesses or replay.
@@ -19,6 +19,8 @@ export const APP_ID = 'liftcycle';
 export interface StoredProfile extends Profile {
   updatedAt: string;
   disclaimerAcceptedAt: string;
+  /** Run schedule and program position (runs per week, run and lifting weekdays, skip/repeat cursor). Optional: absent means the defaults. Travels with the profile in backups, so no schema change. */
+  runPlan?: RunPlan;
 }
 
 export interface Review {

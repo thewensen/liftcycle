@@ -373,3 +373,17 @@ textarea.text-input { min-height: 88px; padding: 12px 14px; resize: vertical; }
 .lockup .lk-ink-s { stroke: currentColor; } .lockup .lk-dim { stroke: currentColor; stroke-opacity: .4; } .lockup .lk-word { fill: currentColor; }
 .lockup .lk-now { stroke: var(--accent); } .lockup .lk-prev { stroke: var(--light); } .lockup .lk-now-f { fill: var(--accent); }
 .lockup-sm { height: 28px; } .about-brand { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+
+/* Week agenda (runs beside lifting) and run progress */
+.agenda { margin: 0; padding: 0; }
+.agenda-row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 0; border-top: 1px solid var(--line); }
+.agenda-row:first-child { border-top: 0; }
+.agenda-row.today .agenda-day b { color: var(--accent); }
+.agenda-day { width: 64px; flex: none; display: flex; flex-direction: column; line-height: 1.2; }
+.agenda-items { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.agenda-items .badge { white-space: normal; }
+.stat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.stat-grid .stat { background: var(--surface-2); border-radius: var(--r-sm); padding: 12px; }
+.stat-grid .stat b { display: block; font: 700 22px/1.2 var(--font-num); }
+.chart .rbar { fill: var(--c1); } .chart .rbar.now { fill: var(--accent); } .chart .rbar.sel { stroke: var(--text); stroke-width: 2; }
+.chart .rbar.empty { fill: var(--surface-3); }

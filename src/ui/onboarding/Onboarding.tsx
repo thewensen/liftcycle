@@ -231,7 +231,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
                 }} />
               </label>
               {ilError && <Notice tone="danger" title="Couldn't import that file" role="alert">{ilError}</Notice>}
-              {il && (il.preview.sessions ? <IronLedgerPreview p={il.preview} /> : <p className="muted">No workouts found in this file.</p>)}
+              {il && (il.preview.sessions || il.preview.runs.count ? <IronLedgerPreview p={il.preview} /> : <p className="muted">No workouts found in this file.</p>)}
             </Card>
           )}
           {mode === 'test' && <Notice tone="info" title="Your first sessions find your level">Each lift starts light and climbs as you report reps left honestly. Use safety bars or a spotter on heavy sets.</Notice>}

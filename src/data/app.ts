@@ -2,17 +2,17 @@
 import {
   ALL_GROUPS, BACKFILL_SOURCE, backfillCandidates, backfillMarker, blendParams, canDo, currentWeek, gapSessions, matchBackfill, weekStartIso, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
   missingFor, suggestedPriorities, weekVolume, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, substitute, swapPlanned, updateLiftState,
-  nextProgramRun, structureError,
+  advanceRun, nextProgramRun, normaliseRunPlan, repeatWeekRef, structureError,
 } from '../engine';
 import type {
   CycleChange, Equipment, EquipmentProfile, Goals, LiftState, MuscleGroup, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
-  BackfillMatch, RunClock, RunLog, RunProgramRef, RunStructure, Track, Weakness,
+  BackfillMatch, RunClock, RunLog, RunPlan, RunProgramRef, RunStructure, Track, Weakness,
 } from '../engine';
 import { getEquipment, mergeSnapshots, replayLiftStates } from './backup';
 import type { MergeSummary, Review, StoredProfile } from './backup';
 import { DEFAULT_SETTINGS, DRAFT_KEY, readSnapshot, RUN_DRAFT_KEY, SETTINGS_KEY, writeSnapshot } from './db';
-import { convertIronLedger, parseIronLedger, resolveImport } from './importers/ironLedger';
-import type { ImportResolution, IronLedgerImport } from './importers/ironLedger';
+import { convertIronLedger, parseIronLedger, resolveImport, resolveRuns } from './importers/ironLedger';
+import type { ImportResolution, IronLedgerImport, RunImportCounts } from './importers/ironLedger';
 import type { LiftCycleDB, Settings } from './db';
 
 export { DRAFT_KEY, getEquipment };
@@ -443,13 +443,23 @@ export async function previewIronLedgerAgainst(db: LiftCycleDB, imp: IronLedgerI
   return resolveImport(await readSnapshot(db), imp, new Date().toISOString()).counts;
 }
 
+/** What importing would do to run logs: new, updated by a newer export, unchanged, skipped (older than what is stored). */
+export async function previewIronLedgerRuns(db: LiftCycleDB, imp: IronLedgerImport): Promise<RunImportCounts> {
+  return resolveRuns(await db.runs.toArray(), imp.runs, new Date().toISOString()).counts;
+}
+
 /**
  * Merge imported history into local data (never replaces). Lift states are recomputed by the normal
  * replay, so imported history goes through the same caps and override rules as logged sessions.
  */
-export async function applyIronLedger(db: LiftCycleDB, imp: IronLedgerImport, now: string): Promise<MergeSummary> {
-  if (!imp.meso) return { added: 0, updated: 0, unchanged: 0, archivedPlans: 0 };
+export async function applyIronLedger(db: LiftCycleDB, imp: IronLedgerImport, now: string): Promise<MergeSummary & { runs: RunImportCounts }> {
   const local = await readSnapshot(db);
+  // Runs go straight to their own table: a runs-only file never touches lifting data, lift states or replay.
+  const { runs, counts: runCounts } = resolveRuns(local.runs ?? [], imp.runs, now);
+  if (!imp.meso) {
+    if (runs.length) await db.runs.bulkPut(runs);
+    return { added: 0, updated: 0, unchanged: 0, archivedPlans: 0, runs: runCounts };
+  }
   // Per lift keep whichever origin is earlier (local baseline or imported first workout); replay then
   // runs every log, local and imported, from that origin. Local sessions before the import survive.
   const byId = new Map(local.lifts.map((l) => [l.exerciseId, l]));
@@ -460,9 +470,9 @@ export async function applyIronLedger(db: LiftCycleDB, imp: IronLedgerImport, no
   });
   // Session by session: older sources never overwrite newer ones, and stored sets are never removed.
   const { logs, meso } = resolveImport(local, imp, now);
-  const { result, summary } = mergeSnapshots(local, { profile: null, mesocycles: meso ? [meso] : [], logs, lifts, reviews: [] });
+  const { result, summary } = mergeSnapshots(local, { profile: null, mesocycles: meso ? [meso] : [], logs, lifts, reviews: [], runs });
   await writeSnapshot(db, result);
-  return summary;
+  return { ...summary, runs: runCounts };
 }
 
 // ---- Equipment substitutions: explain and restore ----
@@ -726,8 +736,35 @@ export async function listRuns(db: LiftCycleDB): Promise<RunLog[]> {
 
 /** The next program run after the latest one logged (week 1 run 1 when there are none). */
 export async function nextRun(db: LiftCycleDB): Promise<RunProgramRef> {
-  return nextProgramRun(await db.runs.toArray());
+  return nextProgramRun(await db.runs.toArray(), (await getRunPlan(db)).cursor);
 }
+
+/** The run schedule and program position (defaults when never set). */
+export async function getRunPlan(db: LiftCycleDB): Promise<RunPlan> {
+  return normaliseRunPlan((await getProfile(db))?.runPlan);
+}
+
+/** Save the run schedule (stored on the profile, so backups carry it). Returns null before onboarding. */
+export async function saveRunPlan(db: LiftCycleDB, plan: RunPlan, now: string): Promise<RunPlan | null> {
+  const p = await getProfile(db);
+  if (!p) return null;
+  const runPlan = normaliseRunPlan(plan);
+  await db.kv.put({ key: 'profile', value: { ...p, runPlan, updatedAt: now } });
+  return runPlan;
+}
+
+async function moveRunCursor(db: LiftCycleDB, to: (next: RunProgramRef) => RunProgramRef, now: string): Promise<RunProgramRef> {
+  const plan = await getRunPlan(db);
+  const ref = to(await nextRun(db));
+  await saveRunPlan(db, { ...plan, cursor: { ref, at: now } }, now);
+  return ref;
+}
+
+/** Skip the next program run: the one after it becomes next. Nothing is logged; the skipped run just doesn't happen. */
+export const skipRun = (db: LiftCycleDB, now: string) => moveRunCursor(db, advanceRun, now);
+
+/** Repeat a week: back to run 1 of the week just finished (or the week in progress). Logged runs stay. */
+export const repeatRunWeek = (db: LiftCycleDB, now: string) => moveRunCursor(db, repeatWeekRef, now);
 
 export type RunSaveResult = { ok: true; run: RunLog } | { ok: false; message: string };
 

@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react';
-import { Footprints, History, Play, Plus } from 'lucide-react';
-import { describeBlocks, programRun, PROGRAM_WEEKS, RUNS_PER_WEEK, totalSecs } from '../../engine';
+import { CalendarClock, FastForward, Footprints, History, Play, Plus, Repeat } from 'lucide-react';
+import { describeBlocks, nextRunDay, programRun, PROGRAM_WEEKS, repeatWeekRef, totalSecs, weeksDone, WEEKDAY_SHORT } from '../../engine';
 import type { RunLog, RunProgramRef } from '../../engine';
-import { deleteRun, getRunDraft, listRuns, nextRun, restoreRun, saveRun } from '../../data/app';
+import { deleteRun, getRunDraft, listRuns, nextRun, repeatRunWeek, restoreRun, saveRun, saveRunPlan, skipRun } from '../../data/app';
 import type { RunDraft } from '../../data/app';
 import { db } from '../../data/instance';
 import { Button, CadenceRing, Card, Sheet, Skeleton, useToast } from '../components';
 import type { RingState } from '../components';
-import { fmtClock, fmtDate, uid } from '../util';
-import { minsText, PastRunForm, parseKm, programLabel, structureText, toRunLog } from './RunForms';
+import { fmtClock, fmtDate, fmtDay, uid } from '../util';
+import { minsText, PastRunForm, parseKm, programLabel, structureText, toRunLog, unverifiedNote } from './RunForms';
+import { nudgeText, RunScheduleSheet } from './RunSchedule';
+import { useRunPlan } from './useRunPlan';
+import type { RunPlanState } from './useRunPlan';
 import type { RunFormValue } from './RunForms';
 
 /** A new run draft (not started) for a program run. */
@@ -29,9 +32,12 @@ export function useRuns(deps: unknown[] = []) {
 /** Today card: "Next run: Week 1 · Run 2", or resume a run in progress. */
 export function NextRunCard({ onOpen }: { onOpen: (d: RunDraft) => void }) {
   const { state } = useRuns();
+  const { state: ps } = useRunPlan();
   if (!state) return null;
   const { next, draft } = state;
   const s = programRun(next.week, next.run);
+  const when = ps ? nextRunDay({ today: ps.today, runDays: ps.runDays, runsPerWeek: ps.plan.runsPerWeek, runDates: ps.runDates }) : null;
+  const whenText = when ? (when.daysAway === 0 ? 'Today' : when.daysAway === 1 ? 'Tomorrow' : fmtDay(when.date)) : null;
   return (
     <Card className="mt12 run-card" aria-label="Next run" data-testid="next-run-card">
       <div className="row">
@@ -44,9 +50,10 @@ export function NextRunCard({ onOpen }: { onOpen: (d: RunDraft) => void }) {
             </>
           ) : (
             <>
-              <p className="eyebrow">Next run</p>
+              <p className="eyebrow" data-testid="next-run-when">Next run{whenText ? ` · ${whenText}` : ''}</p>
               <h3 className="num">{programLabel(next)}</h3>
               <p className="muted small num">{minsText(totalSecs(s))} · {describeBlocks(s)}</p>
+              {unverifiedNote(next.week) && <p className="muted small">{unverifiedNote(next.week)}</p>}
             </>
           )}
         </div>
@@ -56,9 +63,9 @@ export function NextRunCard({ onOpen }: { onOpen: (d: RunDraft) => void }) {
   );
 }
 
-function programRing(runs: RunLog[], next: RunProgramRef) {
-  const done = (w: number) => Array.from({ length: RUNS_PER_WEEK }, (_, i) => i + 1).every((r) => runs.some((x) => x.planned?.week === w && x.planned.run === r));
-  const states: RingState[] = Array.from({ length: PROGRAM_WEEKS }, (_, i) => (done(i + 1) ? 'done' : i + 1 === next.week ? 'now' : 'todo'));
+export function programRing(runs: RunLog[], next: RunProgramRef) {
+  const done = weeksDone(runs);
+  const states: RingState[] = Array.from({ length: PROGRAM_WEEKS }, (_, i) => (done[i] ? 'done' : i + 1 === next.week ? 'now' : 'todo'));
   return { states, label: `Couch-to-5K week ${next.week} of ${PROGRAM_WEEKS}.` };
 }
 
@@ -79,6 +86,9 @@ export function Runs({ onOpen }: { onOpen: (d: RunDraft) => void }) {
   const { state, reload } = useRuns();
   const [sheet, setSheet] = useState<{ id: string; value: RunFormValue; source: RunLog['source']; existing?: RunLog } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [scheduling, setScheduling] = useState(false);
+  const { state: ps, reload: reloadPlan } = useRunPlan();
+  const refresh = () => { reload(); reloadPlan(); };
   if (!state) return <main className="app"><Skeleton /></main>;
   const { runs, next, draft } = state;
   const s = programRun(next.week, next.run);
@@ -123,12 +133,14 @@ export function Runs({ onOpen }: { onOpen: (d: RunDraft) => void }) {
               <p className="eyebrow">Next run</p>
               <h2 className="num">{programLabel(next)}</h2>
               <p className="muted small num">{minsText(totalSecs(s))} · {describeBlocks(s)}</p>
+              {unverifiedNote(next.week) && <p className="muted small" data-testid="unverified-note">{unverifiedNote(next.week)}</p>}
             </div>
           </div>
           <Button variant="primary" size="lg" block className="mt16" icon={<Play aria-hidden />} onClick={() => onOpen(newRunDraft(next))}>Start run</Button>
         </Card>
       )}
       <Button block className="mt12" icon={<Plus aria-hidden />} onClick={() => { setError(null); setSheet({ id: uid(), value: blankPast(next), source: 'manual' }); }}>Log a past run</Button>
+      {ps && <ScheduleCard ps={ps} onEdit={() => setScheduling(true)} onChanged={refresh} />}
 
       <h2 className="group-title">History</h2>
       {week.length > 0 && <p className="muted num" data-testid="runs-week">This week: {week.length} run{week.length > 1 ? 's' : ''} · {minsText(week.reduce((a, r) => a + r.durationSecs, 0))}{km > 0 ? ` · ${km.toLocaleString('en-AU', { maximumFractionDigits: 1 })} km` : ''}</p>}
@@ -156,6 +168,7 @@ export function Runs({ onOpen }: { onOpen: (d: RunDraft) => void }) {
       )}
       <p className="muted small mt16">Runs are kept apart from your lifting: they don't change your weights, sets or plan.</p>
 
+      {scheduling && ps && <RunScheduleSheet state={ps} onClose={() => setScheduling(false)} onSaved={() => { setScheduling(false); refresh(); }} />}
       {sheet && (
         <Sheet title={sheet.existing ? 'Edit run' : 'Log a past run'} onClose={() => setSheet(null)} actions={<>
           {error && <p className="field-error" role="alert">{error}</p>}
@@ -166,5 +179,34 @@ export function Runs({ onOpen }: { onOpen: (d: RunDraft) => void }) {
         </Sheet>
       )}
     </main>
+  );
+}
+
+/** Schedule, next day and the program controls: skip a run, repeat a week. */
+function ScheduleCard({ ps, onEdit, onChanged }: { ps: RunPlanState; onEdit: () => void; onChanged: () => void }) {
+  const toast = useToast();
+  const when = nextRunDay({ today: ps.today, runDays: ps.runDays, runsPerWeek: ps.plan.runsPerWeek, runDates: ps.runDates });
+  const repeatTo = repeatWeekRef(ps.next).week;
+  const act = async (fn: typeof skipRun, done: (p: typeof ps.next) => string) => {
+    const before = ps.plan;
+    const ref = await fn(db, new Date().toISOString());
+    onChanged();
+    toast({ message: done(ref), undo: async () => { await saveRunPlan(db, before, new Date().toISOString()); onChanged(); } });
+  };
+  return (
+    <Card className="mt12" aria-label="Run schedule" data-testid="run-schedule">
+      <div className="row between">
+        <h3>Schedule</h3>
+        <button type="button" className="link" onClick={onEdit}><CalendarClock size={18} aria-hidden />Edit schedule</button>
+      </div>
+      <p className="num mt8" data-testid="schedule-summary">{ps.plan.runsPerWeek} run{ps.plan.runsPerWeek > 1 ? 's' : ''} a week · {[...ps.runDays].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => WEEKDAY_SHORT[d]).join(', ')}</p>
+      {when && <p className="muted small num">Next planned: {when.daysAway === 0 ? 'today' : fmtDay(when.date)}</p>}
+      {ps.nudges.map((n) => <p key={n.day} className="muted small mt8" data-testid="run-nudge">{nudgeText(n)}</p>)}
+      <div className="row mt12" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <Button size="sm" icon={<FastForward size={18} aria-hidden />} onClick={() => act(skipRun, (r) => `Skipped. Next is ${programLabel(r)}.`)}>Skip this run</Button>
+        <Button size="sm" icon={<Repeat size={18} aria-hidden />} onClick={() => act(repeatRunWeek, (r) => `Repeating week ${r.week}. Next is ${programLabel(r)}.`)}>Repeat week {repeatTo}</Button>
+      </div>
+      <p className="muted small mt8">Runs move you on by themselves as you log them. Skip or repeat only changes where you are in the program.</p>
+    </Card>
   );
 }

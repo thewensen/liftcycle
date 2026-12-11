@@ -10,6 +10,9 @@ import { Radar } from './charts/Radar';
 import { VolumeBars, muscleName } from './charts/VolumeBars';
 import { Badge, Button, Card, EmptyState, Notice, Segmented, Sheet, Skeleton, useToast } from './components';
 import { fmtShort, useUnits } from './util';
+import { RunProgress } from './runs/RunProgress';
+import { listRuns, nextRun } from '../data/app';
+import type { RunLog, RunProgramRef } from '../engine';
 
 const SHORT: Record<string, string> = { squat: 'Squat', bench: 'Bench', deadlift: 'Deadlift', ohp: 'OHP', row: 'Row' };
 const DAY = 86400000;
@@ -27,14 +30,20 @@ export function Progress({ onGoToday }: { onGoToday: () => void }) {
   const [range, setRange] = useState<'week' | 'avg4'>('week');
   const [tables, setTables] = useState<Record<string, boolean>>({});
   const [open, setOpen] = useState<LoggedSession | null>(null);
+  const [runs, setRuns] = useState<RunLog[]>([]);
+  const [nextR, setNextR] = useState<RunProgramRef>({ program: 'c25k', week: 1, run: 1 });
 
   async function load() {
     const [l, g, m, p, a] = await Promise.all([db.lifts.toArray(), getAllLogs(db), db.mesocycles.toArray(), getProfile(db), getActiveMeso(db)]);
     setLifts(l); setLogs(g); setMesos(m); setProfile(p); setActive(a);
+    setRuns(await listRuns(db)); setNextR(await nextRun(db));
   }
   useEffect(() => { load(); }, []);
 
   if (!lifts) return <main className="app"><h1>Progress</h1><Skeleton blocks={[48, 220, 260]} /></main>;
+  if (!logs.length && runs.length) {
+    return <main className="app"><h1>Progress</h1><RunProgress runs={runs} next={nextR} /><p className="muted mt16">Your lifting progress appears here once you log a session.</p></main>;
+  }
   if (!logs.length) {
     return <main className="app"><h1>Progress</h1><EmptyState icon={<LineIcon aria-hidden />} title="Log your first session to see progress here" action={<Button variant="primary" onClick={onGoToday}>Go to Today</Button>} /></main>;
   }
@@ -127,6 +136,8 @@ export function Progress({ onGoToday }: { onGoToday: () => void }) {
         ) : <Radar data={vol} target={target[0]} />}
         <button type="button" className="link" onClick={() => toggle('radar')}>{tables.radar ? 'Show as chart' : 'Show as list'}</button>
       </Card>
+
+      {runs.length > 0 && <RunProgress runs={runs} next={nextR} />}
 
       {prs.length > 0 && (
         <section className="mt24">

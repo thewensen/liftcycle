@@ -31,6 +31,14 @@ export const kg = (n: number) => `${trim(n)} kg`;
 
 export const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
 export const fmtShort = (iso: string) => new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
+/** Local calendar day of a date or ISO time, as YYYY-MM-DD. */
+export function localDay(d: string | Date): string {
+  const x = new Date(d);
+  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+}
+/** "Sat 12 Dec" for a YYYY-MM-DD day. */
+export const fmtDay = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+
 export const fmtClock = (secs: number) => `${Math.floor(Math.max(0, secs) / 60)}:${String(Math.max(0, Math.round(secs)) % 60).padStart(2, '0')}`;
 
 export function daysAgo(iso: string, now = new Date()): string {
