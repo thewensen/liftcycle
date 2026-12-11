@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EMPTY_ADJUSTMENTS, generateMesocycle, initLiftState, MAX_EXTRA_REPS, normaliseGoals, planRationale, prescribe } from '../engine';
-import { explain, extraRepsNote, goalBlend, phaseName, setsReps } from './copy';
+import { explain, extraRepsNote, goalBlend, goUpHint, phaseName, setsReps } from './copy';
 
 describe('copy', () => {
   it('rewrites every engine reason a plan produces into a sentence', () => {
@@ -26,7 +26,9 @@ describe('copy', () => {
     const meso = { model: 'dup' as const, weeks: 5, sessions: [{ week: 5, deload: true }, { week: 1, deload: false }] as never };
     expect([1, 2, 3, 4, 5].map((w) => phaseName(meso, w))).toEqual(['Building', 'Building', 'Heavier', 'Peak', 'Deload']);
     expect(setsReps({ sets: 3, reps: 10, repMin: 10, repMax: 12, scheme: 'dp' })).toBe('3 × 10–12');
-    expect(setsReps({ sets: 3, reps: 7, repMin: 6, repMax: 8, scheme: 'dup' })).toBe('3 × 7');
+    expect(setsReps({ sets: 3, reps: 6, repMin: 6, repMax: 8, scheme: 'dup' })).toBe('3 × 6–8');
+    expect(setsReps({ sets: 3, reps: 3, repMin: 3, repMax: 5, scheme: 'lp' })).toBe('3 × 3–5');
+    expect(setsReps({ sets: 3, reps: 8, repMin: 6, repMax: 8, scheme: 'dup' })).toBe('3 × 8'); // capped lift holding at the top
   });
 });
 
@@ -59,5 +61,30 @@ describe('plan rationale (bug 5)', () => {
     expect(r.emphasis.find((e) => e.group === 'shoulders')!.why).toMatch(/below target last cycle/);
     expect(r.deloadWeek).toBe(meso.sessions.find((s) => s.deload)!.week);
     expect(r.rampWeek).not.toBeNull();
+  });
+});
+
+describe('rep ranges in the UI copy', () => {
+  it('every prescription of every goal shows a range and a hint to go up', () => {
+    for (const goals of [{ hyp: 1 }, { str: 1 }, { fit: 1 }, { fat: 1 }, { hyp: 0.5, str: 0.5 }]) {
+      for (const track of ['novice', 'main'] as const) {
+        const meso = generateMesocycle({
+          id: 'm', index: 1, goals: normaliseGoals(goals), daysPerWeek: 4, liftTracks: {}, defaultTrack: track,
+          adjustments: EMPTY_ADJUSTMENTS, liftStates: [], now: '2027-01-01',
+        });
+        for (const e of meso.sessions[0].exercises) {
+          const rx = prescribe(e, initLiftState(e.exerciseId, track, { load: 60, reps: 5 }, 'x'));
+          expect(setsReps(rx), `${JSON.stringify(goals)} ${e.exerciseId}`).toMatch(/^\d+ × \d+–\d+$/);
+          expect(goUpHint(rx)).toMatch(new RegExp(`^Hit ${rx.repMax} on every set`));
+        }
+      }
+    }
+  });
+  it('no hint on a deload or a pain-flagged lift', () => {
+    const plan = { exerciseId: 'curl', scheme: 'dp' as const, sets: 3, repMin: 10, repMax: 15, targetRir: 1, reasons: [] };
+    const s = initLiftState('curl', 'main', { load: 12, reps: 10 }, 'x');
+    expect(goUpHint(prescribe(plan, s, { deload: true }))).toBeNull();
+    expect(goUpHint(prescribe(plan, { ...s, painFlag: true }))).toBeNull();
+    expect(goUpHint(prescribe(plan, s))).toBe('Hit 15 on every set to go up');
   });
 });

@@ -7,7 +7,7 @@ import backupV3 from './fixtures/backup-v3.json?raw';
 import ironLedgerFixture from './importers/fixtures/iron-ledger-export.json?raw';
 import { recentBest } from './importers/ironLedger';
 import { DEFAULT_SETTINGS, DRAFT_KEY, getMeta, LiftCycleDB, readSnapshot, setMeta, SETTINGS_KEY, writeSnapshot } from './db';
-import { BackupError, logsToCsv, mergeSnapshots, parseBackup, SCHEMA_VERSION, toBackup } from './backup';
+import { BackupError, logsToCsv, mergeSnapshots, parseBackup, replayLiftStates, SCHEMA_VERSION, toBackup } from './backup';
 import type { Snapshot } from './backup';
 import {
   acceptReview, applyRebuild, isPlanStale, previewRebuild, updateProfile, weaknessesFromImport, equipmentSwaps, restoreEquipmentSwap, applyIronLedger, previewIronLedgerAgainst, readIronLedger, baselineLifts, completeSession, deleteLog, draftReview, findPRs, finishDraft, lastLoads, prescribeCycle,
@@ -39,7 +39,7 @@ async function runCycle(db: LiftCycleDB, start: number) {
     const session = nextPlannedSession(meso, await getLogs(db, meso.id));
     if (!session) return d;
     const rx = await prescribeSession(db, session, { now: day(d) });
-    const sets = rx.flatMap((p) => Array.from({ length: p.sets }, () => ({ exerciseId: p.exerciseId, load: p.load, reps: p.scheme === 'dp' ? p.repMax : p.reps, rir: p.targetRir })));
+    const sets = rx.flatMap((p) => Array.from({ length: p.sets }, () => ({ exerciseId: p.exerciseId, load: p.load, reps: p.repMax, rir: p.targetRir })));
     await completeSession(db, { id: `log-${session.id}`, meso, session, prescriptions: rx, sets, now: day(d) });
     d += 2;
   }
@@ -1274,3 +1274,91 @@ describe('warm-ups never count as work (data layer)', () => {
     expect((await getSettings(db)).generalWarmup).toBe(false);
   });
 });
+
+describe('rep ranges: old plans and replay', () => {
+  /** An active novice plan rewritten to the pre-range shape: main lifts with one fixed target (5–5, or `reps` only). */
+  async function legacyDb() {
+    const db = await setup(2);
+    const meso = (await getActiveMeso(db))!;
+    const sessions = meso.sessions.map((s) => ({
+      ...s,
+      exercises: s.exercises.map((e) => {
+        if (e.scheme !== 'lp') return e;
+        if (e.exerciseId === 'bench') {
+          const { repMin: _a, repMax: _b, ...rest } = e;
+          return { ...rest, reps: 5 } as unknown as typeof e; // `reps` only
+        }
+        return { ...e, repMin: 5, repMax: 5 };
+      }),
+    }));
+    await db.mesocycles.put({ ...meso, sessions, engineVersion: '1.4.0' });
+    return db;
+  }
+  /** Log every session of the cycle with a mix of in-range, top and below-range sets. */
+  async function train(db: LiftCycleDB) {
+    for (let i = 0; i < 8; i++) {
+      const meso = (await getActiveMeso(db))!;
+      const session = nextPlannedSession(meso, await getLogs(db, meso.id));
+      if (!session) break;
+      const rx = await prescribeSession(db, session, { now: day(1 + i * 2) });
+      const reps = (p: (typeof rx)[number], k: number) => (i % 3 === 2 ? p.repMin - 1 : i % 3 === 1 ? p.repMax : Math.min(p.repMax, p.repMin + k));
+      const sets = rx.flatMap((p) => Array.from({ length: p.sets }, (_, k) => ({ exerciseId: p.exerciseId, load: p.load, reps: reps(p, k), rir: p.targetRir })));
+      await completeSession(db, { id: `rr-${i}`, meso, session, prescriptions: rx, sets, now: day(1 + i * 2) });
+    }
+  }
+
+  it('an old plan with fixed targets prescribes a range and still prescribes loads', async () => {
+    const db = await legacyDb();
+    const meso = (await getActiveMeso(db))!;
+    const rx = await prescribeSession(db, meso.sessions[0], { now: day(1) });
+    for (const p of rx) {
+      expect(p.repMax - p.repMin, p.exerciseId).toBeGreaterThanOrEqual(2);
+      expect(Number.isFinite(p.load)).toBe(true);
+    }
+    expect(rx.find((p) => p.exerciseId === 'squat')).toMatchObject({ repMin: 3, repMax: 5 });
+    expect(rx.find((p) => p.exerciseId === 'bench')).toMatchObject({ repMin: 3, repMax: 5 });
+    const all = await prescribeCycle(db, meso, day(1));
+    expect(Object.values(all).flat().every((p) => p.repMax > p.repMin)).toBe(true);
+  });
+
+  it('replay equals the live run, for old and new plans', async () => {
+    for (const make of [legacyDb, () => setup(24), () => setup(2)]) {
+      const db = await make();
+      await train(db);
+      const snap = await readSnapshot(db);
+      const replayed = replayLiftStates(snap.lifts, snap.logs, snap.mesocycles, snap.profile);
+      const strip = (xs: typeof snap.lifts) => [...xs].map(({ updatedAt: _u, ...l }) => l).sort((x, y) => (x.exerciseId < y.exerciseId ? -1 : 1));
+      expect(strip(replayed)).toEqual(strip(snap.lifts));
+    }
+  });
+
+  it('an old plan survives backup export/import, merge and Rebuild plan', async () => {
+    const db = await legacyDb();
+    await train(db);
+    const snap = await readSnapshot(db);
+    // Backup round trip.
+    const file = parseBackup(JSON.stringify(toBackup(snap, day(30))));
+    const db2 = freshDb();
+    await writeSnapshot(db2, file);
+    expect(sortLifts((await readSnapshot(db2)).lifts)).toEqual(sortLifts(snap.lifts));
+    // Merge with a copy that has fewer logs: replay reaches the same states.
+    const partial = { ...snap, logs: snap.logs.slice(0, 2) };
+    const { result } = mergeSnapshots(partial, snap);
+    const strip = (xs: typeof snap.lifts) => sortLifts(xs).map(({ updatedAt: _u, ...l }) => l);
+    expect(strip(result.lifts)).toEqual(strip(snap.lifts));
+    // Rebuild: the remaining sessions get new-style ranges; logged ones and lift states are kept.
+    const r = await previewRebuild(db, day(31));
+    if (!r.ok) throw new Error(r.reason);
+    await applyRebuild(db, r.preview);
+    const meso = (await getActiveMeso(db))!;
+    const logged = new Set((await getLogs(db, meso.id)).map((l) => l.plannedSessionId));
+    for (const s of meso.sessions.filter((x) => !logged.has(x.id))) for (const e of s.exercises) expect(e.repMax - e.repMin).toBeGreaterThanOrEqual(2);
+    expect(sortLifts((await readSnapshot(db)).lifts)).toEqual(sortLifts(snap.lifts));
+    const after = await readSnapshot(db);
+    expect(strip(replayLiftStates(after.lifts, after.logs, after.mesocycles, after.profile))).toEqual(strip(after.lifts));
+  });
+});
+
+function sortLifts<T extends { exerciseId: string }>(xs: T[]): T[] {
+  return [...xs].sort((x, y) => (x.exerciseId < y.exerciseId ? -1 : 1));
+}

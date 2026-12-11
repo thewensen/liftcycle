@@ -42,7 +42,9 @@ export interface Draft extends SessionDraftRef {
 export function entriesFor(p: Prescription): SetEntry[] {
   return Array.from({ length: p.sets }, () => ({
     exerciseId: p.exerciseId, target: p.load, targetReps: p.reps, load: p.load,
-    reps: p.scheme === 'dp' ? p.repMax : p.reps, rir: p.targetRir, done: false,
+    // Prefill at the bottom of the range, or last time's reps at this load (startReps). Drafts saved
+    // before rep ranges have no startReps.
+    reps: p.startReps ?? (p.scheme === 'dp' ? p.repMax : p.reps), rir: p.targetRir, done: false,
   }));
 }
 

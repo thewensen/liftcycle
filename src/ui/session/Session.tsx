@@ -9,7 +9,7 @@ import type { Settings } from '../../data/db';
 import { setMeta } from '../../data/db';
 import { db } from '../../data/instance';
 import { Badge, Button, Card, ExerciseInfoButton, ExerciseInfoSheet, Notice, OutgrownHint, Sheet, useToast } from '../components';
-import { explain, extraRepsNote, repsText } from '../copy';
+import { explain, extraRepsNote, goUpHint, repsText, setsReps } from '../copy';
 import { uid, useUnits } from '../util';
 import { Dock } from './Dock';
 import type { DockValue } from './Dock';
@@ -253,6 +253,7 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
   const exclude = useMemo(() => rx.map((x) => x.exerciseId), [rx]);
   const effort = p.targetRir >= 4 ? '4+ left' : `${p.targetRir} left`;
   const repsLabel = repsText(p);
+  const hint = goUpHint(p);
 
   return (
     <>
@@ -318,6 +319,7 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
             <div><small>Reps</small><b>{repsLabel}</b></div>
             <div><small>Effort</small><b>{effort}</b></div>
           </div>
+          {hint && <p className="muted small mt8">{hint}</p>}
           <details className="why-box mt8">
             <summary><Info size={18} aria-hidden />{bodyweight ? 'Why these reps?' : `Why ${u.fmt(p.load)}?`}</summary>
             <ul className="muted" style={{ margin: 0, paddingLeft: 18 }}>{p.reasons.map((r) => <li key={r}>{explain(r)}</li>)}</ul>
@@ -349,7 +351,7 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
           <h3>Sets</h3>
           <div className="sets num">
             {idxs.map((i, k) => (
-              <SetRow key={i} n={k + 1} e={draft.entries[i]} current={i === nextIdx && edit === null} editing={edit === i} bodyweight={bodyweight}
+              <SetRow key={i} n={k + 1} e={draft.entries[i]} range={repsLabel} current={i === nextIdx && edit === null} editing={edit === i} bodyweight={bodyweight}
                 onEdit={() => setEdit(edit === i ? null : i)} onDelete={() => deleteSet(i)} />
             ))}
           </div>
@@ -368,6 +370,7 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
           onAdjust={(s) => update((d) => ({ ...d, restEndsAt: new Date(Math.max(Date.now(), Date.parse(d.restEndsAt!) + s * 1000)).toISOString() }))} />
       ) : active !== undefined && eq ? (
         <Dock exerciseId={p.exerciseId} eq={eq} value={dock} onChange={setDock} onLog={() => logSet()}
+          note={`${setsReps(p)}${hint ? ` · ${hint}` : ''}`}
           label={edit !== null ? `Update set ${setNo}` : `Log set ${setNo}`}
           extra={edit !== null ? <Button block className="mt8" style={{ marginBottom: 8 }} onClick={() => setEdit(null)}>Cancel edit</Button> : undefined} />
       ) : null}

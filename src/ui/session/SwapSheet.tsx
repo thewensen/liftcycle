@@ -58,7 +58,8 @@ export function SwapSheet({ planned, eq, exclude, opts, onPick, onClose, cycleOn
         <ul className="list mt8">
           {alts.map((p, i) => {
             const ex = getExercise(p.exerciseId);
-            const load = ex.loadType === 'bodyweight' || ex.loadType === 'band' ? setsReps(p) : ex.loadType === 'dumbbell' ? `start ${u.fmt(p.load)} each` : ex.loadType === 'kettlebell' ? `start ${u.fmt(p.load)} kettlebell` : `start ${u.fmt(p.load)}`;
+            const start = ex.loadType === 'bodyweight' || ex.loadType === 'band' ? null : ex.loadType === 'dumbbell' ? `start ${u.fmt(p.load)} each` : ex.loadType === 'kettlebell' ? `start ${u.fmt(p.load)} kettlebell` : `start ${u.fmt(p.load)}`;
+            const load = start ? `${setsReps(p)}, ${start}` : setsReps(p);
             return (
               <li key={p.exerciseId} className="row" style={{ minHeight: 64, padding: '8px 0' }}>
                 <div className="grow"><b>{ex.name}</b><br /><span className="muted num">{LOAD_TYPE_LABEL[ex.loadType]} · {load}</span></div>

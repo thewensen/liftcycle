@@ -61,14 +61,14 @@ describe('buildDays', () => {
 });
 
 describe('generateMesocycle', () => {
-  it('novice: 4 weeks of LP 3x5 on main lifts, DP accessories, no deload', () => {
+  it('novice: 4 weeks of LP with a rep range on main lifts, DP accessories, no deload', () => {
     const m = gen({ defaultTrack: 'novice' });
     expect(m.model).toBe('lp');
     expect(m.weeks).toBe(4);
     expect(m.sessions).toHaveLength(12);
     expect(m.sessions.some((s) => s.deload)).toBe(false);
     const sq = m.sessions[0].exercises.find((e) => e.exerciseId === 'squat')!;
-    expect(sq).toMatchObject({ scheme: 'lp', sets: 3, repMin: 5, repMax: 5 });
+    expect(sq).toMatchObject({ scheme: 'lp', sets: 3, repMin: 6, repMax: 8 }); // the hypertrophy heavy range
     expect(m.sessions[0].exercises.find((e) => e.exerciseId === 'leg_curl')!.scheme).toBe('dp');
   });
   it('DUP: 5 weeks with a final deload and an RIR ramp', () => {
@@ -157,7 +157,7 @@ describe('equipment in plan generation', () => {
   it('records substitutions and explains them', () => {
     const m = gen({ daysPerWeek: 2, equipment: HOME_DEFAULT });
     expect(m.substitutions!.leg_press).toBe('goblet_squat');
-    expect(m.engineVersion).toBe('1.4.0');
+    expect(m.engineVersion).toBe('1.5.0');
     expect(m.equipmentSnapshot).toEqual(HOME_DEFAULT);
     const goblet = m.sessions[1].exercises.find((e) => e.exerciseId === 'goblet_squat')!;
     expect(goblet.reasons).toContain('Equipment swap: replaces Leg Press');
@@ -211,5 +211,42 @@ describe('added exercises and usual variants', () => {
     expect(days.flat()).toContain('db_calf_raise');
     // Alone, an added exercise still becomes the user's usual variant.
     expect(planDays(3, { ...EMPTY_ADJUSTMENTS, added: ['db_calf_raise'] }, undefined, ['calf_raise']).days.flat()).toContain('calf_raise');
+  });
+});
+
+describe('rep ranges for every exercise and goal', () => {
+  const GOALS: Goals[] = [
+    HYP, { hyp: 0, str: 1, fit: 0, fat: 0 }, { hyp: 0, str: 0, fit: 1, fat: 0 }, { hyp: 0, str: 0, fit: 0, fat: 1 },
+    { hyp: 0.5, str: 0.5, fit: 0, fat: 0 }, { hyp: 0.6, str: 0.2, fit: 0.2, fat: 0 }, { hyp: 0.25, str: 0.25, fit: 0.25, fat: 0.25 },
+  ];
+  it('every planned exercise has a range 2 to 5 reps wide (all goals, tracks, phases and splits)', () => {
+    for (const goals of GOALS) {
+      for (const defaultTrack of ['novice', 'main'] as const) {
+        for (const blockPhase of ['accumulation', 'intensification', 'realisation'] as const) {
+          for (const daysPerWeek of [2, 3, 4, 5, 6]) {
+            const m = gen({ goals, defaultTrack, blockPhase, daysPerWeek });
+            for (const s of m.sessions) for (const e of s.exercises) {
+              const w = e.repMax - e.repMin;
+              expect(w, `${JSON.stringify(goals)} ${defaultTrack} ${e.exerciseId} ${e.repMin}-${e.repMax}`).toBeGreaterThanOrEqual(2);
+              expect(w).toBeLessThanOrEqual(5);
+              expect(e.repMin).toBeGreaterThanOrEqual(1);
+            }
+          }
+        }
+      }
+    }
+  });
+  it('range table by goal (heavy / moderate main days, accessories)', () => {
+    const t = (g: Goals) => { const p = blendParams(g); return [p.mainReps, p.mainRepsAlt, p.accReps]; };
+    expect(t(HYP)).toEqual([[6, 8], [10, 12], [10, 15]]);
+    expect(t({ hyp: 0, str: 1, fit: 0, fat: 0 })).toEqual([[3, 5], [6, 8], [6, 10]]);
+    expect(t({ hyp: 0, str: 0, fit: 1, fat: 0 })).toEqual([[8, 10], [10, 12], [10, 15]]);
+    expect(t({ hyp: 0, str: 0, fit: 0, fat: 1 })).toEqual([[5, 8], [8, 10], [8, 12]]);
+    expect(t({ hyp: 0.5, str: 0.5, fit: 0, fat: 0 })).toEqual([[5, 7], [8, 10], [8, 13]]);
+  });
+  it('weekly undulation shifts the range: heavy and moderate days differ', () => {
+    const m = gen();
+    const squats = m.sessions.filter((s) => s.week === 1).flatMap((s) => s.exercises.filter((e) => e.exerciseId === 'squat'));
+    expect(squats.map((e) => [e.repMin, e.repMax])).toEqual([[6, 8], [10, 12]]);
   });
 });

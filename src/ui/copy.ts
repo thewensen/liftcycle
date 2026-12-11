@@ -1,6 +1,6 @@
 // Plain-English copy (spec section 4). Engine reason strings are rewritten here, not in the engine.
 import type { BlockPhase, Equipment, Goals, Mesocycle, Model, Prescription } from '../engine';
-import { GOAL_KEYS } from '../engine';
+import { GOAL_KEYS, isLoadable } from '../engine';
 
 export const GOAL_SHORT: Record<keyof Goals, string> = { hyp: 'Muscle', str: 'Strength', fit: 'Fitness', fat: 'Lean out' };
 
@@ -11,7 +11,7 @@ export function goalBlend(g: Goals): string {
 }
 
 export const MODEL_PLAIN: Record<Model, string> = {
-  lp: 'Beginner plan: add a little weight each session',
+  lp: 'Beginner plan: add weight each time you reach the top of your reps',
   dup: 'Heavy, medium and light days',
   block: 'Strength blocks',
 };
@@ -39,10 +39,10 @@ const RULES: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^\+(\d+) set\(s\) to bring a muscle up to its target$/, (m) => `${m[1] === '1' ? 'One set' : `${m[1]} sets`} added so a muscle you want to grow starts at its target.`],
   [/^Fewer sets: these muscles are already ahead$/, () => 'A set fewer here: these muscles already get plenty, so the time goes to the ones behind.'],
   [/^Capped: calibration load sanity limit$/, () => 'Weight capped while we learn your level.'],
-  [/^From e1RM ([\d.]+) kg: (\d+) reps @ RIR (\d+)$/, (m) => `Your estimated max is ${Number(m[1])} kg. ${m[2]} reps with ${m[3]} left is about this weight, rounded to what your kit allows.`],
+  [/^From e1RM ([\d.]+) kg: (\d+) reps @ RIR (\d+)$/, (m) => `Your estimated max is ${Number(m[1])} kg. This weight lets you make at least ${m[2]} reps with ${m[3]} left, the bottom of your range (rounded to what your kit allows).`],
   [/^Linear progression: add weight when all reps are made$/, () => 'Add weight each session while you make all your reps.'],
   [/^Calibration: start light.*$/, () => 'Starting light. Tell us honestly how many reps you had left so we can learn your level.'],
-  [/^Double progression: reach (\d+) reps on all sets, then add weight$/, (m) => `Reach ${m[1]} reps on every set, then the weight goes up.`],
+  [/^Double progression: reach (\d+) reps on all sets, then add weight$/, (m) => `Stay in the range and add reps. Reach ${m[1]} on every set with your reps left, then the weight goes up and you start again at the bottom.`],
   [/^Pain flagged last time: no progression$/, () => "You flagged pain last time, so this won't get heavier until it feels fine."],
   [/^Deload: half the sets, lighter load$/, () => 'Easy week: half the sets and a bit lighter so you recover.'],
   [/^Lighter day \(low readiness\).*$/, () => 'Light day: one set fewer, and stop a rep earlier.'],
@@ -69,15 +69,28 @@ export function whyLine(p: Prescription): string {
   return p.reasons[0] ? explain(p.reasons[0]) : '';
 }
 
-/** "3 × 8" or "3 × 8–12" (double progression shows the range). */
-/** Target reps as shown: a range for normal double progression, one number while extra reps are added. */
-export function repsText(p: Pick<Prescription, 'reps' | 'repMin' | 'repMax' | 'scheme' | 'extraReps'>): string {
-  if (p.scheme === 'dp' && p.extraReps) return String(p.repMax);
-  return p.scheme === 'dp' && p.repMax > p.repMin ? `${p.repMin}–${p.repMax}` : String(p.reps);
+type RepsPick = Pick<Prescription, 'reps' | 'repMin' | 'repMax' | 'scheme' | 'extraReps'>;
+
+/**
+ * Reps as shown: a range ("6–8") for every exercise. The bottom rises while a capped main lift holds.
+ * While extra reps are added on a held load the target is one number (bug 3), e.g. "16".
+ */
+export function repsText(p: RepsPick): string {
+  if (p.extraReps) return String(p.repMax);
+  const lo = Math.max(p.repMin, p.reps);
+  return p.repMax > lo ? `${lo}–${p.repMax}` : String(p.repMax);
 }
 
-export function setsReps(p: Pick<Prescription, 'sets' | 'reps' | 'repMin' | 'repMax' | 'scheme' | 'extraReps'>): string {
+/** "3 × 6–8" */
+export function setsReps(p: RepsPick & Pick<Prescription, 'sets'>): string {
   return `${p.sets} × ${repsText(p)}`;
+}
+
+/** What earns the next weight, e.g. "Hit 8 on every set to go up". Null when the load cannot go up today. */
+export function goUpHint(p: Pick<Prescription, 'exerciseId' | 'repMin' | 'repMax' | 'targetRir' | 'reasons'>): string | null {
+  if (p.reasons.some((r) => /^(Deload|Pain flagged|Held:)/.test(r))) return null;
+  if (p.reasons.some((r) => /^Calibration/.test(r))) return `Aim for ${p.repMin}–${p.repMax} and stop with ${p.targetRir} left: we're learning your level`;
+  return isLoadable(p.exerciseId) ? `Hit ${p.repMax} on every set to go up` : `Hit ${p.repMax} on every set, then aim for more`;
 }
 
 /** Short note shown with a held lift's target ("+3 reps while the weight holds"). */

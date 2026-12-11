@@ -52,7 +52,18 @@ export interface BlendedParams {
 const blend = (g: Goals, pick: (c: GoalColumn) => number) =>
   GOAL_KEYS.reduce((acc, k) => acc + g[k] * pick(COLUMNS[k]), 0);
 
+/** Rep ranges are 2 to 5 reps wide (e.g. 6–8, 10–15): narrow enough to aim at, wide enough to progress through. */
+export const MIN_RANGE_WIDTH = 2;
+export const MAX_RANGE_WIDTH = 5;
+
 const range = (g: Goals, pick: (c: GoalColumn) => [number, number]): [number, number] => {
+  const lo = Math.round(blend(g, (c) => pick(c)[0]));
+  const hi = Math.round(blend(g, (c) => pick(c)[1]));
+  return [lo, Math.min(lo + MAX_RANGE_WIDTH, Math.max(lo + MIN_RANGE_WIDTH, hi))];
+};
+
+/** Like `range`, for set bands (any width). */
+const band = (g: Goals, pick: (c: GoalColumn) => [number, number]): [number, number] => {
   const lo = Math.round(blend(g, (c) => pick(c)[0]));
   const hi = Math.round(blend(g, (c) => pick(c)[1]));
   return [lo, Math.max(lo + 1, hi)];
@@ -64,7 +75,7 @@ export function blendParams(goals: Goals): BlendedParams {
     mainReps: range(g, (c) => c.mainReps),
     mainRepsAlt: range(g, (c) => c.mainRepsAlt),
     accReps: range(g, (c) => c.accReps),
-    setsBand: range(g, (c) => c.setsBand),
+    setsBand: band(g, (c) => c.setsBand),
     rirStart: Math.round(blend(g, (c) => c.rirStart)),
     rirEnd: Math.round(blend(g, (c) => c.rirEnd)),
   };
