@@ -1,6 +1,6 @@
 // Backup file format and merge logic. Pure functions, no storage access.
 import { DEFAULT_EQUIPMENT, initLiftState, prescribe, sanitiseEquipment, swapPlanned, updateLiftState } from '../engine';
-import type { CycleChange, EquipmentProfile, LiftState, LoggedSession, Mesocycle, Profile, Weakness } from '../engine';
+import type { CycleChange, EquipmentProfile, LiftState, LoggedSession, Mesocycle, PlannedSession, Profile, Weakness } from '../engine';
 
 /** v2: profile.equipment, new exercise ids, LoggedSession.lightDay. */
 export const SCHEMA_VERSION = 2;
@@ -126,13 +126,32 @@ function mergeBy<T extends { updatedAt: string }>(local: T[], incoming: T[], key
 }
 
 /**
+ * After newest-wins on cycles, keep every planned session any copy of a cycle had: the union of all
+ * `retired` lists plus sessions the losing copy had that the winner lacks (e.g. both devices rebuilt the
+ * cycle). Replay looks sessions up there, so no device's logs are skipped. A cycle with nothing to add
+ * is returned unchanged, so merging stays idempotent.
+ */
+function unionRetired(merged: Mesocycle[], all: Mesocycle[]): Mesocycle[] {
+  return merged.map((m) => {
+    const copies = all.filter((x) => x.id === m.id && x !== m);
+    if (!copies.length) return m;
+    const have = new Set([...m.sessions, ...(m.retired ?? [])].map((s) => s.id));
+    const extra: PlannedSession[] = [];
+    for (const c of copies) for (const s of [...c.sessions, ...(c.retired ?? [])]) {
+      if (!have.has(s.id)) { have.add(s.id); extra.push(s); }
+    }
+    return extra.length ? { ...m, retired: [...(m.retired ?? []), ...extra] } : m;
+  });
+}
+
+/**
  * Merge an imported backup into local data. Union by id; on duplicates the newer `updatedAt` wins.
  * Only one mesocycle may be active: the most recently created stays active, others are archived.
  * Idempotent: merging the same file twice changes nothing the second time.
  */
 export function mergeSnapshots(local: Snapshot, incoming: Snapshot): { result: Snapshot; summary: MergeSummary } {
   const summary: MergeSummary = { added: 0, updated: 0, unchanged: 0, archivedPlans: 0 };
-  const mesocycles = mergeBy(local.mesocycles, incoming.mesocycles, (m) => m.id, summary);
+  const mesocycles = unionRetired(mergeBy(local.mesocycles, incoming.mesocycles, (m) => m.id, summary), [...local.mesocycles, ...incoming.mesocycles]);
   const logs = mergeBy(local.logs, incoming.logs, (l) => l.id, summary);
   const lifts = mergeBy(local.lifts, incoming.lifts, (l) => l.exerciseId, summary);
   const reviews = mergeBy(local.reviews, incoming.reviews, (r) => r.id, summary);

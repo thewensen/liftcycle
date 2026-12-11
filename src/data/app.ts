@@ -561,7 +561,13 @@ export type RebuildResult = { ok: true; preview: RebuildPreview } | { ok: false;
  * kept; only sessions not yet done are replaced, from the current week on, so the user keeps their
  * place in the cycle (and the deload stays at the end). Pure preview: nothing is saved.
  */
-export async function previewRebuild(db: LiftCycleDB, now: string): Promise<RebuildResult> {
+/** Unique per rebuild and device, so two devices rebuilding the same cycle never mint the same session ids. */
+export function rebuildToken(now: string): string {
+  const rand = globalThis.crypto?.randomUUID?.().slice(0, 6) ?? Math.random().toString(36).slice(2, 8);
+  return `${now.replace(/\D/g, '').slice(0, 14)}${rand}`;
+}
+
+export async function previewRebuild(db: LiftCycleDB, now: string, token: string = rebuildToken(now)): Promise<RebuildResult> {
   if (await db.kv.get(DRAFT_KEY)) {
     return { ok: false, reason: "A session is in progress. Finish or discard it first, so its sets aren't saved against a plan that changed under them." };
   }
@@ -576,7 +582,7 @@ export async function previewRebuild(db: LiftCycleDB, now: string): Promise<Rebu
   const priorities = profile.priorities?.length ? profile.priorities : await detectedPriorities(db);
   const k = (meso.rebuilds ?? 0) + 1;
   const fresh = generateMesocycle({
-    id: `${meso.id}-r${k}`, index: meso.index, goals: normaliseGoals(profile.goals), daysPerWeek: profile.daysPerWeek,
+    id: `${meso.id}-r${k}-${token}`, index: meso.index, goals: normaliseGoals(profile.goals), daysPerWeek: profile.daysPerWeek,
     liftTracks: tracksOf(lifts), defaultTrack: initialTrack(profile.experienceMonths), adjustments: meso.adjustments,
     blockPhase: meso.blockPhase, liftStates: lifts, now, equipment: getEquipment(profile), priorities,
   });
@@ -585,9 +591,17 @@ export async function previewRebuild(db: LiftCycleDB, now: string): Promise<Rebu
   // From the current week on; in the current week only as many new days as are still to do.
   const doneThisWeek = kept.filter((s) => s.week === week).length;
   const added = fresh.sessions.filter((s) => s.week > week || (s.week === week && s.day > doneThisWeek));
+  // Every cycle ends with a deload. If the rebuilt cycle is shorter and the user is already at or past
+  // its deload week, carry the deload over to the next free week (this week if nothing is done yet).
+  const deloadSource = fresh.sessions.some((s) => s.deload) ? fresh.sessions.filter((s) => s.deload) : replaced.filter((s) => s.deload);
+  if (deloadSource.length && !added.some((s) => s.deload)) {
+    const dw = doneThisWeek === 0 && !added.some((s) => s.week === week) ? week : Math.max(week, ...added.map((s) => s.week)) + 1;
+    const first = deloadSource[0].week;
+    for (const s of deloadSource.filter((x) => x.week === first)) added.push({ ...s, id: `${fresh.id}-w${dw}d${s.day}`, week: dw });
+  }
   const sessions = [...kept, ...added].sort((a, b) => a.week - b.week || a.day - b.day);
   const rebuilt: Mesocycle = {
-    ...meso, model: fresh.model, blockPhase: fresh.blockPhase, weeks: Math.max(fresh.weeks, week), sessions,
+    ...meso, model: fresh.model, blockPhase: fresh.blockPhase, weeks: Math.max(fresh.weeks, week, ...sessions.map((s) => s.week)), sessions,
     goals: fresh.goals, equipmentSnapshot: fresh.equipmentSnapshot, substitutions: fresh.substitutions, dropped: fresh.dropped,
     priorities, rebuilds: k, retired: [...(meso.retired ?? []), ...replaced], engineVersion: fresh.engineVersion, updatedAt: now,
   };
