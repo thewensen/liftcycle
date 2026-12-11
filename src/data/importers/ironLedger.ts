@@ -584,7 +584,8 @@ export function resolveRuns(local: RunLog[], incoming: RunLog[], now: string): {
     if (incT < curT) { counts.skippedOlder++; continue; }
     if (incT === curT) { counts.unchanged++; continue; }
     const next: RunLog = {
-      ...inc, ...(cur.rpe !== undefined ? { rpe: cur.rpe } : {}), ...(cur.notes !== undefined ? { notes: cur.notes } : {}),
+      ...inc, ...(cur.planned ? { planned: cur.planned, ...(cur.cycleId !== undefined ? { cycleId: cur.cycleId } : {}), ...(cur.plannedSessionId !== undefined ? { plannedSessionId: cur.plannedSessionId } : {}) } : {}),
+      ...(cur.rpe !== undefined ? { rpe: cur.rpe } : {}), ...(cur.notes !== undefined ? { notes: cur.notes } : {}),
       ...(cur.pain !== undefined ? { pain: cur.pain } : {}), ...(cur.stoppedEarly !== undefined ? { stoppedEarly: cur.stoppedEarly } : {}), ...(cur.avgHr !== undefined ? { avgHr: cur.avgHr } : {}),
       ...(cur.inclinePct !== undefined && inc.modality === 'incline-walk' ? { inclinePct: cur.inclinePct } : {}), updatedAt: now,
     };

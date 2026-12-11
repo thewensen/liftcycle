@@ -9,6 +9,7 @@ import { Button, CadenceRing, Card, Sheet, Skeleton, useToast } from '../compone
 import type { RingState } from '../components';
 import { fmtClock, fmtDate, fmtDay, uid } from '../util';
 import { MODALITY_LABEL, minsText, PastRunForm, parseIncline, parseKm, programLabel, structureText, toRunLog, unverifiedNote } from './RunForms';
+import { LinkRunSheet, LinkSuggestion, ProgramRunRow } from './RunLink';
 import { nudgeText, RunScheduleSheet } from './RunSchedule';
 import { useRunPlan } from './useRunPlan';
 import type { RunPlanState } from './useRunPlan';
@@ -94,6 +95,7 @@ export function Runs({ onOpen }: { onOpen: (d: RunDraft) => void }) {
   const [sheet, setSheet] = useState<{ id: string; value: RunFormValue; source: RunLog['source']; existing?: RunLog } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [scheduling, setScheduling] = useState(false);
+  const [linking, setLinking] = useState<RunLog | null>(null);
   const { state: ps, reload: reloadPlan } = useRunPlan();
   const refresh = () => { reload(); reloadPlan(); };
   if (!state) return <main className="app"><Skeleton /></main>;
@@ -147,6 +149,7 @@ export function Runs({ onOpen }: { onOpen: (d: RunDraft) => void }) {
           <Button variant="primary" size="lg" block className="mt16" icon={<Play aria-hidden />} onClick={() => onOpen(newRunDraft(next))}>Start run</Button>
         </Card>
       )}
+      <LinkSuggestion runs={runs} onChanged={refresh} />
       <Button block className="mt12" icon={<Plus aria-hidden />} onClick={() => { setError(null); setSheet({ id: uid(), value: blankPast(next), source: 'manual' }); }}>Log a cardio session</Button>
       {ps && <ScheduleCard ps={ps} onEdit={() => setScheduling(true)} onChanged={refresh} />}
 
@@ -183,9 +186,11 @@ export function Runs({ onOpen }: { onOpen: (d: RunDraft) => void }) {
           <Button variant="primary" block onClick={submit}>{sheet.existing ? 'Save changes' : 'Save session'}</Button>
           {sheet.existing && <Button variant="danger-soft" block onClick={remove}>Delete session</Button>}
         </>}>
+          {sheet.existing && modalityOf(sheet.existing) === 'run' && <div style={{ marginBottom: 12 }}><ProgramRunRow log={sheet.existing} onChange={() => { setLinking(sheet.existing!); setSheet(null); }} /></div>}
           <PastRunForm key={sheet.id} initial={sheet.value} onChange={(value) => { setError(null); setSheet((s) => (s ? { ...s, value } : s)); }} />
         </Sheet>
       )}
+      {linking && <LinkRunSheet log={linking} runs={runs} onClose={() => setLinking(null)} onChanged={() => { setSheet(null); refresh(); }} />}
     </main>
   );
 }
