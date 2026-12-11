@@ -47,7 +47,7 @@ Defined on `:root`, overridden for dark under `@media (prefers-color-scheme: dar
 | `--accent` / `--accent-ink` | #2F5BEA / #FFF | #7C9BFF / #0D0F14 | primary actions, current item, chart line |
 | `--accent-soft` | #E4EBFF | #1F2A4D | selected chip/option fill |
 | `--go` / `--go-soft` | #0E8A55 / #DDF3E8 | #3DD68C / #123224 | done sets, PRs, on-target, increases |
-| `--warn` / `--warn-soft` | #9A5B00 / #FFF1D6 | #F5B94A / #3A2B10 | below target, override confirm, health flag |
+| `--warn` / `--warn-soft` | #9A5B00 / #FFF1D6 | #F5B94A / #3A2B10 | below target, override confirm |
 | `--danger` / `--danger-soft` | #C2283A / #FCE3E6 | #FF6B7D / #3D1820 | pain flag, erase, errors |
 | `--light` / `--light-soft` | #6B4FD8 / #ECE7FF | #B3A1FF / #2A2350 | light day and deload (recovery, a calm purple) |
 
@@ -120,7 +120,7 @@ Bottom tab bar (64 px, icons + labels, safe-area aware), 4 tabs:
 | **Today** | Next session preview, readiness check, start/resume, rest-day and cycle-complete states, backup nudge |
 | **Cycle** | Week strip, day plans, deload, why each target; entry to end-of-cycle review; cycle history |
 | **Progress** | e1RM per lift, weekly sets vs target, balance radar, session history, PRs |
-| **Settings** | Units, Equipment and weights, Goals, Training days, Rest timer and sounds, Theme, Backup and data, Health check, Legal and about, Glossary |
+| **Settings** | Units, Equipment and weights, Goals, Training days, Rest timer and sounds, Theme, Backup and data, Legal and about, Glossary |
 
 Full-screen flows (no tab bar): Onboarding, Active session, Session summary, End-of-cycle review, Import preview. Active session is resumable: if a draft exists, Today shows a "Resume session" hero and a small pill appears above the tab bar on other tabs ("Session in progress · Resume"). Routing: keep the current state-machine in `App.tsx` but add `cycle` and `settings` tabs and a hash (`#/progress`) so the back button and reload behave.
 
@@ -133,7 +133,7 @@ Global states: **Loading** = skeleton after 150 ms. **Error** = inline notice ca
 ### 3.1 Onboarding (7 steps, progress bar + "Step n of 7", Back top-left, primary button pinned at bottom)
 
 1. **Welcome**: logo, one line ("A training plan that adjusts to you, week by week"), "Get started". Below: "Your data stays on this phone."
-2. **Before you start** (safety, required by CLAUDE.md before any plan): disclaimer card (current text, tidied), 5 health questions as Yes/No segmented controls (not checkboxes: explicit answers), acceptance checkbox (44 px row). Red-flag state: warn card "Please see your GP or an Accredited Exercise Physiologist before starting a new program. We'll keep your plan conservative until you clear this in Settings." Continue stays enabled (conservative mode) once acceptance is ticked.
+2. **Before you start** (safety, required by CLAUDE.md before any plan): disclaimer card (current text, tidied), one short notice ("Training carries a risk of injury. Stop if something hurts. Talk to a doctor first if you have a health condition."), acceptance checkbox (44 px row). There are no health questions. Continue is enabled once acceptance is ticked.
 3. **Goals**: 5 preset option cards with icon (Build muscle, Get strong, Get fit, Lean out, Balanced). "Mix my own" expands 4 sliders with live % and a stacked bar showing the blend. Default: none selected, Continue disabled until one is picked. Helper: "Pick what matters most. You can change this at each review."
 4. **Equipment** (new; mockup `onboarding-equipment.html`):
    - Gym type radio cards: Commercial gym (preset all equipment), Home gym (opens checklist with barbell, rack, flat bench, dumbbells, bodyweight pre-ticked), Custom list (empty checklist).
@@ -207,7 +207,6 @@ Grouped list (56 px rows, chevrons):
 - **Units**: kg (default) / lb segmented; storage stays kg (convert at display; lb plate sets need their own increments preset).
 - **Appearance**: System / Light / Dark.
 - **Backup and data**: last backup date (warn colour if > 30 days), Export backup (JSON; uses Web Share on mobile), Export sets (CSV), Import backup (file picker, then **import preview**: counts, date range, "Merge (newer wins)" vs "Replace", conflicts count; errors: corrupt file, newer schema "Update the app first", wrong app), Protected storage status + Turn on, Erase all data (danger; type ERASE to confirm).
-- **Health check**: re-answer questions; clears the flag.
 - **About and legal**: disclaimer, privacy ("nothing leaves this phone"), glossary (RIR, e1RM, deload, set, rep, light day), version.
 
 ---
@@ -220,7 +219,7 @@ Grouped list (56 px rows, chevrons):
 - Errors: what happened + that data is safe + what to do. Never blame.
 - Numbers: "72.5 kg", "3 × 8", "8-12 reps" (en dash in UI), en-AU locale formatting.
 - No medical, injury-prevention, treatment or weight-loss claims (ACL, TGA). Say "train", "stronger", "feel"; never "prevent injury", "rehab", "burn fat", "cure".
-- **Safety and disclaimer placement**: onboarding step 2 (full disclaimer + health check, blocking); Settings, About and legal (full text); pain-flag sheet (see a health professional line); test day and heavy singles (spotter / safety bars line); override sheet above 10%; red-flag notice persists as a small warn row on Today until cleared. Never hide the disclaimer behind more than one tap.
+- **Safety and disclaimer placement**: onboarding step 2 (full disclaimer + acknowledgement, blocking); Settings, About and legal (full text); pain-flag sheet (see a health professional line); test day and heavy singles (spotter / safety bars line); override sheet above 10%; red-flag notice persists as a small warn row on Today until cleared. Never hide the disclaimer behind more than one tap.
 
 ---
 

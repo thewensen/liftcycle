@@ -17,11 +17,11 @@ import type { Settings as AppSettings } from '../data/db';
 import { getMeta, readSnapshot, setMeta, writeSnapshot } from '../data/db';
 import { db } from '../data/instance';
 import { Button, Card, Lockup, Notice, Segmented, Sheet, useToast } from './components';
-import { DISCLAIMER, GLOSSARY, HEALTH_QUESTIONS, goalBlend } from './copy';
+import { DISCLAIMER, GLOSSARY, goalBlend } from './copy';
 import { EquipmentEditor, equipmentError } from './onboarding/EquipmentEditor';
 import { fmtDate, shareOrDownload } from './util';
 
-type Page = 'root' | 'equipment' | 'training' | 'backup' | 'health' | 'about';
+type Page = 'root' | 'equipment' | 'training' | 'backup' | 'about';
 
 /** Open Settings on Equipment, scrolled to the plates (the "Can't load this?" action). */
 export function openPlateSettings() {
@@ -65,7 +65,6 @@ export function Settings({ settings, onChanged, onReview }: { settings: AppSetti
 
   if (page === 'equipment') return <EquipmentPage profile={profile} onBack={back} />;
   if (page === 'backup') return <BackupPage onBack={back} onChanged={onChanged} />;
-  if (page === 'health') return <HealthPage profile={profile} onBack={back} />;
   if (page === 'about') {
     return (
       <Sub title="About and legal" onBack={back}>
@@ -142,7 +141,6 @@ export function Settings({ settings, onChanged, onReview }: { settings: AppSetti
       <p className="eyebrow group-title">Your data</p>
       <Card flush><ul className="list">
         <Row label="Backup and data" value={<span className={backupOld ? 'warn-text' : undefined}>{lastBackup ? `Last ${fmtDate(lastBackup)}` : 'Never backed up'}</span>} onClick={() => setPage('backup')} />
-        <Row label="Health check" value={profile.healthFlag ? <span className="warn-text">Flagged</span> : 'Clear'} onClick={() => setPage('health')} />
         <Row label="About and legal" onClick={() => setPage('about')} />
       </ul></Card>
     </main>
@@ -181,28 +179,6 @@ function EquipmentPage({ profile, onBack }: { profile: StoredProfile; onBack: ()
           <p className="muted">{ask.map((id) => getExercise(id).name).join(', ')}</p>
         </Sheet>
       )}
-    </Sub>
-  );
-}
-
-function HealthPage({ profile, onBack }: { profile: StoredProfile; onBack: () => void }) {
-  const toast = useToast();
-  const [answers, setAnswers] = useState<(boolean | null)[]>(HEALTH_QUESTIONS.map(() => null));
-  const done = answers.every((a) => a !== null);
-  return (
-    <Sub title="Health check" onBack={onBack}>
-      {profile.healthFlag && <Notice tone="warn" title="Flagged at setup">Re-answer once you've been cleared by a health professional.</Notice>}
-      <div className="stack mt12">
-        {HEALTH_QUESTIONS.map((q, i) => (
-          <Card key={q}><p>{q}</p><div className="mt12"><Segmented label={q} value={answers[i] === null ? null : answers[i] ? 'yes' : 'no'} onChange={(v) => setAnswers(answers.map((a, j) => (j === i ? v === 'yes' : a)))} options={[{ value: 'no', label: 'No' }, { value: 'yes', label: 'Yes' }]} /></div></Card>
-        ))}
-        <Button variant="primary" block disabled={!done} onClick={async () => {
-          const flag = answers.some(Boolean);
-          await updateProfile(db, { healthFlag: flag }, new Date().toISOString());
-          toast({ message: flag ? 'Saved. Your plan stays conservative.' : 'Health check cleared' });
-          onBack();
-        }}>Save answers</Button>
-      </div>
     </Sub>
   );
 }

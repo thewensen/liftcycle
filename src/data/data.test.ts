@@ -26,7 +26,7 @@ const day = (d: number) => new Date(Date.UTC(2027, 0, 1 + d)).toISOString();
 async function setup(months = 2, daysPerWeek = 3) {
   const db = freshDb();
   await onboard(db, {
-    experienceMonths: months, goals: { hyp: 1 }, daysPerWeek, healthFlag: false,
+    experienceMonths: months, goals: { hyp: 1 }, daysPerWeek,
     baselines: { squat: { load: 60, reps: 5 }, bench: { load: 40, reps: 5 } }, now: day(0), mesoId: 'm1',
   });
   return db;
@@ -215,6 +215,29 @@ describe('import', () => {
     expect(snap.logs).toHaveLength(1);
     expect((await getActiveMeso(db))!.id).toBe('m1');
     expect((await db.lifts.get('bench'))!.e1rm).toBe(100); // v1 lifts have no origin and are kept as-is
+  });
+});
+
+describe('health answers removed', () => {
+  it('a plan is generated with no health input', async () => {
+    const db = await setup(24);
+    const meso = (await getActiveMeso(db))!;
+    expect(meso.sessions.length).toBeGreaterThan(0);
+    expect((await getProfile(db))!.healthFlag).toBeUndefined();
+  });
+
+  it('an old backup carrying healthFlag still parses, imports, merges and exports', async () => {
+    const raw = JSON.parse(backupV1);
+    expect(raw.profile.healthFlag).toBe(false);
+    raw.profile.healthFlag = true;
+    const file = parseBackup(JSON.stringify(raw));
+    const db = freshDb();
+    await writeSnapshot(db, file);
+    const snap = await readSnapshot(db);
+    expect(snap.profile!.daysPerWeek).toBe(3);
+    expect(() => JSON.parse(JSON.stringify(snap))).not.toThrow();
+    const merged = parseBackup(JSON.stringify(raw));
+    expect(merged.profile!.healthFlag).toBe(true); // tolerated and carried, never read
   });
 });
 
@@ -419,7 +442,7 @@ describe('equipment in the app', () => {
   const homeSetup = async () => {
     const db = freshDb();
     await onboard(db, {
-      experienceMonths: 24, goals: { hyp: 1 }, daysPerWeek: 3, healthFlag: false, equipment: HOME_DEFAULT,
+      experienceMonths: 24, goals: { hyp: 1 }, daysPerWeek: 3, equipment: HOME_DEFAULT,
       baselines: { squat: { load: 80, reps: 5 } }, now: day(0), mesoId: 'm1',
     });
     return db;
@@ -439,7 +462,7 @@ describe('equipment in the app', () => {
     const db = freshDb();
     const bigPlates: EquipmentProfile = { ...HOME_DEFAULT, plates: plateStock([20, 10, 5, 2.5]) };
     await onboard(db, {
-      experienceMonths: 24, goals: { hyp: 1 }, daysPerWeek: 3, healthFlag: false, equipment: bigPlates,
+      experienceMonths: 24, goals: { hyp: 1 }, daysPerWeek: 3, equipment: bigPlates,
       baselines: { squat: { load: 83, reps: 5 }, bench: { load: 61, reps: 5 } }, now: day(0), mesoId: 'm1',
     });
     const meso = (await getActiveMeso(db))!;
@@ -730,7 +753,7 @@ describe('import from FitRPG / Iron Ledger (app services)', () => {
     const db = freshDb();
     const march = '2026-03-02T08:00:00.000Z';
     await onboard(db, {
-      experienceMonths: 24, goals: { hyp: 1 }, daysPerWeek: 3, healthFlag: false,
+      experienceMonths: 24, goals: { hyp: 1 }, daysPerWeek: 3,
       baselines: { squat: { load: 80, reps: 5, rir: 2 } }, now: march, mesoId: 'm1',
     });
     const meso = (await getActiveMeso(db))!;
@@ -756,7 +779,7 @@ describe('import from FitRPG / Iron Ledger (app services)', () => {
     const imp = readIronLedger(ironLedgerFixture, day(0));
     const ids = baselineLifts(DEFAULT_EQUIPMENT);
     await onboard(db, {
-      experienceMonths: 24, goals: { hyp: 1 }, daysPerWeek: 4, healthFlag: false,
+      experienceMonths: 24, goals: { hyp: 1 }, daysPerWeek: 4,
       baselines: recentBest(imp, ids), now: day(0), mesoId: 'm1',
     });
     await applyIronLedger(db, imp, '2027-01-01T00:00:00.001Z'); // just after onboarding, as the UI does
@@ -803,7 +826,7 @@ describe('plan fixes (live Cycle tab report)', () => {
   const KEEP = ['leg_press', 'leg_ext', 'leg_curl', 'calf_raise', 'curl', 'lateral_raise', 'incline_db'];
   const onboardWith = async (equipment: EquipmentProfile, baselines: Record<string, { load: number; reps: number; rir?: number } | null> = {}) => {
     const db = freshDb();
-    await onboard(db, { experienceMonths: 24, goals: { hyp: 0.6, str: 0.4 }, daysPerWeek: 4, healthFlag: false, baselines, now: day(0), mesoId: 'm1', equipment });
+    await onboard(db, { experienceMonths: 24, goals: { hyp: 0.6, str: 0.4 }, daysPerWeek: 4, baselines, now: day(0), mesoId: 'm1', equipment });
     return db;
   };
   const planned = async (db: LiftCycleDB) => new Set((await getActiveMeso(db))!.sessions.flatMap((s) => s.exercises.map((e) => e.exerciseId)));
@@ -883,7 +906,7 @@ describe('plan fixes (live Cycle tab report)', () => {
 describe('equipment variants and the user\'s usual exercises (bug 1 follow-up)', () => {
   const onboardWith = async (equipment: EquipmentProfile, preferred?: string[]) => {
     const db = freshDb();
-    await onboard(db, { experienceMonths: 24, goals: { hyp: 0.6, str: 0.4 }, daysPerWeek: 4, healthFlag: false, baselines: {}, now: day(0), mesoId: 'm1', equipment, preferred });
+    await onboard(db, { experienceMonths: 24, goals: { hyp: 0.6, str: 0.4 }, daysPerWeek: 4, baselines: {}, now: day(0), mesoId: 'm1', equipment, preferred });
     return db;
   };
   const ids = async (db: LiftCycleDB) => new Set((await getActiveMeso(db))!.sessions.flatMap((s) => s.exercises.map((e) => e.exerciseId)));
@@ -1030,7 +1053,7 @@ describe('weakness-first first cycle', () => {
   const GOALS = { hyp: 0.6, str: 0.4 };
   const onboardWith = async (priorities: MuscleGroup[], days = 4) => {
     const db = freshDb();
-    await onboard(db, { experienceMonths: 24, goals: GOALS, daysPerWeek: days, healthFlag: false, baselines: {}, now: day(0), mesoId: 'm1', priorities });
+    await onboard(db, { experienceMonths: 24, goals: GOALS, daysPerWeek: days, baselines: {}, now: day(0), mesoId: 'm1', priorities });
     return (await getActiveMeso(db))!;
   };
 
@@ -1062,7 +1085,7 @@ describe('weakness-first first cycle', () => {
     for (const g of ALL_GROUPS) if (g !== 'biceps') expect(v.biceps, `biceps vs ${g}`).toBeGreaterThanOrEqual(Math.min(v[g], blendParams(normaliseGoals(GOALS)).setsBand[1]));
     // Priorities also weight the next cycle.
     const db = freshDb();
-    await onboard(db, { experienceMonths: 24, goals: GOALS, daysPerWeek: 4, healthFlag: false, baselines: {}, now: day(0), mesoId: 'm1', priorities: ['biceps'] });
+    await onboard(db, { experienceMonths: 24, goals: GOALS, daysPerWeek: 4, baselines: {}, now: day(0), mesoId: 'm1', priorities: ['biceps'] });
     await runCycle(db, 1);
     const review = (await draftReview(db, { now: day(60), nextId: 'm2' }))!;
     expect(review.next.priorities).toEqual(['biceps']);
@@ -1244,7 +1267,7 @@ describe('rebuild follow-ups', () => {
 
   it('a rebuild that shortens the cycle past its deload week still ends with a deload', async () => {
     const db = freshDb();
-    await onboard(db, { experienceMonths: 36, goals: { str: 1 }, daysPerWeek: 3, healthFlag: false, baselines: { squat: { load: 100, reps: 5 } }, now: day(0), mesoId: 'm1' });
+    await onboard(db, { experienceMonths: 36, goals: { str: 1 }, daysPerWeek: 3, baselines: { squat: { load: 100, reps: 5 } }, now: day(0), mesoId: 'm1' });
     const m0 = (await getActiveMeso(db))!;
     expect(m0.model).toBe('block');
     expect(m0.weeks).toBe(5); // accumulation: 4 weeks + deload

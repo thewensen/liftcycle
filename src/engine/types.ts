@@ -89,8 +89,8 @@ export interface Profile {
   goals: Goals;
   daysPerWeek: number; // 2..6
   bodyweight?: number;
-  /** Red flag on the pre-exercise screen and not yet cleared. */
-  healthFlag: boolean;
+  /** Legacy: health-check answers were removed. Old profiles and backups may still carry it; it is ignored. */
+  healthFlag?: boolean;
   createdAt: string; // ISO date
   /** Absent = commercial-gym defaults (DEFAULT_EQUIPMENT). */
   equipment?: EquipmentProfile;

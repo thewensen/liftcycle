@@ -114,20 +114,14 @@ export const EQUIPMENT_LABEL: Record<Equipment, string> = {
 
 export const LOAD_TYPE_LABEL = { barbell: 'Barbell', dumbbell: 'Dumbbells', kettlebell: 'Kettlebell', stack: 'Machine / cable', bodyweight: 'Bodyweight', band: 'Band' } as const;
 
-export const HEALTH_QUESTIONS = [
-  'Has a doctor ever said you have a heart condition or high blood pressure?',
-  'Do you feel pain in your chest at rest, during daily activities or when you exercise?',
-  'Do you lose balance because of dizziness, or have you lost consciousness in the last 12 months?',
-  'Do you have a bone, joint or muscle problem that could be made worse by exercise?',
-  'Are you pregnant, recovering from surgery, or taking medication for a chronic condition?',
-];
+/** One-line notice shown with the disclaimer at onboarding. */
+export const SAFETY_NOTICE = 'Training carries a risk of injury. Stop if something hurts. Talk to a doctor first if you have a health condition.';
 
 export const DISCLAIMER = [
   'LiftCycle gives general training suggestions. It is not medical advice and does not replace a doctor, physiotherapist or qualified coach. Strength training carries a risk of injury.',
   'Warm up, use safe technique and safety equipment (a spotter or safety bars), and stop any exercise that causes pain. Suggested weights are estimates: you choose loads you can lift safely.',
 ];
 
-export const RED_FLAG = "Please see your GP or an Accredited Exercise Physiologist before starting a new program. We'll keep your plan conservative until you clear this in Settings.";
 
 export const GLOSSARY: [string, string][] = [
   ['Reps left (RIR)', 'How many more good reps you could have done when you stopped the set.'],
