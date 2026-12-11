@@ -1204,3 +1204,73 @@ describe('rebuild follow-ups', () => {
     expect(nextPlannedSession(rebuilt, await getLogs(db, 'm1'))!.deload).toBe(true);
   });
 });
+
+describe('warm-ups never count as work (data layer)', () => {
+  /** Two devices doing the same sessions; one also logs warm-up and ramp sets. */
+  async function twoRuns() {
+    const plain = await setup(24);
+    const base = await readSnapshot(plain);
+    const warm = freshDb();
+    await writeSnapshot(warm, base);
+    const meso = (await getActiveMeso(plain))!;
+    const [s1, s2] = meso.sessions;
+    for (const [db, withWarm] of [[plain, false], [warm, true]] as const) {
+      for (const [s, id, d] of [[s1, 'w1', 1], [s2, 'w2', 3]] as const) {
+        const rx = await prescribeSession(db, s, { now: day(d) });
+        const work = fixedSets(rx.map((p) => p.exerciseId), 70, 6);
+        const ramp: LoggedSet[] = withWarm ? rx.flatMap((p) => [
+          { exerciseId: p.exerciseId, load: 20, reps: 10, warmup: true }, { exerciseId: p.exerciseId, load: 35, reps: 8, warmup: true }, { exerciseId: p.exerciseId, load: 55, reps: 3, warmup: true },
+        ]) : [];
+        await completeSession(db, { id, meso, session: s, prescriptions: rx, sets: [...ramp, ...work], now: day(d) });
+      }
+    }
+    return { plain, warm };
+  }
+
+  it('lift states are identical with and without warm-up sets', async () => {
+    const { plain, warm } = await twoRuns();
+    const byId = <T extends { exerciseId: string }>(xs: T[]) => [...xs].sort((x, y) => (x.exerciseId < y.exerciseId ? -1 : 1));
+    expect(byId((await readSnapshot(warm)).lifts)).toEqual(byId((await readSnapshot(plain)).lifts));
+  });
+
+  it('weekly volume, last loads and PRs ignore warm-up sets', async () => {
+    const { warm } = await twoRuns();
+    const logs = await getLogs(warm, 'm1');
+    const withWarm = logs.flatMap((l) => l.sets);
+    expect(withWarm.some((s) => s.warmup)).toBe(true);
+    const stripped = logs.map((l) => ({ ...l, sets: l.sets.filter((s) => !s.warmup) }));
+    expect(weeklySetsByMuscle(logs, day(0), day(7))).toEqual(weeklySetsByMuscle(stripped, day(0), day(7)));
+    expect(lastLoads(logs)).toEqual(lastLoads(stripped));
+    expect(findPRs(stripped, logs[0].sets)).toEqual(findPRs(stripped, logs[0].sets.filter((s) => !s.warmup)));
+  });
+
+  it('a backup with warm-up data round-trips, and merge replay gives the same lift states as without', async () => {
+    const { plain, warm } = await twoRuns();
+    const parsed = parseBackup(JSON.stringify(toBackup(await readSnapshot(warm), day(30))));
+    expect(parsed.logs.flatMap((l) => l.sets).filter((s) => s.warmup).length).toBeGreaterThan(0);
+    const other = freshDb();
+    await writeSnapshot(other, mergeSnapshots(await readSnapshot(other), parsed).result);
+    expect((await readSnapshot(other)).logs.flatMap((l) => l.sets).filter((s) => s.warmup)).toEqual(parsed.logs.flatMap((l) => l.sets).filter((s) => s.warmup));
+    // Merging the warm-up device with the plain one replays the logs: same result as the plain device alone.
+    const merged = mergeSnapshots(await readSnapshot(plain), await readSnapshot(warm)).result;
+    const byId = <T extends { exerciseId: string }>(xs: T[]) => [...xs].sort((x, y) => (x.exerciseId < y.exerciseId ? -1 : 1));
+    expect(byId(merged.lifts)).toEqual(byId((await readSnapshot(plain)).lifts));
+  });
+
+  it('a backup without any warm-up data still loads (the v3 fixture predates warm-up sets)', () => {
+    const file = parseBackup(backupV3);
+    expect(file.logs.flatMap((l) => l.sets).some((s) => s.warmup)).toBe(false);
+    expect(parseBackup(JSON.stringify(toBackup({ ...(file as unknown as Snapshot) }, day(1)))).logs).toHaveLength(file.logs.length);
+  });
+
+  it('the general warm-up setting defaults on, including for settings saved before it existed', async () => {
+    expect(DEFAULT_SETTINGS.generalWarmup).toBe(true);
+    const db = freshDb();
+    await setMeta(db, SETTINGS_KEY, { units: 'lb', theme: 'dark', restDefaults: { main: 120, accessory: 60 }, sound: false, sessionMinutes: 45 });
+    const s = await getSettings(db);
+    expect(s.generalWarmup).toBe(true);
+    expect(s.units).toBe('lb');
+    await saveSettings(db, { generalWarmup: false });
+    expect((await getSettings(db)).generalWarmup).toBe(false);
+  });
+});

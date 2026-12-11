@@ -1,0 +1,48 @@
+<!doctype html><html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>LiftCycle · Progress</title><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="theme.css">
+<style>.lifts{display:flex;gap:8px;overflow-x:auto;margin:14px -16px 0;padding:0 16px 4px;scrollbar-width:none}
+.leg{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;font-size:13px;color:var(--text-2)}.leg i{display:inline-block;width:12px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.rl{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px;margin-top:8px;font-size:13px}.rl span{display:flex;gap:8px;align-items:center}.rl i{width:10px;height:10px;border-radius:3px}
+</style></head><body>
+<script src="icons.js"></script><script src="theme.js"></script>
+<main class="app">
+ <p class="eyebrow">Last 6 months</p><h1 class="t-title1" style="margin-top:4px">Progress</h1>
+ <div class="lifts" role="group" aria-label="Lift"><button class="chip" aria-pressed="true">Squat</button><button class="chip" aria-pressed="false">Bench</button><button class="chip" aria-pressed="false">Deadlift</button><button class="chip" aria-pressed="false">Row</button><button class="chip" aria-pressed="false">Press</button></div>
+ <section class="card hero" style="margin-top:12px">
+  <div style="display:flex;align-items:flex-end;gap:12px"><div><div class="eyebrow">Estimated 1RM</div><div class="load xl" style="margin-top:6px">117.5<span class="u">kg</span></div></div><span class="badge go" style="margin-left:auto;margin-bottom:6px"><svg class="ico sm" style="width:16px;height:16px"><use href="#i-trophy"/></svg>New best</span></div>
+  <p class="muted small num" style="margin-top:8px">Up 22.5 kg since June, from 95 × 6 with 2 left.</p>
+  <div class="chart" style="margin-top:8px"><svg id="line" viewBox="0 0 340 190" width="100%" role="img" aria-label="Squat estimated one-rep max rose from 95 kilograms in June to 117.5 kilograms in December, with deload weeks in July, September and November."></svg></div>
+  <div class="leg"><span><i style="background:var(--c1)"></i>e1RM</span><span><i style="background:var(--light);opacity:.5;height:10px;border-radius:2px"></i>Deload week</span></div>
+ </section>
+ <section class="card" style="margin-top:12px"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2 class="t-title2">Weekly sets</h2><span class="muted small">vs target range</span></div>
+  <div id="vb" style="margin-top:10px"></div></section>
+ <section class="card" style="margin-top:12px"><h2 class="t-title2">Balance</h2><p class="muted small" style="margin-top:2px">Dashed ring is your target. Filled shape is this week.</p>
+  <div class="chart"><svg id="radar" viewBox="0 0 360 300" width="100%" role="img" aria-label="Balance radar. Below target: calves, hamstrings, shoulders."></svg></div></section>
+</main>
+<div class="tabbar"><nav aria-label="Main"><a class="tab" href="today.html"><svg class="ico"><use href="#i-today"/></svg>Today</a><a class="tab" href="cycle.html"><svg class="ico"><use href="#i-cycle"/></svg>Cycle</a><a class="tab" href="progress.html" aria-current="page"><svg class="ico"><use href="#i-progress"/></svg>Progress</a><a class="tab" href="settings.html"><svg class="ico"><use href="#i-settings"/></svg>Settings</a></nav></div>
+<script>
+const NS='http://www.w3.org/2000/svg';
+/* e1RM line */
+(function(){const pts=[95,97.5,100,100,102.5,105,104,107.5,110,112.5,112.5,115,117.5],X0=34,X1=330,Y0=14,Y1=156,lo=90,hi=120,
+ x=i=>X0+(X1-X0)*i/(pts.length-1),y=v=>Y1-(Y1-Y0)*(v-lo)/(hi-lo);let s='';
+ [3,7,10].forEach(i=>s+='<rect x="'+(x(i)-10)+'" y="'+Y0+'" width="20" height="'+(Y1-Y0)+'" rx="6" fill="var(--chart-band)"/>');
+ [90,100,110,120].forEach(v=>s+='<line x1="'+X0+'" x2="'+X1+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="var(--chart-grid)" stroke-width="1"/><text x="'+(X0-8)+'" y="'+(y(v)+4)+'" text-anchor="end">'+v+'</text>');
+ ['Jun','Jul','Aug','Sep','Oct','Nov','Dec'].forEach((m,k)=>s+='<text x="'+(X0+(X1-X0)*k/6)+'" y="180" text-anchor="middle">'+m+'</text>');
+ const d=pts.map((v,i)=>(i?'L':'M')+x(i).toFixed(1)+' '+y(v).toFixed(1)).join('');
+ s+='<path d="'+d+'L'+x(12)+' '+Y1+'L'+x(0)+' '+Y1+'Z" fill="var(--c1)" opacity=".10"/>';
+ s+='<path d="'+d+'" fill="none" stroke="var(--c1)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>';
+ s+='<circle cx="'+x(12)+'" cy="'+y(117.5)+'" r="9" fill="var(--c1)" opacity=".18"/><circle cx="'+x(12)+'" cy="'+y(117.5)+'" r="5" fill="var(--surface)" stroke="var(--c1)" stroke-width="3"/>';
+ document.getElementById('line').innerHTML=s})();
+/* volume bars */
+(function(){const D=[['chest','Chest',12,10,16],['back','Back',16,12,18],['shoulders','Shoulders',8,10,16],['biceps','Biceps',10,8,14],['triceps','Triceps',9,8,14],['quads','Quads',14,10,16],['hamstrings','Hamstrings',7,8,14],['glutes','Glutes',10,8,14],['calves','Calves',5,8,14]],MAX=20;
+ document.getElementById('vb').innerHTML=D.map(([k,n,v,a,b])=>'<div class="vb num'+(v<a?' low':'')+'"><span class="nm"><i class="sw" style="background:var(--m-'+k+')"></i>'+n+'</span><div class="tr"><span class="tgt" style="left:'+a/MAX*100+'%;width:'+(b-a)/MAX*100+'%"></span><span class="f" style="width:'+v/MAX*100+'%;background:var(--m-'+k+')"></span></div><span class="val">'+v+(v<a?' ↓':'')+'</span></div>').join('');
+ /* radar */
+ const G=D.map(d=>d),cx=180,cy=150,R=100,n=G.length,ang=i=>Math.PI*2*i/n-Math.PI/2,pt=(i,r)=>[cx+Math.cos(ang(i))*r,cy+Math.sin(ang(i))*r];
+ const poly=f=>G.map((g,i)=>pt(i,Math.min(1.5,f(g))/1.5*R).map(v=>v.toFixed(1)).join(',')).join(' ');let s='';
+ [.5,1,1.5].forEach(r=>s+='<polygon points="'+poly(()=>r)+'" fill="none" stroke="var(--chart-grid)"/>');
+ G.forEach((g,i)=>{const [x,y]=pt(i,R);s+='<line x1="'+cx+'" y1="'+cy+'" x2="'+x+'" y2="'+y+'" stroke="var(--chart-grid)"/>'});
+ s+='<polygon points="'+poly(()=>1)+'" fill="none" stroke="var(--go)" stroke-width="2" stroke-dasharray="3 5" stroke-linecap="round"/>';
+ s+='<polygon points="'+poly(g=>g[2]/((g[3]+g[4])/2))+'" fill="var(--c1)" fill-opacity=".18" stroke="var(--c1)" stroke-width="2.5" stroke-linejoin="round"/>';
+ G.forEach((g,i)=>{const r=Math.min(1.5,g[2]/((g[3]+g[4])/2))/1.5*R,[x,y]=pt(i,r);s+='<circle cx="'+x+'" cy="'+y+'" r="4.5" fill="var(--m-'+g[0]+')" stroke="var(--surface)" stroke-width="1.5"/>';
+  const [lx,ly]=pt(i,R+18),c=Math.cos(ang(i));s+='<text x="'+lx+'" y="'+(ly+4)+'" text-anchor="'+(c>.25?'start':c<-.25?'end':'middle')+'" style="fill:var(--text);font-weight:600;font-size:12px">'+g[1]+'</text>'});
+ document.getElementById('radar').innerHTML=s})();
+</script></body></html>

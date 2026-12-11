@@ -69,7 +69,7 @@ export function Progress({ onGoToday }: { onGoToday: () => void }) {
   const kept = retention.length ? Math.round((retention.reduce((a, b) => a + b, 0) / retention.length) * 100) : null;
 
   // PRs: best estimated max per exercise
-  const prs = [...new Set(logs.flatMap((l) => l.sets.map((s) => s.exerciseId)))].map((id) => {
+  const prs = [...new Set(logs.flatMap((l) => l.sets.filter((s) => !s.warmup).map((s) => s.exerciseId)))].map((id) => {
     let best = 0; let date = '';
     for (const l of logs) { const e = bestE1rm(l.sets.filter((s) => s.exerciseId === id)); if (e && e > best) { best = e; date = l.date; } }
     return { id, best, date };
@@ -144,7 +144,7 @@ export function Progress({ onGoToday }: { onGoToday: () => void }) {
           return (
             <li key={l.id}><button type="button" className="list-row" onClick={() => setOpen(l)}>
               <span className="grow">{fmtShort(l.date)}{s ? ` · Week ${s.week} day ${s.day}` : ''}</span>
-              <span className="val num">{l.sets.length} sets</span>
+              <span className="val num">{l.sets.filter((s) => !s.warmup).length} sets</span>
             </button></li>
           );
         })}</ul></Card>
@@ -154,7 +154,7 @@ export function Progress({ onGoToday }: { onGoToday: () => void }) {
         <Sheet title={`Session ${fmtShort(open.date)}`} onClose={() => setOpen(null)}
           actions={<Button variant="danger-soft" block icon={<Trash2 size={20} aria-hidden />} onClick={() => remove(open)}>Delete session</Button>}>
           <ul className="list">{open.sets.map((s, i) => (
-            <li key={i} className="row between num" style={{ minHeight: 40 }}><span>{getExercise(s.exerciseId).name}</span><span className="muted">{s.load > 0 ? `${u.fmt(s.load)} × ${s.reps}` : `${s.reps} reps`}{s.rir !== undefined ? ` · ${s.rir} left` : ''}</span></li>
+            <li key={i} className="row between num" style={{ minHeight: 40, ...(s.warmup ? { opacity: 0.75 } : {}) }}><span>{s.warmup ? 'Warm-up: ' : ''}{getExercise(s.exerciseId).name}</span><span className="muted">{s.load > 0 ? `${u.fmt(s.load)} × ${s.reps}` : `${s.reps} reps`}{s.rir !== undefined ? ` · ${s.rir} left` : ''}</span></li>
           ))}</ul>
         </Sheet>
       )}

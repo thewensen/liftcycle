@@ -96,6 +96,7 @@ export function Settings({ settings, onChanged, onReview }: { settings: AppSetti
           <Segmented label="Rest for main lifts" value={settings.restDefaults.main} options={[120, 150, 180].map((s) => ({ value: s, label: `${s / 60} min` }))} onChange={(main) => save({ restDefaults: { ...settings.restDefaults, main } })} />
           <h3 className="mt16">Rest timer: other exercises</h3>
           <Segmented label="Rest for other exercises" value={settings.restDefaults.accessory} options={[60, 90, 120].map((s) => ({ value: s, label: `${s} s` }))} onChange={(accessory) => save({ restDefaults: { ...settings.restDefaults, accessory } })} />
+          <label className="check card mt16"><input type="checkbox" checked={settings.generalWarmup} onChange={(e) => save({ generalWarmup: e.target.checked })} /><span>Show the general warm-up at the start of each session (ramp-up sets stay)</span></label>
           <label className="check card mt16"><input type="checkbox" checked={settings.sound} onChange={(e) => save({ sound: e.target.checked })} /><span>Sound and vibration when rest ends</span></label>
         </div>
         {goalSheet && (

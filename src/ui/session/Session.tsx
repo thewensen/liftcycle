@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, ChevronDown, Feather, Flag, Info, Repeat } from 'lucide-react';
-import { autoregulate, checkOverride, getExercise, initialTrack, isLoadable, isNewExercise, swapPlanned, warmupSets } from '../../engine';
+import { ArrowLeft, Check, Feather, Flag, Info, Repeat } from 'lucide-react';
+import { autoregulate, checkOverride, getExercise, initialTrack, isLoadable, isNewExercise, rampSets, swapPlanned } from '../../engine';
 import type { EquipmentProfile, LoggedSet, Prescription } from '../../engine';
 import {
   DRAFT_KEY, findPRs, finishDraft, getAllLogs, getProfile, loadEquipment, prescribeSwap, swapForCycle, weeksSince,
@@ -13,9 +13,10 @@ import { explain, extraRepsNote, repsText } from '../copy';
 import { uid, useUnits } from '../util';
 import { Dock } from './Dock';
 import type { DockValue } from './Dock';
-import { entriesFor, exerciseDone, rootOf, withSwap } from './draft';
+import { entriesFor, exerciseDone, rootOf, warmupSetsToLog, withGeneralTick, withRampState, withSwap } from './draft';
+import { GeneralWarmupCard, RampSets } from './Warmup';
 import type { Draft } from './draft';
-import { PlateMath, plateText } from './PlateMath';
+import { PlateMath } from './PlateMath';
 import { RestTimer } from './RestTimer';
 import { SetRow } from './SetRow';
 import { SwapSheet } from './SwapSheet';
@@ -213,10 +214,13 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
     const sets: LoggedSet[] = done.map((e) => ({
       exerciseId: e.exerciseId, load: e.load, reps: e.reps, rir: e.rir, pain: e.pain || undefined, override: e.override || undefined,
     }));
+    // Each exercise's warm-up sets come before its work sets. They carry warmup: true and never count as work.
+    const warmLogged = warmupSetsToLog(draft);
+    const logged: LoggedSet[] = draft.prescriptions.flatMap((x) => [...warmLogged.filter((w) => w.exerciseId === x.exerciseId), ...sets.filter((w) => w.exerciseId === x.exerciseId)]);
     try {
       const previous = await getAllLogs(db);
       const now = new Date().toISOString();
-      const res = await finishDraft(db, draft, { id: uid(), sets, now });
+      const res = await finishDraft(db, draft, { id: uid(), sets: logged, now });
       if (!res.ok) { setSaving(false); setSheet({ kind: 'stale', message: res.message }); return; }
       const below = draft.prescriptions.flatMap((x) => {
         const es = draft.entries.filter((e) => e.exerciseId === x.exerciseId);
@@ -230,7 +234,7 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
       });
       onFinished({
         minutes: Math.max(1, Math.round((Date.parse(now) - Date.parse(draft.startedAt)) / 60000)),
-        sets: sets.length, planned: draft.entries.length, prs: findPRs(previous, sets), below,
+        sets: sets.length, planned: draft.entries.length, prs: findPRs(previous, logged), below,
         lightDay: !!draft.lightDay, deload: draft.session.deload,
       });
     } catch {
@@ -245,7 +249,7 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
   }
 
   const elapsed = Math.max(0, Math.round((Date.now() - Date.parse(draft.startedAt)) / 60000));
-  const warmups = eq && ex.main ? warmupSets(ex, eq, p.load) : [];
+  const ramp = eq ? rampSets(ex, eq, p.load) : [];
   const exclude = useMemo(() => rx.map((x) => x.exerciseId), [rx]);
   const effort = p.targetRir >= 4 ? '4+ left' : `${p.targetRir} left`;
   const repsLabel = repsText(p);
@@ -284,6 +288,11 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
         )}
         {draft.session.deload && (
           <div className="mt12"><Notice tone="light" title="Deload: half the sets, lighter weight.">An easy week so you recover and come back stronger.</Notice></div>
+        )}
+
+        {settings.generalWarmup && (
+          <GeneralWarmupCard exerciseIds={draft.session.exercises.map((x) => x.exerciseId)} warm={draft.warm}
+            startOpen={!draft.entries.some((e) => e.done)} onTick={(key, on) => update((d) => withGeneralTick(d, key, on))} />
         )}
 
         <Card className="mt12">
@@ -331,19 +340,9 @@ export function Session({ draft: initial, settings, onPause, onFinished }: {
 
         {eq && <PlateMath exerciseId={p.exerciseId} load={dock.load || p.load} eq={eq} />}
 
-        {warmups.length > 0 && eq && (
-          <details className="card mt12" style={{ padding: 0 }}>
-            <summary className="row" style={{ padding: 16, minHeight: 56, cursor: 'pointer', listStyle: 'none' }}>
-              <h3 className="grow">Warm-up sets</h3><span className="muted small">not logged</span><ChevronDown size={20} aria-hidden />
-            </summary>
-            <ul className="list">
-              {warmups.map((w, i) => (
-                <li key={i} className="row between" style={{ padding: '10px 16px' }}>
-                  <b className="num">{u.fmt(w.load)} × {w.reps}</b><span className="muted num small">{plateText(eq, w.load)}</span>
-                </li>
-              ))}
-            </ul>
-          </details>
+        {eq && (
+          <RampSets exerciseId={p.exerciseId} sets={ramp} eq={eq} warm={draft.warm}
+            onSet={(key, set, state) => update((d) => withRampState(d, key, set, state))} />
         )}
 
         <section className="mt16">

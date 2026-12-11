@@ -101,6 +101,17 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: /^How to do / }).first().click();
     await expect(page.getByRole('dialog').getByRole('heading', { name: 'Set up' })).toBeVisible();
     await page.keyboard.press('Escape');
+    // Warm-up: general card with ticks, and ramp sets that are quick to log or skip.
+    const warmCard = page.locator('details.wu-card');
+    await expect(warmCard.getByRole('heading', { name: 'Warm-up' })).toBeVisible();
+    await warmCard.getByRole('checkbox').first().check();
+    await expect(warmCard).toContainText(/1 of \d/);
+    const rampDone = page.getByRole('button', { name: /^Log warm-up set 1/ });
+    if (await rampDone.count()) {
+      await shot(page, '20c-session-warmup', theme, false);
+      await rampDone.click();
+      await expect(page.getByRole('button', { name: 'Undo warm-up set 1' })).toBeVisible();
+    }
     await btn(page, /Swap/).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await shot(page, '21-session-swap', theme, false);

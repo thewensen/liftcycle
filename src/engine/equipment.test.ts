@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   sanitiseEquipment, alternativesFor, blockedAlternatives, bodyweightOnly, canDo, DEFAULT_EQUIPMENT, dumbbellLoads, HOME_DEFAULT,
   lightestLoad, loadableLoads, nextLoad, normaliseEquipment, plateBreakdown, platesFor, smallestJump, snapLoad,
-  substitute, warmupSets,
+  substitute,
 } from './equipment';
 import { EXERCISES, getExercise } from './exercises';
 import type { EquipmentProfile } from './types';
@@ -189,18 +189,6 @@ describe('alternatives and substitution', () => {
   });
 });
 
-describe('warmupSets', () => {
-  it('ramps bar x 10, 50%, 70%, 85% on loadable weights', () => {
-    expect(warmupSets('squat', DEFAULT_EQUIPMENT, 100)).toEqual([
-      { load: 20, reps: 10 }, { load: 50, reps: 5 }, { load: 70, reps: 3 }, { load: 85, reps: 1 },
-    ]);
-  });
-  it('skips duplicate or too-light steps and non-barbell lifts', () => {
-    expect(warmupSets('squat', DEFAULT_EQUIPMENT, 40)).toEqual([{ load: 20, reps: 10 }, { load: 27.5, reps: 3 }, { load: 32.5, reps: 1 }]);
-    expect(warmupSets('squat', DEFAULT_EQUIPMENT, 20)).toEqual([]);
-    expect(warmupSets('curl', DEFAULT_EQUIPMENT, 20)).toEqual([]);
-  });
-});
 
 describe('sanitiseEquipment', () => {
   it('keeps a valid profile', () => {

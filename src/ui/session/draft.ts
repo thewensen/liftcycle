@@ -1,4 +1,4 @@
-import type { Prescription } from '../../engine';
+import type { LoggedSet, Prescription } from '../../engine';
 import type { SessionDraftRef } from '../../data/app';
 
 export interface SetEntry {
@@ -15,6 +15,16 @@ export interface SetEntry {
   done: boolean;
 }
 
+/** Warm-up progress. Ramp sets that were done are logged with `warmup: true`, so they never count as work. */
+export interface WarmState {
+  /** Ticked general warm-up items: 'cardio' and mobility move ids. */
+  general: Record<string, boolean>;
+  /** Ramp-up sets acted on, keyed by `rampKey`. */
+  ramp: Record<string, { exerciseId: string; load: number; reps: number; state: 'done' | 'skipped' }>;
+}
+
+export const rampKey = (exerciseId: string, i: number) => `${exerciseId}:${i}`;
+
 export interface Draft extends SessionDraftRef {
   entries: SetEntry[];
   startedAt: string;
@@ -25,6 +35,8 @@ export interface Draft extends SessionDraftRef {
   restTotal?: number;
   /** Exercises stopped for today (pain). */
   stopped?: string[];
+  /** Absent in drafts saved before warm-ups existed. */
+  warm?: WarmState;
 }
 
 export function entriesFor(p: Prescription): SetEntry[] {
@@ -76,4 +88,20 @@ export function withSwap(d: Pick<Draft, 'swapsToday' | 'swapsCycle'>, root: stri
   if (scope === 'today') today[root] = toId;
   else cycle[root] = toId;
   return { swapsToday: today, swapsCycle: cycle };
+}
+
+/** Ramp sets the user ticked as done, as log rows flagged `warmup` (skipped ones are not logged). */
+export function warmupSetsToLog(d: Pick<Draft, 'warm'>): LoggedSet[] {
+  return Object.values(d.warm?.ramp ?? {}).filter((r) => r.state === 'done').map((r) => ({ exerciseId: r.exerciseId, load: r.load, reps: r.reps, warmup: true }));
+}
+
+export function withGeneralTick(d: Draft, key: string, on: boolean): Draft {
+  return { ...d, warm: { ramp: {}, ...d.warm, general: { ...d.warm?.general, [key]: on } } };
+}
+
+export function withRampState(d: Draft, key: string, set: { exerciseId: string; load: number; reps: number }, state: 'done' | 'skipped' | null): Draft {
+  const ramp = { ...d.warm?.ramp };
+  if (state === null) delete ramp[key];
+  else ramp[key] = { ...set, state };
+  return { ...d, warm: { general: {}, ...d.warm, ramp } };
 }
