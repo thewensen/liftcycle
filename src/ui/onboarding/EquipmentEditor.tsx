@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Building2, House, ListChecks } from 'lucide-react';
-import { ALL_EQUIPMENT, bodyweightOnly, DEFAULT_EQUIPMENT, HOME_DEFAULT, platesFor } from '../../engine';
+import { ALL_EQUIPMENT, bodyweightOnly, DEFAULT_EQUIPMENT, EQUIPMENT_GROUPS, HOME_DEFAULT, isMachine, MACHINES, platesFor } from '../../engine';
 import type { Equipment, EquipmentProfile, GymType } from '../../engine';
 import { Badge, Button, Card, Notice, OptionGroup, Segmented, Stepper, Toggle } from '../components';
 import { EQUIPMENT_LABEL } from '../copy';
@@ -24,6 +24,12 @@ export function EquipmentEditor({ value, onChange }: { value: EquipmentProfile; 
   const toggle = (e: Equipment) => set({ available: has(e) ? value.available.filter((x) => x !== e) : [...value.available, e] });
   const err = equipmentError(value);
   const excluded = ALL_EQUIPMENT.filter((e) => e !== 'bodyweight' && !has(e));
+  const missingMachines = MACHINES.filter((e) => !has(e));
+  const excludedOther = excluded.filter((e) => !isMachine(e));
+  const setGroup = (items: Equipment[], on: boolean) => set({ available: on ? [...new Set([...value.available, ...items])] : value.available.filter((e) => !items.includes(e)) });
+  const anyMachine = MACHINES.some(has);
+  const plated = has('barbell') || has('smith') || has('ez_bar') || has('hex_bar');
+  const excludedSummary = [...excludedOther.map((e) => EQUIPMENT_LABEL[e]), ...(missingMachines.length === MACHINES.length ? ['Machines'] : missingMachines.length ? [`${missingMachines.length} machines`] : [])].join(', ');
   const small = smallestPlate(value);
   const jump = value.microplates ? 0.5 : small * 2;
 
@@ -52,16 +58,32 @@ export function EquipmentEditor({ value, onChange }: { value: EquipmentProfile; 
         <Card className="stack" data-testid="equipment-checklist">
           <h3>Your equipment</h3>
           <p className="muted small">{value.gymType === 'home' ? 'We ticked what most home gyms have. Check the rest: do you have machines or a cable station?' : 'Pre-filled for this choice. Untick anything you don\'t have.'}</p>
-          <div className="grid2">
-            {ALL_EQUIPMENT.map((e) => (
-              <Toggle key={e} pressed={has(e) || e === 'bodyweight'} disabled={e === 'bodyweight'} onClick={() => toggle(e)}>{EQUIPMENT_LABEL[e]}</Toggle>
-            ))}
-          </div>
+          {EQUIPMENT_GROUPS.map((g) => {
+            const items = g.items;
+            const toggleable = items.filter((e) => e !== 'bodyweight');
+            const allOn = toggleable.every(has);
+            return (
+              <section key={g.id} className="stack" aria-label={g.label} data-testid={`equipment-group-${g.id}`}>
+                <div className="row between">
+                  <p className="lbl">{g.label}</p>
+                  {toggleable.length > 3 && (
+                    <button type="button" className="link" onClick={() => setGroup(toggleable, !allOn)}>{allOn ? 'Clear all' : 'Select all'}</button>
+                  )}
+                </div>
+                <div className="grid2">
+                  {items.map((e) => (
+                    <Toggle key={e} pressed={has(e) || e === 'bodyweight'} disabled={e === 'bodyweight'} onClick={() => toggle(e)}>{EQUIPMENT_LABEL[e]}</Toggle>
+                  ))}
+                </div>
+              </section>
+            );
+          })}
           {excluded.length > 0 && (
-            <Notice tone="info" title={`Not included: ${excluded.map((e) => EQUIPMENT_LABEL[e]).join(', ')}`}>
+            <Notice tone="info" title={`Not included: ${excludedSummary}`}>
               We won't plan exercises that need these.
               <div className="row mt8" style={{ flexWrap: 'wrap', gap: 8 }}>
-                {excluded.map((e) => <Button key={e} size="sm" onClick={() => toggle(e)}>I have {EQUIPMENT_LABEL[e].toLowerCase()}</Button>)}
+                {excludedOther.map((e) => <Button key={e} size="sm" onClick={() => toggle(e)}>I have {EQUIPMENT_LABEL[e].toLowerCase()}</Button>)}
+                {missingMachines.length > 0 && <Button size="sm" onClick={() => setGroup(MACHINES, true)}>I have machines</Button>}
               </div>
             </Notice>
           )}
@@ -71,10 +93,10 @@ export function EquipmentEditor({ value, onChange }: { value: EquipmentProfile; 
         </Card>
       )}
 
-      {(has('barbell') || has('dumbbell') || has('machine') || has('cable')) && (
+      {(plated || has('dumbbell') || has('cable') || anyMachine) && (
         <Card className="stack-lg">
           <div className="row between"><h3>Weight steps</h3><Badge tone="go">Typical for AU gyms</Badge></div>
-          {has('barbell') && (
+          {plated && (
             <div>
               <p className="lbl">Smallest plates you can load (pair)</p>
               <div className="pill-row" role="group" aria-label="Smallest plate">
@@ -121,7 +143,7 @@ export function EquipmentEditor({ value, onChange }: { value: EquipmentProfile; 
               )}
             </div>
           )}
-          {(has('machine') || has('cable')) && (
+          {(has('cable') || anyMachine) && (
             <div>
               <p className="lbl">Machine and cable stacks go up by</p>
               <Segmented label="Stack step" value={value.stackStep} onChange={(stackStep) => set({ stackStep })}

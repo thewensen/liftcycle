@@ -1,9 +1,9 @@
 // Backup file format and merge logic. Pure functions, no storage access.
-import { DEFAULT_EQUIPMENT, initLiftState, prescribe, sanitiseEquipment, swapPlanned, updateLiftState } from '../engine';
+import { DEFAULT_EQUIPMENT, initLiftState, migrateLegacyEquipment, prescribe, sanitiseEquipment, swapPlanned, updateLiftState } from '../engine';
 import type { CycleChange, EquipmentProfile, LiftState, LoggedSession, Mesocycle, PlannedSession, Profile, Weakness } from '../engine';
 
-/** v2: profile.equipment, new exercise ids, LoggedSession.lightDay. */
-export const SCHEMA_VERSION = 2;
+/** v3: equipment split (specific machines, Smith, EZ/hex bar, ...) and more exercise ids. v2: profile.equipment, LoggedSession.lightDay. */
+export const SCHEMA_VERSION = 3;
 
 /** Equipment for a profile; older profiles without one get commercial-gym defaults. */
 export function getEquipment(profile: Pick<Profile, 'equipment'> | null | undefined): EquipmentProfile {
@@ -87,7 +87,7 @@ function sanitiseBackup(f: BackupFile): BackupFile {
   };
 }
 
-/** Bring an older backup up to the current schema. v1 -> v2: default equipment (same behaviour). */
+/** Bring an older backup up to the current schema. v1 -> v2: default equipment (same behaviour). v2 -> v3: equipment split. */
 function upgradeBackup(file: BackupFile): BackupFile {
   let f = file;
   if (f.schemaVersion < 2) {
@@ -96,6 +96,16 @@ function upgradeBackup(file: BackupFile): BackupFile {
       ...f, schemaVersion: 2,
       profile: f.profile ? { ...f.profile, equipment: f.profile.equipment ?? DEFAULT_EQUIPMENT } : null,
       logs: f.logs.map((l) => inferLightDay(l, deloads.get(`${l.mesoId}/${l.plannedSessionId}`) ?? false)),
+    };
+  }
+  if (f.schemaVersion < 3) {
+    // v2 -> v3: "machines" becomes every specific machine; a commercial gym gets all the new equipment.
+    const up = (eq: EquipmentProfile) => migrateLegacyEquipment(eq);
+    f = {
+      ...f, schemaVersion: 3,
+      profile: f.profile?.equipment ? { ...f.profile, equipment: up(f.profile.equipment) } : f.profile,
+      mesocycles: f.mesocycles.map((m) => (m.equipmentSnapshot ? { ...m, equipmentSnapshot: up(m.equipmentSnapshot) } : m)),
+      logs: f.logs.map((l) => (l.equipment ? { ...l, equipment: up(l.equipment) } : l)),
     };
   }
   return f;
