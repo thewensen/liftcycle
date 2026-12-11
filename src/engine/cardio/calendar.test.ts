@@ -77,6 +77,18 @@ describe('placing cardio beside lifting', () => {
     expect(checked).toBe(128 * 3 * 5 * 3);
   }, 60_000);
 
+  it('an explicit empty list of available days places nothing, with a reason', () => {
+    const cal = planCalendarWeek({ lifts, cardio: [C('e', 'easy'), C('t', 'tempo')], availableDays: [] });
+    expect(cal.placements).toEqual([]);
+    expect(cal.unplaced).toEqual(['e', 't']);
+    expect(cal.notes[0]).toMatch(/No days are available/);
+    expect(cal.days.filter((d) => d.lift).map((d) => d.weekday)).toEqual([MON, WED, FRI]);
+    // Chosen days still stand when nothing else is available.
+    const chosen = planCalendarWeek({ lifts, cardio: [C('e', 'easy'), C('t', 'tempo')], availableDays: [], chosenDays: [TUE] });
+    expect(chosen.placements.map((p) => p.weekday)).toEqual([TUE, TUE]);
+    expect(chosen.unplaced).toEqual([]);
+  });
+
   it('hardness by type', () => {
     expect(['easy', 'runwalk', 'strides', 'free', 'tempo', 'intervals', 'long'].map((t) => hardnessOf(t as CardioSessionType)))
       .toEqual(['easy', 'easy', 'easy', 'easy', 'quality', 'quality', 'long']);
@@ -127,6 +139,12 @@ describe('endurance share: accessory trims', () => {
     expect(plan.trims.find((t) => t.exerciseId === 'lateral_raise')).toMatchObject({ fromSets: 4, toSets: 2 });
     expect(plan.trims[0].reason).toMatch(/Main lifts are kept\. You can turn this off/);
     expect(plan.uncoveredMinutes).toBe(0);
+  });
+
+  it('treats a missing or NaN budget as no budget: nothing to trim', () => {
+    for (const budgetMinutes of [NaN, Infinity]) {
+      expect(accessoryTrims({ lifting, cardioMinutes: 999, budgetMinutes, enabled: true })).toEqual({ enabled: true, overByMinutes: 0, trims: [], uncoveredMinutes: 0, reason: null });
+    }
   });
 
   it('reports what it cannot cover', () => {

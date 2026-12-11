@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { C25K, runningSecs } from '../runs';
 import { addDays, mondayOf, weekdayOf } from '../runSchedule';
-import { longestRecentRunSecs, SINGLE_RUN_CAP, weeklyRampCap } from './caps';
+import { longestRecentRunSecs, MIN_RUN_CAP_SECS, SINGLE_RUN_CAP, weeklyRampCap } from './caps';
 import { CARDIO_GOALS, generateCardioCycle, weekSessions } from './generate';
 import type { CardioGoal } from './generate';
 import { continuousStructure } from './legacy';
-import { segmentsSecs } from './prescription';
+import { MIN_SESSION_MINS, segmentsSecs } from './prescription';
 import { advanceCardio, applyCardioLog, initialCardioState, logRunSecs, prescribeCardio, replayCardio } from './replay';
 import type { CardioPrescription, CardioState } from './replay';
 import type { CardioCycle, CardioLog, CardioModality } from './types';
@@ -205,6 +205,7 @@ describe('property sweep: prescriptions always respect the caps', () => {
   const finite = (rx: CardioPrescription) => {
     for (const v of [rx.totalSecs, rx.runSecs, rx.targetRpe, rx.zone, rx.week, rx.slot]) expect(Number.isFinite(v) && v >= 0).toBe(true);
     for (const s of rx.segments) expect(Number.isInteger(s.secs) && s.secs > 0).toBe(true);
+    if (!rx.rest) expect(rx.segments.length).toBeGreaterThan(0); // never an empty session
     if (rx.structure) for (const b of rx.structure.blocks) expect(b.run >= 0 && b.walk >= 0 && Number.isFinite(b.run)).toBe(true);
     expect(rx.totalSecs).toBe(rx.structure ? rx.totalSecs : segmentsSecs(rx.segments));
   };
@@ -228,7 +229,7 @@ describe('property sweep: prescriptions always respect the caps', () => {
           finite(rx);
           if (rx.modality === 'run') {
             const longest = longestRecentRunSecs(logs.filter((l) => l.date.slice(0, 10) < day).map((l) => ({ day: l.date.slice(0, 10), runSecs: logRunSecs(l) })), day);
-            const cap = longest > 0 ? Math.floor(longest * SINGLE_RUN_CAP) : entry;
+            const cap = Math.max(MIN_RUN_CAP_SECS, longest > 0 ? Math.floor(longest * SINGLE_RUN_CAP) : entry);
             expect(rx.runSecs).toBeLessThanOrEqual(cap);
             expect(rx.structure ? runningSecs(rx.structure) : segmentsSecs(rx.segments)).toBe(rx.runSecs);
           }
@@ -244,13 +245,112 @@ describe('property sweep: prescriptions always respect the caps', () => {
             if (!first) continue;
             const firstFull = weekdayOf(first) === 1 ? first : addDays(mondayOf(first), 7);
             const prev = [3, 2, 1].map((k) => addDays(monday, -7 * k)).filter((m) => m >= firstFull).map((m) => byWeek.get(m) ?? 0);
-            const cap = weeklyRampCap({ recentWeeksMins: prev, rampPct: cycle.rampPct, baselineWeeklyMins: cycle.origin.baselineWeeklyMins }).capMins;
+            const cap = weeklyRampCap({ recentWeeksMins: prev, rampPct: cycle.rampPct, baselineWeeklyMins: cycle.origin.baselineWeeklyMins, floorMins: weekSessions(cycle, rx.week).length * MIN_SESSION_MINS }).capMins;
             if (cap === null) continue;
             const doneBefore = rxs.filter((x) => mondayOf(x.day) === monday && x.day < day).reduce((a, x) => a + (logs.find((l) => l.plannedSessionId === x.rx.sessionId && l.date.slice(0, 10) === x.day)?.durationSecs ?? 0) / 60, 0);
             expect(doneBefore + rx.totalSecs / 60).toBeLessThanOrEqual(Math.max(cap, doneBefore) + 1e-9);
           }
         }
       }
-    });
+    }, 30_000);
   }
+});
+
+describe('late and merged logs', () => {
+  const cases = [c25k(), cyc('base'), cyc('10k', 'run', 10, 3)];
+
+  it('a log added after later ones gives the same state as logging in date order', () => {
+    for (const cycle of cases) {
+      const per = weekSessions(cycle, 1).length;
+      const { logs } = simulate(cycle, 70, (n, rx) => ({ rpe: rx.targetRpe + (n % 3 === 2 ? 2 : 0), pain: n === 9 }), per);
+      const today = addDays(START, 69);
+      const inOrder = advanceCardio(logs.reduce((st, l) => applyCardioLog(st, cycle, l), initialCardioState(cycle)), cycle, today);
+      expect(inOrder).toEqual(replayCardio(cycle, logs, today));
+      for (const k of [0, 3, Math.floor(logs.length / 2), logs.length - 2]) {
+        const late = logs[k];
+        const rest = logs.filter((_, i) => i !== k);
+        let live = initialCardioState(cycle);
+        for (const l of rest) live = applyCardioLog(advanceCardio(live, cycle, l.date.slice(0, 10)), cycle, l);
+        live = advanceCardio(live, cycle, today);
+        live = applyCardioLog(live, cycle, late); // synced days or weeks late
+        expect(live).toEqual(inOrder);
+        expect(prescribeCardio(cycle, live, today)).toEqual(prescribeCardio(cycle, inOrder, today));
+      }
+    }
+  }, 30_000);
+
+  it('an edited log replaces the old one', () => {
+    const cycle = cyc('base');
+    const { logs } = simulate(cycle, 21, () => ({ rpe: 3 }));
+    const today = addDays(START, 20);
+    const live = advanceCardio(logs.reduce((st, l) => applyCardioLog(st, cycle, l), initialCardioState(cycle)), cycle, today);
+    const edited = { ...logs[2], rpe: 9, updatedAt: at('2027-01-30') };
+    const want = replayCardio(cycle, [...logs.filter((l) => l.id !== edited.id), edited], today);
+    expect(applyCardioLog(live, cycle, edited)).toEqual(want);
+    expect(want.outcomes.find((o) => o.logId === edited.id)!.outcome).toBe('hard');
+  });
+
+  it('two devices merge to the same state whatever the order', () => {
+    for (const cycle of cases) {
+      const per = weekSessions(cycle, 1).length;
+      const { logs } = simulate(cycle, 56, (n) => ({ rpe: 3 + (n % 4) }), per);
+      const today = addDays(START, 55);
+      const a = logs.filter((_, i) => i % 2 === 0);
+      const b = logs.filter((_, i) => i % 2 === 1);
+      const want = replayCardio(cycle, logs, today);
+      // Device A has its own logs live; B's arrive in a sync, in B's order, then reversed.
+      const liveA = advanceCardio(a.reduce((st, l) => applyCardioLog(advanceCardio(st, cycle, l.date.slice(0, 10)), cycle, l), initialCardioState(cycle)), cycle, today);
+      expect(b.reduce((st, l) => applyCardioLog(st, cycle, l), liveA)).toEqual(want);
+      expect([...b].reverse().reduce((st, l) => applyCardioLog(st, cycle, l), liveA)).toEqual(want);
+      expect(replayCardio(cycle, [...b, ...a, ...a], today)).toEqual(want); // duplicates from both devices count once
+    }
+  }, 30_000);
+});
+
+describe('cap floors and easier run/walk after pain', () => {
+  it('a run with no entry level in the plan still gets a valid session', () => {
+    // A mixed cycle whose first week is a ride: the run sessions have no entry run to take a cap from.
+    const ride = cyc('base', 'cycle', 6, 2);
+    const runs = cyc('base', 'run', 6, 2);
+    const cycle: CardioCycle = { ...ride, sessions: [...ride.sessions.filter((s) => s.week === 1), ...runs.sessions.filter((s) => s.week > 1).map((s) => ({ ...s, id: `r-${s.id}` }))] };
+    const st = replayCardio(cycle, [], '2027-01-11');
+    const moved = { ...st, week: 2, slot: 1 };
+    const rx = prescribeCardio(cycle, moved, '2027-01-11')!;
+    expect(rx.modality).toBe('run');
+    expect(rx.segments.length).toBeGreaterThan(0);
+    expect(rx.runSecs).toBeGreaterThanOrEqual(1);
+    expect(rx.runSecs).toBeLessThanOrEqual(MIN_RUN_CAP_SECS);
+  });
+
+  it('incline walk and cycling plans never come back empty, even after very short sessions', () => {
+    for (const modality of ['incline-walk', 'cycle'] as const) {
+      const cycle = cyc('base', modality, 8, 3);
+      const { rxs } = simulate(cycle, 56, () => ({ rpe: 3, fraction: 0.05 }));
+      for (const { rx } of rxs) {
+        expect(rx.segments.length).toBeGreaterThan(0);
+        expect(rx.totalSecs).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('a pain-flagged run/walk comes back with shorter runs, then repeats at full length when pain-free', () => {
+    const cycle = c25k();
+    const { rxs } = simulate(cycle, 21, (n) => (n === 3 ? { rpe: 5, pain: true } : { rpe: 5 }));
+    const flagged = rxs[3].rx;
+    const eased = rxs[4].rx;
+    expect(eased.sessionId).toBe(flagged.sessionId);
+    expect(runningSecs(eased.structure!)).toBeLessThanOrEqual(Math.floor(runningSecs(flagged.structure!) * 0.75));
+    expect(eased.structure!.blocks.map((b) => b.walk)).toEqual(flagged.structure!.blocks.map((b) => b.walk));
+    expect(eased.reasons.join(' ')).toMatch(/Shorter runs/);
+    expect(rxs[5].rx.sessionId).toBe(flagged.sessionId); // pain-free on the shorter version: repeat at full length
+    expect(rxs[5].rx.structure).toEqual(flagged.structure);
+    expect(rxs[6].rx.sessionId).not.toBe(flagged.sessionId);
+  });
+
+  it('a completed session with no RPE counts as progress (deliberate)', () => {
+    const cycle = cyc('base');
+    const { live } = simulate(cycle, 7, () => ({}));
+    expect(live.outcomes.every((o) => o.outcome === 'progress')).toBe(true);
+    expect(live.earned.easy).toBe(1);
+  });
 });

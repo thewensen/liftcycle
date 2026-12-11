@@ -15,7 +15,9 @@ describe('single-run cap (hard)', () => {
 
   it('falls back to the plan entry level with no recent run, and never returns NaN', () => {
     expect(singleRunCap({ longestSecs: 0, entrySecs: 1200 })).toMatchObject({ capSecs: 1200, basis: 'entry' });
-    expect(singleRunCap({ longestSecs: NaN, entrySecs: NaN }).capSecs).toBe(0);
+    expect(singleRunCap({ longestSecs: NaN, entrySecs: NaN }).capSecs).toBe(600); // floor: a valid 10-min session
+    expect(singleRunCap({ longestSecs: 0, entrySecs: 0 }).capSecs).toBe(600);
+    expect(singleRunCap({ longestSecs: 60, entrySecs: 0 }).capSecs).toBe(600);
     expect(singleRunCap({ longestSecs: 1234, entrySecs: 0 }).reason).toMatch(/20:34 min/);
   });
 });
@@ -37,6 +39,8 @@ describe('weekly ramp (default only)', () => {
     expect(rampPctOf(-5)).toBe(DEFAULT_RAMP_PCT);
     expect(rampPctOf(NaN)).toBe(DEFAULT_RAMP_PCT);
     expect(weeklyRampCap({ recentWeeksMins: [NaN, -3, 60] }).capMins).toBe(66);
+    expect(weeklyRampCap({ recentWeeksMins: [5], floorMins: 30 }).capMins).toBe(30); // never below a usable week
+    expect(weeklyRampCap({ recentWeeksMins: [100], floorMins: NaN }).capMins).toBe(110);
   });
 });
 

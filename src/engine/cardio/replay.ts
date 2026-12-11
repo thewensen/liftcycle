@@ -20,6 +20,8 @@ import type { CardioCycle, CardioLog, CardioModality, CardioSessionType, CardioZ
 /** A session counts as completed at 90% of its planned time or more (and not stopped early). */
 export const COMPLETE_FRACTION = 0.9;
 export const GAP_STEP_BACK_DAYS = 14;
+/** Run/walk after a pain flag: the run intervals at 75%. */
+export const PAIN_RUNWALK_FACTOR = 0.75;
 export const GAP_STEP_BACK_TWO_DAYS = 28;
 /** Logs kept in the state for the 30-day longest run, the weekly average and the pace hint. */
 const RECENT_DAYS = 40;
@@ -72,6 +74,11 @@ export interface CardioState {
   recent: RecentCardio[];
   outcomes: CardioOutcome[];
   events: CardioEvent[];
+  /**
+   * The logs this state was built from, in replay order. A late, edited or merged log is applied by
+   * replaying these with it (see `applyCardioLog`), so the state never depends on arrival order.
+   */
+  logs: CardioLog[];
 }
 
 export interface CardioReplayOptions {
@@ -116,7 +123,7 @@ export function initialCardioState(cycle: CardioCycle, opts: CardioReplayOptions
     cycleId: cycle.id, originDay, asOf: originDay, week: first.week, slot: first.slot, finished: false,
     weekMode: 'normal', weekModeReason: null, lastRecoveryWeek: 0, earned: {}, hardStreak: {}, painHold: {},
     lastPain: false, recheck: false, started: false, firstLogDay: null, lastLogDay: null, firstProgramDay: null, lastProgramUpdatedAt: null,
-    calWeek: mondayOf(originDay), calDone: 0, drift: [], recent: [], outcomes: [], events: [],
+    calWeek: mondayOf(originDay), calDone: 0, drift: [], recent: [], outcomes: [], events: [], logs: [],
   };
   setMode(s, cycle, first.week, false, originDay);
   return s;
@@ -204,6 +211,7 @@ export function currentStep(state: Pick<CardioState, 'earned'>, cycle: CardioCyc
 function applyDraft(s: CardioState, cycle: CardioCycle, log: CardioLog, index: Map<string, PlannedCardioSession>, dayOf: (iso: string) => string) {
   const day = dayOf(log.date);
   if (day > s.asOf) advanceDraft(s, cycle, day);
+  s.logs.push(log);
   const modality = modalityOf(log);
   const dur = Number.isFinite(log.durationSecs) && log.durationSecs > 0 ? log.durationSecs : 0;
   const session = log.cycleId === cycle.id && log.plannedSessionId ? index.get(log.plannedSessionId) : undefined;
@@ -228,6 +236,8 @@ function applyDraft(s: CardioState, cycle: CardioCycle, log: CardioLog, index: M
   const complete = !log.stoppedEarly && (planTotal <= 0 || dur >= COMPLETE_FRACTION * planTotal);
   const target = log.plan?.length ? sessionTargetRpe(log.plan) : type === 'runwalk' ? RUNWALK_RPE : sessionTargetRpe(session.segments ?? []);
   const rpe = typeof log.rpe === 'number' && Number.isFinite(log.rpe) ? log.rpe : null;
+  // A completed session with no RPE counts as progress (deliberate: Couch to 5K advanced on every logged
+  // run before RPE existed, and the caps still bound what comes next).
   const kind: CardioOutcomeKind = log.pain ? 'pain' : !complete ? 'incomplete' : rpe === null || rpe <= target ? 'progress' : rpe < target + 2 ? 'hold' : 'hard';
   if (rpe !== null) {
     s.drift.push({ week: session.week, over: rpe - target });
@@ -241,9 +251,10 @@ function applyDraft(s: CardioState, cycle: CardioCycle, log: CardioLog, index: M
 
   if (type === 'runwalk') {
     let to: { week: number; slot: number } | null = { week: session.week, slot: session.slot };
-    if (kind === 'progress') { s.hardStreak[type] = 0; to = nextAfter(cycle, session); reason = 'Done: on to the next session.'; }
+    if (kind === 'progress' && wasHeld) { s.hardStreak[type] = 0; reason = 'Pain-free on the shorter version: repeat this session at full length.'; }
+    else if (kind === 'progress') { s.hardStreak[type] = 0; to = nextAfter(cycle, session); reason = 'Done: on to the next session.'; }
     else if (kind === 'hold') { s.hardStreak[type] = 0; reason = 'Felt a little harder than planned: repeat this session.'; }
-    else if (kind === 'pain') reason = 'Pain flagged: no progression; rest, then repeat this session easy.';
+    else if (kind === 'pain') reason = 'Pain flagged: no progression; rest, then repeat this session with shorter runs.';
     else {
       const streak = (s.hardStreak[type] ?? 0) + 1;
       if (streak >= 2) {
@@ -288,8 +299,17 @@ function applyDraft(s: CardioState, cycle: CardioCycle, log: CardioLog, index: M
 
 /** The state after one more log (advancing to its day first). Pure. */
 export function applyCardioLog(state: CardioState, cycle: CardioCycle, log: CardioLog, opts: CardioReplayOptions = {}): CardioState {
+  const dayOf = opts.dayOf ?? defaultDayOf;
+  const last = state.logs[state.logs.length - 1];
+  const late = dayOf(log.date) < state.asOf || (last !== undefined && logOrder(dayOf)(log, last) < 0);
+  if (late || state.logs.some((l) => l.id === log.id)) {
+    // Late, edited or merged log: rebuild from every log, so the result equals logging in date order.
+    const logs = [...state.logs.filter((l) => l.id !== log.id), log];
+    const today = dayOf(log.date) > state.asOf ? dayOf(log.date) : state.asOf;
+    return replayCardio(cycle, logs, today, opts);
+  }
   const s = structuredClone(state);
-  applyDraft(s, cycle, log, sessionIndex(cycle), opts.dayOf ?? defaultDayOf);
+  applyDraft(s, cycle, log, sessionIndex(cycle), dayOf);
   return s;
 }
 
@@ -311,7 +331,10 @@ export function replayCardio(cycle: CardioCycle, logs: CardioLog[], today: strin
   const dayOf = opts.dayOf ?? defaultDayOf;
   const s = initialCardioState(cycle, opts);
   const index = sessionIndex(cycle);
-  for (const log of sortCardioLogs(logs, opts)) {
+  // The same log from two devices counts once: the newest edit wins (as in the backup merge).
+  const byId = new Map<string, CardioLog>();
+  for (const l of logs) { const o = byId.get(l.id); if (!o || l.updatedAt > o.updatedAt) byId.set(l.id, l); }
+  for (const log of sortCardioLogs([...byId.values()], opts)) {
     if (dayOf(log.date) > today) break;
     applyDraft(s, cycle, log, index, dayOf);
   }
@@ -417,6 +440,11 @@ export function prescribeCardio(cycle: CardioCycle, stateIn: CardioState, today:
 
   if (session.type === 'runwalk' && session.structure) {
     structure = cloneStructure(session.structure);
+    if (state.painHold.runwalk) {
+      // Easier while a pain flag holds: run intervals cut by a quarter, walks unchanged.
+      structure = fitStructure(structure, Math.floor(runningSecs(structure) * PAIN_RUNWALK_FACTOR));
+      reasons.push('Shorter runs until a pain-free session: each run interval is cut by about a quarter, walks stay the same.');
+    }
     segments = structureSegments(structure);
   } else {
     const ladder = cycleLadder(cycle);
@@ -439,7 +467,7 @@ export function prescribeCardio(cycle: CardioCycle, stateIn: CardioState, today:
 
   // Weekly ramp (soft default, the user can change it): every program except Couch to 5K.
   if (cycle.program !== 'c25k') {
-    const cap = weeklyRampCap({ recentWeeksMins: recentWeeklyMins(state, today), rampPct: cycle.rampPct, baselineWeeklyMins: cycle.origin.baselineWeeklyMins });
+    const cap = weeklyRampCap({ recentWeeksMins: recentWeeklyMins(state, today), rampPct: cycle.rampPct, baselineWeeklyMins: cycle.origin.baselineWeeklyMins, floorMins: weekSessions(cycle, week).length * MIN_SESSION_MINS });
     if (cap.capMins !== null) {
       const monday = mondayOf(today);
       const done = state.recent.filter((r) => r.day >= monday && r.day <= today).reduce((a, r) => a + r.mins, 0);
@@ -450,11 +478,13 @@ export function prescribeCardio(cycle: CardioCycle, stateIn: CardioState, today:
       if (thisMins > share) {
         capped.push('weekly');
         reasons.push(cap.reason);
-        if (share < MIN_SESSION_MINS) {
+        // Never below a minimal session while the week has room for one; rest only when it has none.
+        const mins = Math.min(thisMins, allowance, Math.max(share, MIN_SESSION_MINS));
+        if (mins < MIN_SESSION_MINS) {
           rest = true;
           segments = [];
           reasons.push("This week's minutes are used up: rest today or move this session to next week.");
-        } else segments = fitSegments(segments, Math.floor(share * 60));
+        } else segments = fitSegments(segments, Math.floor(mins * 60));
       }
     }
   }

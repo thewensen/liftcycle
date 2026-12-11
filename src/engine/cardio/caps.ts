@@ -14,6 +14,11 @@ export const RAMP_WEEKS = 3;
 export const DRIFT_RECOVERY_MIN_WEEKS = 3;
 /** Average logged RPE over target (last two program weeks) that brings a recovery week forward. */
 export const DRIFT_RPE = 1;
+/**
+ * Floor of the single-run cap (seconds): a valid short run is always allowed, even after a very short
+ * run or when the plan has no run to take an entry level from.
+ */
+export const MIN_RUN_CAP_SECS = 600;
 
 const fmtMins = (secs: number) => {
   const m = Math.floor(secs / 60);
@@ -31,14 +36,16 @@ export interface SingleRunCap { capSecs: number; longestSecs: number; basis: 'hi
 
 /**
  * The hard single-run cap: 110% of the longest run in the last 30 days. With no run in that window it
- * falls back to the plan's entry level (the first week's run), never more.
+ * falls back to the plan's entry level (the first week's run). Never below `MIN_RUN_CAP_SECS` (10 min),
+ * so there is always a valid session to prescribe.
  */
 export function singleRunCap(a: { longestSecs: number; entrySecs: number }): SingleRunCap {
   const longest = Number.isFinite(a.longestSecs) && a.longestSecs > 0 ? a.longestSecs : 0;
   if (longest > 0) {
-    return { capSecs: Math.floor(longest * SINGLE_RUN_CAP), longestSecs: longest, basis: 'history', reason: `Capped at 110% of your longest run in the last 30 days (${fmtMins(longest)}).` };
+    const capSecs = Math.max(MIN_RUN_CAP_SECS, Math.floor(longest * SINGLE_RUN_CAP));
+    return { capSecs, longestSecs: longest, basis: 'history', reason: `Capped at 110% of your longest run in the last 30 days (${fmtMins(longest)}).` };
   }
-  const entry = Number.isFinite(a.entrySecs) && a.entrySecs > 0 ? Math.floor(a.entrySecs) : 0;
+  const entry = Math.max(MIN_RUN_CAP_SECS, Number.isFinite(a.entrySecs) && a.entrySecs > 0 ? Math.floor(a.entrySecs) : 0);
   return { capSecs: entry, longestSecs: 0, basis: 'entry', reason: `No run in the last 30 days: kept to the plan's starting run (${fmtMins(entry)}).` };
 }
 
@@ -50,15 +57,18 @@ export const rampPctOf = (p: number | undefined | null) => (typeof p === 'number
 /**
  * The weekly minutes ceiling: the rolling average of the last completed weeks (up to 3) plus the ramp.
  * With no completed week yet it uses the cycle's baseline, and with neither there is no weekly cap.
+ * `floorMins` (the week's sessions at their minimum length) keeps the ceiling from falling below a usable week.
  * +10% is a default only: `rampPct` overrides it and 0 holds the volume.
  */
-export function weeklyRampCap(a: { recentWeeksMins: number[]; rampPct?: number | null; baselineWeeklyMins?: number | null }): WeeklyRampCap {
+export function weeklyRampCap(a: { recentWeeksMins: number[]; rampPct?: number | null; baselineWeeklyMins?: number | null; floorMins?: number }): WeeklyRampCap {
   const rampPct = rampPctOf(a.rampPct);
   const recent = a.recentWeeksMins.filter((m) => Number.isFinite(m) && m >= 0).slice(-RAMP_WEEKS);
   const baseline = typeof a.baselineWeeklyMins === 'number' && Number.isFinite(a.baselineWeeklyMins) && a.baselineWeeklyMins > 0 ? a.baselineWeeklyMins : null;
   const base = recent.length ? recent.reduce((x, y) => x + y, 0) / recent.length : baseline;
   if (base === null) return { capMins: null, baseMins: null, rampPct, reason: 'No weekly history yet: the weekly ramp starts after your first full week.' };
-  const capMins = Math.floor(base * (1 + rampPct / 100));
+  // Floor: the week's sessions at their minimum length, so a tiny history never leaves no session at all.
+  const floor = typeof a.floorMins === 'number' && Number.isFinite(a.floorMins) && a.floorMins > 0 ? a.floorMins : 0;
+  const capMins = Math.max(floor, Math.floor(base * (1 + rampPct / 100)));
   const what = rampPct === 0 ? 'Holding weekly volume' : `Weekly volume up to +${rampPct}%`;
   return { capMins, baseMins: base, rampPct, reason: `${what} on your recent average (${Math.round(base)} min a week): ${capMins} min this week.` };
 }

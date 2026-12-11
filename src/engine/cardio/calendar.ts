@@ -51,7 +51,14 @@ export interface CalendarPlacement {
 
 export interface CalendarDay { weekday: number; lift?: LiftDay; cardio: CalendarPlacement[]; rest: boolean }
 
-export interface WeekCalendar { days: CalendarDay[]; placements: CalendarPlacement[]; score: number; notes: string[] }
+export interface WeekCalendar {
+  days: CalendarDay[];
+  placements: CalendarPlacement[];
+  /** Sessions with no day to go on (no chosen days and no available days). */
+  unplaced: string[];
+  score: number;
+  notes: string[];
+}
 
 const WEEK = [1, 2, 3, 4, 5, 6, 0];
 const validDays = (x: number[] | undefined) => [...new Set((x ?? []).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort((a, b) => monFirst(a) - monFirst(b));
@@ -146,7 +153,11 @@ export function planCalendarWeek(a: { lifts: LiftDay[]; cardio: CalendarCardioSe
       }
     }
   };
-  const doubled = () => combos(pool.length + chosen.length ? validDays([...pool, ...chosen]) : WEEK, need, true);
+  if (n > 0 && !chosen.length && !pool.length) {
+    const days = WEEK.map((weekday) => { const lift = a.lifts.find((l) => l.weekday === weekday); return { weekday, ...(lift ? { lift } : {}), cardio: [], rest: !lift }; });
+    return { days, placements: [], unplaced: sessions.map((s) => s.id), score: 0, notes: ['No days are available for cardio this week: choose at least one day.'] };
+  }
+  const doubled = () => combos(validDays([...pool, ...chosen]), need, true);
   search(need <= 0 ? [[]] : pool.length >= need ? combos(pool, need, false) : doubled());
   // Sharing a day beats a hard session on heavy legs: only then try doubling up.
   if (need > 0 && pool.length >= need && best.p >= CALENDAR_PENALTY.hardOnHeavyLower) search(doubled());
@@ -173,7 +184,7 @@ export function planCalendarWeek(a: { lifts: LiftDay[]; cardio: CalendarCardioSe
     const cardio = placements.filter((p) => p.weekday === weekday);
     return { weekday, ...(lift ? { lift } : {}), cardio, rest: !lift && !cardio.length };
   });
-  return { days: calendar, placements, score: Number.isFinite(best.p) ? best.p : 0, notes };
+  return { days: calendar, placements, unplaced: [], score: Number.isFinite(best.p) ? best.p : 0, notes };
 }
 
 // ---- Combined load (information only) ----
@@ -269,8 +280,10 @@ export function accessoryTrims(a: {
   const mps = a.minutesPerSet && Number.isFinite(a.minutesPerSet) && a.minutesPerSet > 0 ? a.minutesPerSet : MINUTES_PER_SET;
   const liftMins = a.lifting.reduce((t, s) => t + s.exercises.reduce((x, e) => x + Math.max(0, e.sets) * mps, 0), 0);
   const cardio = Number.isFinite(a.cardioMinutes) ? Math.max(0, a.cardioMinutes) : 0;
-  const budget = Number.isFinite(a.budgetMinutes) ? Math.max(0, a.budgetMinutes) : Infinity;
   const need = liftMins + cardio;
+  // No usable budget (NaN, Infinity, missing): there is nothing to exceed, so nothing is trimmed.
+  if (!Number.isFinite(a.budgetMinutes)) return { enabled: a.enabled, overByMinutes: 0, trims: [], uncoveredMinutes: 0, reason: null };
+  const budget = Math.max(0, a.budgetMinutes);
   const overByMinutes = Math.max(0, Math.round(need - budget));
   if (!a.enabled) return { enabled: false, overByMinutes, trims: [], uncoveredMinutes: overByMinutes, reason: overByMinutes ? 'Over your weekly time budget; accessory trimming is off.' : null };
   if (overByMinutes <= 0) return { enabled: true, overByMinutes: 0, trims: [], uncoveredMinutes: 0, reason: null };
