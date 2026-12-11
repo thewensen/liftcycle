@@ -102,15 +102,36 @@ export function advanceRun(ref: RunProgramRef): RunProgramRef {
   return { ...ref };
 }
 
+const refIndex = (r: RunProgramRef) => (r.week - 1) * RUNS_PER_WEEK + (r.run - 1);
+const refAt = (i: number): RunProgramRef => ({ program: 'c25k', week: Math.floor(i / RUNS_PER_WEEK) + 1, run: (i % RUNS_PER_WEEK) + 1 });
+const validRef = (r?: RunProgramRef): r is RunProgramRef => !!r && Number.isInteger(r.week) && Number.isInteger(r.run) && r.week >= 1 && r.week <= PROGRAM_WEEKS && r.run >= 1 && r.run <= RUNS_PER_WEEK;
+/** Every program run in order, week 1 run 1 to the last. */
+export const allProgramRuns = (): RunProgramRef[] => Array.from({ length: PROGRAM_WEEKS * RUNS_PER_WEEK }, (_, i) => refAt(i));
+
 /**
- * The next program run: after the most recent program run logged (by date), week 1 run 1 when none.
- * A `cursor` (skip / repeat) wins until a program run is saved after it. Stays at the last run once the program is done.
+ * Which program runs count as done, and where to look from. Pure function of the logs and the cursor, so two
+ * devices holding the same records agree. A skip/repeat `cursor` sets the starting point and only logs saved after
+ * it count (a repeated week is done again); with no cursor every linked log counts from week 1 run 1.
+ */
+export function programProgress(runs: PositionRun[], cursor?: RunCursor | null): { start: number; done: Set<number> } {
+  const usable = cursor && validRef(cursor.ref) ? cursor : null;
+  const done = new Set<number>();
+  for (const r of runs) {
+    if (!validRef(r.planned)) continue;
+    if (usable && !((r.updatedAt ?? '') > usable.at)) continue;
+    done.add(refIndex(r.planned));
+  }
+  return { start: usable ? refIndex(usable.ref) : 0, done };
+}
+
+/**
+ * The next program run: the first one, in order from the start (week 1 run 1, or the skip/repeat cursor), that has
+ * no linked log. The logs decide, so linking a log to its program run moves this. Stays at the last run once the program is done.
  */
 export function nextProgramRun(runs: PositionRun[], cursor?: RunCursor | null): RunProgramRef {
-  const withPlan = runs.filter((r) => r.planned);
-  if (cursor && !withPlan.some((r) => (r.updatedAt ?? '') > cursor.at)) return { ...cursor.ref };
-  const last = [...withPlan].sort((a, b) => (a.date === b.date ? (a.id < b.id ? -1 : 1) : a.date < b.date ? -1 : 1)).pop()?.planned;
-  return last ? advanceRun(last) : { program: 'c25k', week: 1, run: 1 };
+  const { start, done } = programProgress(runs, cursor);
+  for (let i = start; i < PROGRAM_WEEKS * RUNS_PER_WEEK; i++) if (!done.has(i)) return refAt(i);
+  return refAt(PROGRAM_WEEKS * RUNS_PER_WEEK - 1);
 }
 
 /** "Repeat a week": run 1 of the week just finished (at run 1 of a week) or of the week in progress. */
