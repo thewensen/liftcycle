@@ -123,8 +123,11 @@ export interface PlannedExercise {
   exerciseId: string;
   scheme: Scheme;
   sets: number;
+  /** Rep range: the bottom is the minimum acceptable (the load is set for it), the top is the goal. */
   repMin: number;
   repMax: number;
+  /** Legacy single target. Plans always store a range now; read ranges through `repRange`. */
+  reps?: number;
   targetRir: number;
   reasons: string[];
 }
@@ -184,6 +187,14 @@ export interface LiftState {
   resets: number;
   /** Reps added on top of the rep target while the smallest load jump is too big (absent = 0). */
   extraReps?: number;
+  /**
+   * e1RM the load of e1RM-driven lifts (dup/block) is set from. Unlike `e1rm` (the trend of what was
+   * actually lifted) it only rises when the top of the rep range is made on every set (double
+   * progression), and drops on a reset. Absent = `e1rm` (states made before rep ranges).
+   */
+  planE1rm?: number;
+  /** Prescribed load and working reps of the last session (for the reps prefill and rep progress). */
+  lastSets?: { load: number; reps: number[] };
   painFlag: boolean;
   graduatedAt?: string;
   updatedAt: string;
@@ -193,9 +204,13 @@ export interface Prescription {
   exerciseId: string;
   scheme: Scheme;
   sets: number;
-  reps: number; // target reps per set
+  /** Minimum acceptable reps per set: the bottom of the range (raised while a capped lift holds). */
+  reps: number;
   repMin: number;
+  /** Top of the range: make it on every set at the target RIR and the weight goes up. */
   repMax: number;
+  /** Reps to prefill the logger with: last time's reps at this load when in range, else the bottom. Absent on older drafts. */
+  startReps?: number;
   targetRir: number;
   load: number;
   reasons: string[];

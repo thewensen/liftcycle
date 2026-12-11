@@ -1,4 +1,5 @@
 import { estimate1RM, pctOf1RM, sessionE1RM, updateTrend } from './e1rm';
+import { MIN_RANGE_WIDTH } from './goals';
 import { DEFAULT_EQUIPMENT, isLoadable, nextLoad, smallestJump, snapLoad } from './equipment';
 import { getExercise } from './exercises';
 import type { EquipmentProfile, Exercise, LiftState, LoggedSet, Outcome, PlannedExercise, Prescription, Track } from './types';
@@ -120,10 +121,25 @@ export function isCalibrating(state: LiftState): boolean {
   return state.e1rmHistory.length < 3;
 }
 
-/** Target reps for a planned exercise: bottom of the range for dp/lp, mid for e1RM schemes. */
-function targetReps(p: PlannedExercise): number {
-  if (p.scheme === 'dup' || p.scheme === 'block') return Math.round((p.repMin + p.repMax) / 2);
-  return p.repMin;
+/**
+ * Rep range of a planned exercise or prescription as [bottom, top]. Plans store `repMin`/`repMax`;
+ * a legacy single target (`reps` only, or a zero-width range such as novice 5–5) reads as
+ * [target - 2, target], so older plans get a range without a schema change.
+ */
+export function repRange(p: { repMin?: number; repMax?: number; reps?: number }): [number, number] {
+  const top = Math.max(1, Math.round(p.repMax ?? p.reps ?? p.repMin ?? 1));
+  let lo = Math.round(p.repMin ?? top - MIN_RANGE_WIDTH);
+  if (top - lo < MIN_RANGE_WIDTH) lo = top - MIN_RANGE_WIDTH;
+  lo = Math.max(1, lo);
+  return [lo, Math.max(top, lo + MIN_RANGE_WIDTH)];
+}
+
+/** Reps to prefill the logger with: last time's (lowest set) at the same load if inside the range, else the bottom. */
+function startRepsFor(state: LiftState, load: number, lo: number, hi: number): number {
+  const last = state.lastSets;
+  if (!last || !last.reps.length || Math.abs(last.load - load) > EPS) return lo;
+  const r = Math.min(...last.reps);
+  return r >= lo && r <= hi ? r : lo;
 }
 
 /** Build today's prescription for one planned exercise. */
@@ -135,15 +151,19 @@ export function prescribe(
 ): Prescription {
   const ex = getExercise(plan.exerciseId);
   const reasons = [...plan.reasons];
+  const [repMin, top] = repRange(plan);
   let sets = plan.sets;
-  let reps = targetReps(plan);
-  let repMax = plan.repMax;
+  // Every scheme prescribes a range. The load is set so the BOTTOM is achievable at the target RIR;
+  // making the TOP on every set earns the next load (double progression).
+  let reps = repMin;
+  let repMax = top;
   let rir = plan.targetRir;
   let load: number;
   const extra = Math.min(MAX_EXTRA_REPS, state.extraReps ?? 0);
+  const basis = state.planE1rm ?? state.e1rm;
 
-  if ((plan.scheme === 'dup' || plan.scheme === 'block') && state.e1rm !== null) {
-    load = snapLoad(ex, eq, state.e1rm * pctOf1RM(reps, rir));
+  if ((plan.scheme === 'dup' || plan.scheme === 'block') && state.e1rm !== null && basis !== null) {
+    load = snapLoad(ex, eq, basis * pctOf1RM(repMin, rir));
     const working = snapLoad(ex, eq, state.workingLoad, 'floor');
     const cap = snapLoad(ex, eq, working * (1 + loadJumpCap(ex.lower)), 'floor');
     const calCap = snapLoad(ex, eq, working * CALIBRATION_LOAD_CAP, 'floor');
@@ -154,37 +174,33 @@ export function prescribe(
       load = cap;
       reasons.push('Capped: max load jump per session');
       if (cap <= working + EPS && isLoadable(ex)) {
-        // The smallest jump is bigger than the cap: hold the load and earn it with reps.
+        // The smallest jump is bigger than the cap: hold the load and earn it with reps (up to the range top).
         const repsAtLoad = Math.floor(30 * (state.e1rm / working - 1) - rir + EPS);
-        const r = Math.min(plan.repMax, repsAtLoad);
+        const r = Math.min(repMax, repsAtLoad);
         if (r > reps) {
           reps = r;
           reasons.push(repsFirstReason(ex, eq, working));
         }
-        if (reps >= plan.repMax) reasons.push(OUTGROWN_REASON);
+        if (reps >= repMax) reasons.push(OUTGROWN_REASON);
       }
     } else if (!strict && load > calCap) {
       load = calCap;
       reasons.push('Capped: calibration load sanity limit');
     }
-    reasons.push(`From e1RM ${state.e1rm.toFixed(1)} kg: ${reps} reps @ RIR ${rir}`);
+    reasons.push(`From e1RM ${basis.toFixed(1)} kg: ${repMin} reps @ RIR ${rir}`);
+    reasons.push(`Double progression: reach ${repMax} reps on all sets, then add weight`);
   } else {
     // Re-snap in case the equipment changed since the load was set.
     load = snapLoad(ex, eq, state.workingLoad, 'floor');
-    if (plan.scheme === 'lp') {
-      reps += extra;
-      reasons.push('Linear progression: add weight when all reps are made');
-    } else if (plan.scheme !== 'dp') reasons.push('Calibration: start light; enter honest RIR so the app can learn your level');
-    else {
+    if (plan.scheme === 'lp' || plan.scheme === 'dp') {
+      // Hold-and-add-reps: while the next jump is too big the top of the range rises by the extra reps.
       repMax += extra;
       reasons.push(`Double progression: reach ${repMax} reps on all sets, then add weight`);
-    }
+    } else reasons.push('Calibration: start light; enter honest RIR so the app can learn your level');
     if (extra > 0) reasons.push(repsFirstReason(ex, eq, load));
-    // Outgrown hint only for strictly capped lifts (small accessories step up instead).
     // Outgrown hint for every lift that will hold: strictly capped lifts, and small accessories whose
     // smallest step is over the accessory limit (they need smaller dumbbells or plates).
     if (extra >= MAX_EXTRA_REPS && isLoadable(ex) && accessoryStep(ex, eq, load) === null) reasons.push(OUTGROWN_REASON);
-    if (plan.scheme === 'dp') reps = Math.max(plan.repMin, Math.min(repMax, reps));
   }
 
   if (state.painFlag) {
@@ -209,8 +225,9 @@ export function prescribe(
     scheme: plan.scheme,
     sets,
     reps,
-    repMin: plan.repMin,
+    repMin,
     repMax,
+    startReps: startRepsFor(state, load, reps, repMax),
     targetRir: rir,
     load,
     reasons,
@@ -318,35 +335,27 @@ export function updateLiftState(
     return next;
   }
 
-  const minRepsHit = work.every((s) => s.reps >= plan.repMin);
+  // Double progression for every scheme. `plan.reps` is the bottom of the range (raised while a capped
+  // main lift holds); `plan.repMax` the top (raised by extra reps while the load holds).
+  const [, top] = repRange(plan);
+  const bottom = Math.max(repRange(plan)[0], plan.reps ?? 0);
+  const topHit = allSetsMet(work, top, plan.targetRir, plan.sets);
+  const belowRange = work.some((s) => s.reps < bottom);
+  const repsNow = work.reduce((a, s) => a + s.reps, 0);
+  const prev = state.lastSets;
+  const moreReps = !!prev && Math.abs(prev.load - plan.load) <= EPS && repsNow > prev.reps.reduce((a, r) => a + r, 0);
+  next.lastSets = { load: plan.load, reps: work.map((s) => s.reps) };
 
-  if (plan.scheme === 'lp') {
-    if (allSetsMet(work, plan.reps, 1, plan.sets)) {
-      progressOrAddReps(next, ex, eq, plan.load, noviceStep(ex.lower, state.resets));
+  if (plan.scheme === 'lp' || plan.scheme === 'dp') {
+    const lp = plan.scheme === 'lp';
+    if (topHit) {
+      // Top of the range on every set: more load (within the caps), reps back to the bottom.
+      progressOrAddReps(next, ex, eq, plan.load, lp ? noviceStep(ex.lower, state.resets) : ex.increment);
       next.missStreak = 0;
-    } else {
+    } else if (belowRange) {
       next.missStreak = state.missStreak + 1;
       if (next.missStreak >= 2) {
-        resetDown(next, ex, eq, plan.load, 0.9);
-        next.resets = state.resets + 1;
-        next.missStreak = 0;
-        next.outcomes = pushOutcome(next.outcomes, 'reset');
-      } else {
-        next.workingLoad = plan.load;
-        next.outcomes = pushOutcome(next.outcomes, 'repeat');
-      }
-    }
-    return maybeGraduate(next, ctx.date);
-  }
-
-  if (plan.scheme === 'dp') {
-    if (allSetsMet(work, plan.repMax, plan.targetRir, plan.sets)) {
-      progressOrAddReps(next, ex, eq, plan.load, ex.increment);
-      next.missStreak = 0;
-    } else if (!minRepsHit) {
-      next.missStreak = state.missStreak + 1;
-      if (next.missStreak >= 2) {
-        resetDown(next, ex, eq, plan.load, 0.95);
+        resetDown(next, ex, eq, plan.load, lp ? 0.9 : 0.95);
         next.resets = state.resets + 1;
         next.missStreak = 0;
         next.outcomes = pushOutcome(next.outcomes, 'reset');
@@ -355,29 +364,46 @@ export function updateLiftState(
         next.outcomes = pushOutcome(next.outcomes, 'repeat');
       }
     } else {
+      // Inside the range: hold the load and add reps. More reps than last time at this load is progress.
       next.workingLoad = plan.load;
       next.missStreak = 0;
-      next.outcomes = pushOutcome(next.outcomes, 'repeat');
+      next.outcomes = pushOutcome(next.outcomes, moreReps ? 'progress' : 'repeat');
     }
-    return next;
+    return lp ? maybeGraduate(next, ctx.date) : next;
   }
 
-  // e1RM-driven schemes (dup, block)
+  // e1RM-driven schemes (dup, block). The trend (`e1rm`) always follows the reps actually done; the
+  // load basis (`planE1rm`) holds until the top of the range is made, so the load holds while reps grow.
   next.workingLoad = lastLoad;
-  if (work.some((s) => s.reps < plan.reps)) {
+  const basis = state.planE1rm ?? state.e1rm;
+  if (belowRange) {
     next.missStreak = state.missStreak + 1;
     if (next.missStreak >= 2 && next.e1rm !== null) {
       next.e1rm = next.e1rm * 0.93;
+      next.planE1rm = (basis ?? next.e1rm / 0.93) * 0.93;
       next.resets = state.resets + 1;
       next.missStreak = 0;
       next.outcomes = pushOutcome(next.outcomes, 'reset');
     } else {
+      if (basis !== null) next.planE1rm = basis;
       next.outcomes = pushOutcome(next.outcomes, 'repeat');
     }
   } else {
     next.missStreak = 0;
     const improved = state.e1rm === null || (next.e1rm ?? 0) > state.e1rm;
-    next.outcomes = pushOutcome(next.outcomes, improved ? 'progress' : 'repeat');
+    if (isCalibrating(state) || basis === null) {
+      // First sessions are RIR-led: the basis follows the estimate; the range only guides.
+      if (next.e1rm !== null) next.planE1rm = next.e1rm;
+    } else if (topHit) {
+      // Earned: raise the basis so the same range gives at least the next allowed load (the strict cap
+      // still applies in prescribe; when no jump fits the cap the lift holds and adds reps).
+      const up = progressedLoad(ex, eq, plan.load, ex.increment);
+      const need = up === null ? 0 : up / pctOf1RM(repRange(plan)[0], plan.targetRir);
+      next.planE1rm = Math.max(basis, next.e1rm ?? 0, need);
+    } else {
+      next.planE1rm = basis;
+    }
+    next.outcomes = pushOutcome(next.outcomes, topHit || improved || moreReps ? 'progress' : 'repeat');
   }
   return next;
 }

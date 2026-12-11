@@ -10,15 +10,18 @@ export interface DockValue { load: number; reps: number; rir?: number }
  * Session dock (spec 1.4): weight and reps steppers, reps-left picker and the 64 px log button,
  * fixed in the thumb zone and pre-filled with the prescription.
  */
-export function Dock({ exerciseId, eq, value, onChange, onLog, label, saving, extra }: {
+export function Dock({ exerciseId, eq, value, onChange, onLog, label, saving, extra, note }: {
   exerciseId: string; eq: EquipmentProfile; value: DockValue; onChange: (v: DockValue) => void; onLog: () => void;
   label: string; saving?: boolean; extra?: React.ReactNode;
+  /** Planned sets and rep range with what earns the next weight, e.g. "3 × 6–8 · Hit 8 on every set to go up". */
+  note?: string;
 }) {
   const u = useUnits();
   const loadable = isLoadable(exerciseId);
   return (
     <div className="dock">
       <div className="inner">
+        {note && <p className="muted small num" style={{ margin: '0 0 8px' }}>{note}</p>}
         <div className="steppers" style={loadable ? undefined : { gridTemplateColumns: '1fr' }}>
           {loadable && (
             <Stepper
