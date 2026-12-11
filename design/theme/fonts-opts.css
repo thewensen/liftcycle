@@ -1,0 +1,18 @@
+/* Numeral-face candidates (design exploration; applied only via [data-num]). Titles stay Fraunces here. */
+@font-face{font-family:'Barlow SC Num';font-weight:600;font-display:swap;src:url(fonts/num-barlow-sc-600.woff2) format('woff2')}
+@font-face{font-family:'Barlow SC Num';font-weight:700;font-display:swap;src:url(fonts/num-barlow-sc-700.woff2) format('woff2')}
+@font-face{font-family:'Space Grotesk Num';font-weight:300 700;font-display:swap;src:url(fonts/num-space-grotesk.woff2) format('woff2-variations')}
+@font-face{font-family:'Archivo Num';font-weight:500 800;font-stretch:75% 100%;font-display:swap;src:url(fonts/num-archivo.woff2) format('woff2-variations')}
+[data-num]{--nf:var(--font-ui);--nw:600;--ns:1;--nls:0;--nstretch:100%}
+[data-num=barlow]{--nf:'Barlow SC Num','Barlow Semi Condensed',var(--font-ui);--nw:600;--ns:1.14;--nls:.005em}
+[data-num=grotesk]{--nf:'Space Grotesk Num','Space Grotesk',var(--font-ui);--nw:600;--ns:.96;--nls:-.02em}
+[data-num=archivo]{--nf:'Archivo Num','Archivo',var(--font-ui);--nw:650;--ns:1.04;--nls:-.01em;--nstretch:82%}
+[data-num] .load,[data-num] .feel b,[data-num] .step .v b,[data-num] .tring .t,[data-num] .set b.num{
+ font-family:var(--nf);font-weight:var(--nw);font-stretch:var(--nstretch);font-variation-settings:normal;letter-spacing:var(--nls);
+ font-variant-numeric:lining-nums tabular-nums;font-feature-settings:"tnum" 1,"lnum" 1}
+[data-num] .load.xl{font-size:calc(64px*var(--ns))}[data-num] .load.l{font-size:calc(40px*var(--ns))}
+[data-num] .load.m{font-size:calc(26px*var(--ns))}[data-num] .load.s{font-size:calc(20px*var(--ns))}
+[data-num] .load .u{font-weight:600;font-size:.34em}
+[data-num] .step .v b{font-size:calc(30px*var(--ns))}[data-num] .tring .t{font-size:calc(46px*var(--ns))}
+[data-num] .set b.num{font-size:inherit;font-weight:600}
+[data-num] .chart text{font-family:var(--nf);font-weight:500;font-stretch:var(--nstretch);font-variant-numeric:tabular-nums lining-nums;font-size:12px}

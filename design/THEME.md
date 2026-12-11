@@ -47,6 +47,21 @@ All defined in `tokens.css`: `:root` (light), `@media (prefers-color-scheme: dar
 
 Plate colours in the plate-maths bar stay physical (IWF) and sit outside the theme; the kg text is always printed beside them.
 
+### 2.2a Numeral face (PENDING USER PICK; supersedes Fraunces for numbers if accepted)
+
+The user finds Fraunces numerals editorial rather than strong under effort. Comparison: `design/theme/fonts.html` (live specimens plus 390x844 light/dark shots of Today, Session dock, Rest timer, Progress in `design/theme/shots/fonts/`; regenerate with `node design/theme/fonts-shoot.mjs`). All options are OFL, have `tnum` and `lnum`, and are only for numerals (loads, reps, timer, stepper, chart labels). Titles stay Fraunces.
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Barlow Semi Condensed 600** (recommended) | Most athletic, DIN-like; open 0/8 apertures, plain 1 and 7; narrowest, so 122.5 kg fits steppers with room; ~25 KB (2 static weights) | Slightly industrial; set ~14% larger to match optical size |
+| B. Space Grotesk 600 | Distinctive, warm; smallest file (~11 KB) | Tabular 1 gets a slab foot, so "111.1" looks busy; quirky 7 and 5 |
+| C. Archivo wdth 82 / wght 650 | Sturdy, calm, narrowest at 30 px (122.5 = 70 px vs 80 for Fraunces); variable width axis | 0 and 8 counters tighter at small sizes; ~26 KB |
+
+Recommendation: A. Best legibility at arm's length (large open counters, no ambiguous 1/7), true tabular figures, and its narrow set leaves headroom in the kg/rep steppers (122.5 measures 78 px vs 80 px Fraunces at 30 px, 5 digits fit at 46 px in the timer). Condensed sans plus warm paper and verdigris reads as calm, not aggressive. Use weight 600 for loads/stepper, 700 for the timer and Load XL; always `font-variant-numeric: lining-nums tabular-nums`; unit stays Instrument Sans.
+
+Offline loading: self-host latin-only, digit-range subsets (`design/theme/fonts/num-*.woff2`: Basic Latin plus x, middle dot, en/em dash, minus; `tnum,lnum,kern` kept). For the app, `npm i @fontsource/barlow-semi-condensed` and import only `@fontsource/barlow-semi-condensed/latin-600.css` and `latin-700.css` (do not import the package index, which pulls all subsets/weights), or copy the subset files above with `@font-face` and `font-display: swap`. Add `woff2` to `workbox.globPatterns` so the first offline launch renders; preload the 600 file.
+Size budget: A is ~25 KB (2 files), replaces Fraunces (67 KB) if titles also move, otherwise net -42 KB when numerals no longer need Fraunces opsz at 144 but titles still do (Fraunces stays 67 KB). Total fonts if A is chosen: Fraunces 67 + Instrument Sans 30 + Barlow 25 = ~122 KB; cap for all fonts is 130 KB.
+
 ### 2.2 Typography
 
 - **Display and numerals:** Fraunces Variable (axes opsz 9-144, wght 100-900), OFL. Used at weight 400-500, `font-variation-settings:"opsz"` set per size (title 72, card title 36, loads 144).
