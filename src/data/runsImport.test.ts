@@ -24,8 +24,9 @@ describe('FitRPG run import: conversion', () => {
   const imp = convertIronLedger(parseIronLedger(fixture), NOW);
 
   it('turns the export\'s run docs into Run logs with stable ids, not lifting sessions', () => {
-    expect(imp.runs.map((r) => r.id)).toEqual(['il-run:runs/2026-10-28_W1S1', 'il-run:runs/2026-11-04_watch_free']);
-    const [w1, free] = imp.runs;
+    const running = imp.runs.filter((r) => !r.modality);
+    expect(running.map((r) => r.id)).toEqual(['il-run:runs/2026-10-28_W1S1', 'il-run:runs/2026-11-04_watch_free']);
+    const [w1, free] = running;
     // FitRPG's plan week 1 is 8 x (1' run + 2' walk) between 5' walks: 5 + 8 + 14 + 5 = 32 minutes.
     expect(w1).toMatchObject({ source: 'import', durationSecs: 32 * 60, distanceKm: 3.1, date: '2026-10-28T12:00:00.000Z' });
     expect(w1.planned).toBeUndefined(); // FitRPG's plan is not LiftCycle's Couch-to-5K: never moves the program position
@@ -36,9 +37,14 @@ describe('FitRPG run import: conversion', () => {
     expect(imp.logs.every((l) => !l.id.includes('run'))).toBe(true);
   });
 
-  it('leaves walking and other cardio out and says so', () => {
-    expect(imp.preview.ignored).toBeGreaterThan(0); // the incline walks
-    expect(imp.runs.some((r) => r.id.includes('sessions/'))).toBe(false);
+  it('imports the incline walks as logged-only cardio logs with stable ids (schema v6)', () => {
+    const walks = imp.runs.filter((r) => r.modality);
+    expect(walks.map((r) => r.id)).toEqual(['2026-10-26', '2026-11-02', '2026-11-09', '2026-11-16', '2026-11-23', '2026-11-30', '2026-12-07'].map((d) => `il-cardio:sessions/${d}_UpperA#0`));
+    expect(walks[0]).toMatchObject({ modality: 'incline-walk', durationSecs: 600, source: 'import', structure: { warmup: 0, blocks: [{ run: 600, walk: 0, reps: 1 }], cooldown: 0 } });
+    expect(walks.every((r) => !r.planned && !r.cycleId && !r.plannedSessionId)).toBe(true);
+    expect(imp.preview.otherCardio).toEqual({ inclineWalks: 7, rides: 0, minutes: 70 });
+    expect(imp.preview.runs.count).toBe(2); // runs are counted apart
+    expect(imp.runs.some((r) => r.id.startsWith('il-run:sessions/'))).toBe(false);
   });
 
   it('imports running cardio sets from sessions, with a stable id per position, and skips unusable ones', () => {
@@ -49,22 +55,30 @@ describe('FitRPG run import: conversion', () => {
           { exercise: 'Running', cardio: true, minutes: 0, reps: 0, load_kg: 0 },
           { exercise: 'Interval run', cardio: true, minutes: 30, reps: 30, load_kg: 0, iv: { wk: 2, done: true, work_min: 12 } },
           { exercise: 'Cycling', cardio: true, minutes: 40, km: 15, reps: 40, load_kg: 0 },
+          { exercise: 'Rowing', cardio: true, minutes: 15, reps: 15, load_kg: 0 },
+          { exercise: 'Treadmill walk', cardio: true, minutes: 25, km: 2.1, reps: 25, load_kg: 0 },
         ],
       },
     }));
     const r = convertIronLedger(file, NOW);
-    expect(r.runs.map((x) => x.id)).toEqual(['il-run:sessions/2026-11-10_Cardio#0', 'il-run:sessions/2026-11-10_Cardio#2']);
-    expect(r.runs[0]).toMatchObject({ durationSecs: 1200, distanceKm: 3.2, sourceUpdatedAt: '2026-11-10T09:00:00.000Z' });
-    expect(r.runs[1].mixed).toBe(true); // interval breakdown unknown
+    // Running ids count only running sets (as before v6), so re-importing an old file never duplicates a run.
+    expect(r.runs.map((x) => x.id)).toEqual(['il-cardio:sessions/2026-11-10_Cardio#0', 'il-cardio:sessions/2026-11-10_Cardio#1', 'il-run:sessions/2026-11-10_Cardio#0', 'il-run:sessions/2026-11-10_Cardio#2']);
+    const byId = new Map(r.runs.map((x) => [x.id, x]));
+    expect(byId.get('il-run:sessions/2026-11-10_Cardio#0')).toMatchObject({ durationSecs: 1200, distanceKm: 3.2, sourceUpdatedAt: '2026-11-10T09:00:00.000Z' });
+    expect(byId.get('il-run:sessions/2026-11-10_Cardio#0')!.modality).toBeUndefined();
+    expect(byId.get('il-run:sessions/2026-11-10_Cardio#2')!.mixed).toBe(true); // interval breakdown unknown
+    expect(byId.get('il-cardio:sessions/2026-11-10_Cardio#0')).toMatchObject({ modality: 'cycle', durationSecs: 2400, distanceKm: 15 });
+    expect(byId.get('il-cardio:sessions/2026-11-10_Cardio#1')).toMatchObject({ modality: 'incline-walk', durationSecs: 1500, distanceKm: 2.1 });
     expect(r.preview.runs).toMatchObject({ count: 2, fromCardio: 2, fromRunDocs: 0 });
-    expect(r.preview.ignored).toBe(2); // the empty run and the bike
+    expect(r.preview.otherCardio).toEqual({ inclineWalks: 1, rides: 1, minutes: 65 });
+    expect(r.preview.ignored).toBe(2); // the empty run and the rowing
     expect(r.meso).toBeNull(); // no lifting in this file
   });
 
   it('does not change the lifting import at all', () => {
     const noRuns = { ...base, docs: Object.fromEntries(Object.entries(base.docs).filter(([k]) => !k.startsWith('runs/'))) };
     const a = convertIronLedger(parseIronLedger(JSON.stringify(noRuns)), NOW);
-    expect(a.runs).toEqual([]);
+    expect(a.runs.every((r) => r.modality === 'incline-walk')).toBe(true);
     expect({ logs: a.logs, lifts: a.lifts, meso: a.meso }).toEqual({ logs: imp.logs, lifts: imp.lifts, meso: imp.meso });
   });
 });
@@ -87,14 +101,15 @@ describe('FitRPG run import: older vs newer, idempotent', () => {
   it('importing the same file twice changes nothing (runs, lifting logs and lift states)', async () => {
     const db = freshDb();
     const imp = readIronLedger(fixture, NOW);
-    expect(await previewIronLedgerRuns(db, imp)).toEqual({ added: 2, updated: 0, unchanged: 0, skippedOlder: 0 });
+    expect(await previewIronLedgerRuns(db, imp)).toEqual({ added: 9, updated: 0, unchanged: 0, skippedOlder: 0 }); // 2 runs, 7 incline walks
     const first = await applyIronLedger(db, imp, NOW);
-    expect(first.runs).toEqual({ added: 2, updated: 0, unchanged: 0, skippedOlder: 0 });
+    expect(first.runs).toEqual({ added: 9, updated: 0, unchanged: 0, skippedOlder: 0 });
     const snap1 = await readSnapshot(db);
-    expect(snap1.runs).toHaveLength(2);
+    expect(snap1.runs).toHaveLength(9);
     expect(snap1.logs.length).toBeGreaterThan(0);
+    expect(snap1.cardioCycles).toEqual([]); // imported cardio never creates or moves a program
 
-    expect(await previewIronLedgerRuns(db, imp)).toEqual({ added: 0, updated: 0, unchanged: 2, skippedOlder: 0 });
+    expect(await previewIronLedgerRuns(db, imp)).toEqual({ added: 0, updated: 0, unchanged: 9, skippedOlder: 0 });
     await applyIronLedger(db, readIronLedger(fixture, '2026-12-11T00:00:00.000Z'), '2026-12-11T00:00:00.000Z');
     const snap2 = await readSnapshot(db);
     expect(snap2.runs).toEqual(snap1.runs);

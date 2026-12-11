@@ -127,7 +127,7 @@ describe('runs in backups', () => {
     await saveRun(db, run('sat', '2026-12-12T06:30:00.000Z', { planned: { program: 'c25k', week: 1, run: 2 }, distanceKm: undefined }), day(5));
     const snap = await readSnapshot(db);
     const parsed = parseBackup(JSON.stringify(toBackup(snap, day(6))));
-    expect(parsed.schemaVersion).toBe(5);
+    expect(parsed.schemaVersion).toBe(6);
     const other = freshDb();
     await writeSnapshot(other, parsed);
     expect(await readSnapshot(other)).toEqual(snap);
@@ -157,11 +157,19 @@ describe('runs in backups', () => {
   });
 
   it('exports runs as CSV', () => {
-    const csv = runsToCsv([run('b', '2026-12-12T06:30:00.000Z', { notes: 'Hot, "windy"' }), run('a', '2026-12-09T06:30:00.000Z', { planned: undefined, rpe: undefined, distanceKm: undefined })]);
+    const csv = runsToCsv([
+      run('b', '2026-12-12T06:30:00.000Z', { notes: 'Hot, "windy"', cycleId: 'c25k-legacy', plannedSessionId: 'c25k-legacy-w1r1' }),
+      run('a', '2026-12-09T06:30:00.000Z', { planned: undefined, rpe: undefined, distanceKm: undefined }),
+      run('w', '2026-12-13T06:30:00.000Z', { planned: undefined, modality: 'incline-walk', inclinePct: 12.5, structure: { warmup: 0, blocks: [{ run: 1800, walk: 0, reps: 1 }], cooldown: 0 }, durationSecs: 1800, rpe: 5, distanceKm: 2.4 }),
+      run('c', '2026-12-14T06:30:00.000Z', { planned: undefined, modality: 'cycle', structure: { warmup: 0, blocks: [{ run: 3600, walk: 0, reps: 1 }], cooldown: 0 }, durationSecs: 3600, distanceKm: 20, stoppedEarly: false, pain: true, avgHr: 128 }),
+    ]);
+    // The v5 columns come first, unchanged; the v6 columns are appended.
     expect(csv.split('\n')).toEqual([
-      'date,program_week,program_run,warmup_s,intervals,cooldown_s,duration_s,distance_km,rpe,source,notes',
-      '2026-12-09T06:30:00.000Z,,,300,4x(300s run+120s walk),300,2280,,,timer,',
-      '2026-12-12T06:30:00.000Z,1,1,300,4x(300s run+120s walk),300,2280,4.1,6,timer,"Hot, ""windy"""',
+      'date,program_week,program_run,warmup_s,intervals,cooldown_s,duration_s,distance_km,rpe,source,notes,modality,incline_pct,session_type,cycle_id,planned_session_id,stopped_early,pain,avg_hr',
+      '2026-12-09T06:30:00.000Z,,,300,4x(300s run+120s walk),300,2280,,,timer,,run,,,,,,,',
+      '2026-12-12T06:30:00.000Z,1,1,300,4x(300s run+120s walk),300,2280,4.1,6,timer,"Hot, ""windy""",run,,,c25k-legacy,c25k-legacy-w1r1,,,',
+      '2026-12-13T06:30:00.000Z,,,,,,1800,2.4,5,timer,,incline-walk,12.5,,,,,,',
+      '2026-12-14T06:30:00.000Z,,,,,,3600,20,6,timer,,cycle,,,,,0,1,128',
     ]);
   });
 });
@@ -169,7 +177,7 @@ describe('runs in backups', () => {
 describe('migration to schema v5 (runs)', () => {
   it('a v4 backup parses with no runs and imports without touching existing runs on merge', async () => {
     const file = parseBackup(backupV4);
-    expect(file.schemaVersion).toBe(5);
+    expect(file.schemaVersion).toBe(6);
     expect(file.runs).toEqual([]);
     const db = freshDb();
     await saveRun(db, run('mine', day(1)), day(1));
@@ -181,7 +189,10 @@ describe('migration to schema v5 (runs)', () => {
   it('the v5 fixture parses, imports and round-trips', async () => {
     expect(JSON.parse(backupV5).schemaVersion).toBe(5);
     const file = parseBackup(backupV5);
-    expect(file).toEqual(JSON.parse(backupV5));
+    // v5 -> v6 only adds the Couch-to-5K cycle and links the program run to it (details in cardio.test.ts).
+    const unlinked = file.runs!.map(({ cycleId: _c, plannedSessionId: _p, ...r }) => r);
+    expect({ ...file, schemaVersion: 5, cardioCycles: undefined, runs: unlinked }).toEqual({ ...JSON.parse(backupV5), cardioCycles: undefined });
+    expect(file.cardioCycles!.map((c) => c.id)).toEqual(['c25k-legacy']);
     const db = freshDb();
     await writeSnapshot(db, file);
     expect((await listRuns(db)).map((r) => r.id)).toEqual(['run-wed', 'run-free']);
@@ -204,7 +215,7 @@ describe('migration to schema v5 (runs)', () => {
     old.close();
     const db = new LiftCycleDB(name);
     const snap = await readSnapshot(db);
-    expect(db.verno).toBe(5);
+    expect(db.verno).toBe(6);
     expect(snap.runs).toEqual([]);
     expect(snap.profile).toEqual(v4.profile);
     expect(snap.logs).toHaveLength(v4.logs.length);
