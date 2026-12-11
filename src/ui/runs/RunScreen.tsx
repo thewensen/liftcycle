@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, HelpCircle, Pause, Play, Square } from 'lucide-react';
-import { ceilSecs, elapsedMs, expandPhases, pauseClock, phaseAt, programRun, resumeClock, startClock, structureError, totalSecs } from '../../engine';
+import { ceilSecs, elapsedMs, expandPhases, LEGACY_C25K_CYCLE_ID, pauseClock, phaseAt, programRun, resumeClock, startClock, structureError, totalSecs } from '../../engine';
 import type { RunPhaseKind } from '../../engine';
 import { clearRunDraft, saveRun, saveSettings, setRunDraft } from '../../data/app';
 import type { RunDraft } from '../../data/app';
@@ -12,9 +12,23 @@ import { fmtClock } from '../util';
 import { countdownCue, finishCue, phaseCue, unlockAudio } from './cues';
 import { DistanceNotes, IntervalEditor, minsText, parseKm, ProgramPicker, programLabel, RpePicker, structureText, toRunLog } from './RunForms';
 import type { RunFormValue } from './RunForms';
+import { recoverName, workName } from './cardioCopy';
+import { draftTitle } from './Runs';
 
 export const PHASE_NAME: Record<RunPhaseKind, string> = { warmup: 'Warm-up', run: 'Run', walk: 'Walk', cooldown: 'Cool-down' };
 const PHASE_LONG: Record<RunPhaseKind, string> = { warmup: 'Warm-up walk', run: 'Run', walk: 'Walk', cooldown: 'Cool-down walk' };
+
+/** A general session (not run/walk): the draft follows a prescribed plan of segments. */
+const isGeneral = (d: RunDraft) => !!d.sessionType && d.sessionType !== 'runwalk';
+
+/** Phase names for a draft: run/walk keeps Run and Walk; other sessions say Hard, Steady, Uphill, Ride or Easy spin. */
+function phaseNames(d: RunDraft): { short: Record<RunPhaseKind, string>; long: Record<RunPhaseKind, string> } {
+  if (!isGeneral(d)) return { short: PHASE_NAME, long: PHASE_LONG };
+  const m = d.modality ?? 'run';
+  const zone = d.plan?.find((x) => x.kind === 'work')?.zone;
+  const names = { warmup: 'Warm-up', run: workName(m, d.sessionType, zone), walk: recoverName(m, d.sessionType), cooldown: 'Cool-down' };
+  return { short: names, long: { ...names, warmup: 'Warm-up, easy', cooldown: 'Cool-down, easy' } };
+}
 
 /** Help for the run screen, including what a web app can't do with the screen locked. */
 function RunHelp({ onClose }: { onClose: () => void }) {
@@ -43,11 +57,14 @@ export function RunScreen({ draft: initial, settings, onLeave, onSaved, onDiscar
   const [sheet, setSheet] = useState<'help' | 'stop' | 'change' | 'discard' | null>(null);
   const [announce, setAnnounce] = useState('');
   const [form, setForm] = useState<Pick<RunFormValue, 'distance' | 'rpe' | 'notes'>>({ distance: '', rpe: null, notes: '' });
+  const [pain, setPain] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<RunDraft | null>(null);
 
   const phases = expandPhases(draft.structure);
+  const { short: NAME, long: LONG } = phaseNames(draft);
+  const general = isGeneral(draft);
   const now = Date.now();
   const elapsed = draft.clock ? elapsedMs(draft.clock, now) / 1000 : 0;
   const st = phaseAt(phases, elapsed);
@@ -94,7 +111,7 @@ export function RunScreen({ draft: initial, settings, onLeave, onSaved, onDiscar
         setDraft((d) => ({ ...d, ended: true, clock: d.clock && pauseClock(d.clock, d.clock.startedAt + d.clock.pausedMs + totalSecs(d.structure) * 1000) }));
       } else {
         phaseCue(st.phase!.kind, cuesRef.current);
-        setAnnounce(`${PHASE_LONG[st.phase!.kind]}, ${minsText(st.phase!.secs)}`);
+        setAnnounce(`${LONG[st.phase!.kind]}, ${minsText(st.phase!.secs)}`);
       }
       return;
     }
@@ -111,7 +128,7 @@ export function RunScreen({ draft: initial, settings, onLeave, onSaved, onDiscar
     lastIdx.current = 0;
     lastCount.current = ceilSecs(phases[0]?.secs ?? 0);
     phaseCue(phases[0].kind, cues);
-    setAnnounce(`${PHASE_LONG[phases[0].kind]}, ${minsText(phases[0].secs)}`);
+    setAnnounce(`${LONG[phases[0].kind]}, ${minsText(phases[0].secs)}`);
     setDraft((d) => ({ ...d, clock: startClock(t), startedIso: new Date(t).toISOString() }));
   };
   const pause = () => { setDraft((d) => ({ ...d, clock: d.clock && pauseClock(d.clock, Date.now()) })); setAnnounce('Paused'); };
@@ -129,8 +146,16 @@ export function RunScreen({ draft: initial, settings, onLeave, onSaved, onDiscar
   async function save() {
     if (Number.isNaN(parseKm(form.distance))) { setError('Distance must be a number, like 3.8.'); return; }
     setSaving(true);
-    const v: RunFormValue = { date: draft.startedIso ?? new Date().toISOString(), modality: 'run', incline: '', planned: draft.planned, structure: draft.structure, durationSecs: Math.max(1, elapsed), ...form };
-    const r = await saveRun(db, toRunLog(v, draft.id, 'timer'), new Date().toISOString());
+    const v: RunFormValue = { date: draft.startedIso ?? new Date().toISOString(), modality: draft.modality ?? 'run', incline: '', planned: draft.planned, structure: draft.structure, durationSecs: Math.max(1, elapsed), ...form };
+    const log = toRunLog(v, draft.id, 'timer');
+    // Keep the plan reference so the log feeds replay (a Couch-to-5K run is relinked from its program run when saved).
+    const followsPlan = draft.cycleId && (draft.cycleId !== LEGACY_C25K_CYCLE_ID || draft.planned);
+    if (followsPlan) {
+      Object.assign(log, { cycleId: draft.cycleId, plannedSessionId: draft.plannedSessionId, ...(draft.sessionType ? { sessionType: draft.sessionType } : {}), ...(draft.plan ? { plan: draft.plan } : {}) });
+    }
+    if (elapsed < st.total - 0.5) log.stoppedEarly = true;
+    if (pain) log.pain = true;
+    const r = await saveRun(db, log, new Date().toISOString());
     setSaving(false);
     if (!r.ok) { setError(r.message); return; }
     await clearRunDraft(db);
@@ -138,11 +163,12 @@ export function RunScreen({ draft: initial, settings, onLeave, onSaved, onDiscar
     onSaved();
   }
 
-  const title = draft.planned ? programLabel(draft.planned) : 'Free run';
+  const title = draft.planned ? programLabel(draft.planned) : draftTitle(draft);
+  const noun = (draft.modality ?? 'run') === 'run' ? 'run' : 'session';
   const header = (
     <div className="row">
       <button type="button" className="btn icon" aria-label="Back to Cardio" onClick={onLeave}><ArrowLeft aria-hidden /></button>
-      <div className="grow"><p className="eyebrow">{draft.planned ? 'Couch-to-5K' : 'Run'}</p></div>
+      <div className="grow"><p className="eyebrow">{draft.planned ? 'Couch-to-5K' : general ? 'Cardio' : 'Run'}</p></div>
       <button type="button" className="btn icon" aria-label="About the run timer" onClick={() => setSheet('help')}><HelpCircle aria-hidden /></button>
     </div>
   );
@@ -155,21 +181,24 @@ export function RunScreen({ draft: initial, settings, onLeave, onSaved, onDiscar
     return (
       <main className="app run-screen with-footer">
         {header}
-        <h1>{complete ? 'Run done. Nice work.' : 'Run stopped'}</h1>
+        <h1>{complete ? `${noun === 'run' ? 'Run' : 'Session'} done. Nice work.` : `${noun === 'run' ? 'Run' : 'Session'} stopped`}</h1>
         <p className="muted">{title} · {structureText(draft.structure)}</p>
         <div className="row mt12" style={{ gap: 12 }}>
           <Card className="grow"><p className="eyebrow">Time</p><p className="display num" data-testid="run-duration">{fmtClock(Math.floor(elapsed))}</p></Card>
-          <Card className="grow"><p className="eyebrow">Running</p><p className="display num">{fmtClock(Math.floor(phases.filter((p, i) => p.kind === 'run' && (i < st.index || st.done)).reduce((a, p) => a + p.secs, 0) + (st.phase?.kind === 'run' ? st.phase.secs - st.left : 0)))}</p></Card>
+          <Card className="grow"><p className="eyebrow">{general ? NAME.run : 'Running'}</p><p className="display num">{fmtClock(Math.floor(phases.filter((p, i) => p.kind === 'run' && (i < st.index || st.done)).reduce((a, p) => a + p.secs, 0) + (st.phase?.kind === 'run' ? st.phase.secs - st.left : 0)))}</p></Card>
         </div>
         {!complete && <Button block variant="ghost" className="mt8" icon={<Play aria-hidden />} onClick={resume}>Keep going</Button>}
         <Card className="stack mt12">
           <DistanceNotes v={{ ...form, date: '', modality: 'run', incline: '', structure: draft.structure, durationSecs: 0 }} set={(p) => { setError(null); setForm((f) => ({ ...f, ...p })); }} />
           <RpePicker value={form.rpe} onChange={(rpe) => setForm((f) => ({ ...f, rpe }))} />
+          {draft.targetRpe !== undefined && <p className="muted small">Planned effort: RPE {draft.targetRpe}. At or under it, the next session steps up; harder, it holds.</p>}
+          <label className="check"><input type="checkbox" checked={pain} onChange={(e) => setPain(e.target.checked)} /><span>I had pain during this {noun}</span></label>
+          {pain && <p className="muted small">The next sessions stay easier until one is pain-free. Rest, and stop if it comes back.</p>}
         </Card>
         {error && <p className="field-error" role="alert">{error}</p>}
         <Button variant="ghost" block className="mt12" onClick={() => setSheet('discard')}>Discard this run</Button>
         <div className="footer"><div className="inner">
-          <Button variant="primary" size="lg" block loading={saving} icon={<Check aria-hidden />} onClick={save}>Save run</Button>
+          <Button variant="primary" size="lg" block loading={saving} icon={<Check aria-hidden />} onClick={save}>{noun === 'run' ? 'Save run' : 'Save session'}</Button>
         </div></div>
         {sheet === 'discard' && (
           <Sheet title="Discard this run?" onClose={() => setSheet(null)} actions={<Button variant="danger" block onClick={discard}>Discard</Button>}>
@@ -192,8 +221,9 @@ export function RunScreen({ draft: initial, settings, onLeave, onSaved, onDiscar
     <main className="app run-screen">
       {header}
       <h1 className="run-title num">{title}</h1>
+      {draft.targetRpe !== undefined && <p className="muted small num" style={{ textAlign: 'center' }} data-testid="run-target">Target effort: RPE {draft.targetRpe}</p>}
       <div className="run-hero">
-        <p className={`run-phase ${phase.kind}${paused ? ' is-paused' : ''}`} data-testid="run-phase">{PHASE_NAME[phase.kind]}</p>
+        <p className={`run-phase ${phase.kind}${paused ? ' is-paused' : ''}`} data-testid="run-phase">{NAME[phase.kind]}</p>
         <div className="run-ring">
           <CadenceRing states={states} weights={phases.map((p) => p.secs)} size={248} stroke={14} gap={30} draw={false}
             label={`Phase ${Math.min(st.index + 1, phases.length)} of ${phases.length}`} />
@@ -202,7 +232,7 @@ export function RunScreen({ draft: initial, settings, onLeave, onSaved, onDiscar
             <span className="eyebrow">{draft.clock ? (paused ? 'Paused' : 'left') : 'ready'}</span>
           </div>
         </div>
-        <p className="muted num run-next">{next ? <>Next: <b>{PHASE_LONG[next.kind]}</b> · {fmtClock(next.secs)}</> : 'Last one'}</p>
+        <p className="muted num run-next">{next ? <>Next: <b>{LONG[next.kind]}</b> · {fmtClock(next.secs)}</> : 'Last one'}</p>
       </div>
       <div className="run-stats num" role="group" aria-label="Run time">
         <div><small>Elapsed</small><b data-testid="run-elapsed">{fmtClock(Math.floor(st.elapsed))}</b></div>
@@ -225,7 +255,7 @@ export function RunScreen({ draft: initial, settings, onLeave, onSaved, onDiscar
       {!draft.clock && (
         <div className="row between mt12" style={{ alignItems: 'flex-start' }}>
           <p className="muted small grow num" style={{ paddingTop: 12 }}>{structureText(draft.structure)}</p>
-          <button type="button" className="link" onClick={() => { setEditing(draft); setSheet('change'); }}>Change</button>
+          {!general && <button type="button" className="link" onClick={() => { setEditing(draft); setSheet('change'); }}>Change</button>}
         </div>
       )}
 
@@ -237,7 +267,7 @@ export function RunScreen({ draft: initial, settings, onLeave, onSaved, onDiscar
             return (
               <li key={i} className={`${state} k-${p.kind}`} aria-current={state === 'cur' ? 'step' : undefined}>
                 <span className="dot" aria-hidden>{state === 'done' ? <Check size={14} strokeWidth={3} /> : null}</span>
-                <span className="grow">{PHASE_LONG[p.kind]}</span>
+                <span className="grow">{LONG[p.kind]}</span>
                 <span className="muted">{fmtClock(p.secs)}</span>
                 {state === 'done' && <span className="sr-only">, done</span>}
               </li>

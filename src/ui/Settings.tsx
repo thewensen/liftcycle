@@ -4,7 +4,7 @@ import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { getExercise } from '../engine';
 import type { EquipmentProfile, Goals } from '../engine';
 import {
-  applyIronLedger, isPlanStale, previewIronLedgerAgainst, previewIronLedgerRuns, getProfile, impossibleInActive, readIronLedger, saveSettings, updateEquipment, updateProfile,
+  applyIronLedger, isPlanStale, previewIronLedgerAgainst, previewIronLedgerRuns, getProfile, impossibleInActive, readIronLedger, saveSettings, saveTimeBudget, updateEquipment, updateProfile,
 } from '../data/app';
 import { ImportError } from '../data/importers/ironLedger';
 import type { IronLedgerImport } from '../data/importers/ironLedger';
@@ -46,6 +46,39 @@ function Sub({ title, onBack, children }: { title: string; onBack: () => void; c
       <h1>{title}</h1>
       {children}
     </main>
+  );
+}
+
+/** Weekly time budget and the accessory-trim switch (stored on the profile, so backups carry them). */
+function TimeBudget({ profile, onSaved }: { profile: StoredProfile; onSaved: (p: StoredProfile) => void }) {
+  const toast = useToast();
+  const [text, setText] = useState(profile.weeklyBudgetMins ? String(profile.weeklyBudgetMins) : '');
+  const [err, setErr] = useState<string | null>(null);
+  const saveBudget = async () => {
+    const t = text.trim();
+    const n = t ? Number(t) : null;
+    if (n !== null && !(Number.isFinite(n) && n >= 30 && n <= 2000)) { setErr('Enter minutes from 30 to 2000, or leave it blank.'); return; }
+    setErr(null);
+    if ((n ?? undefined) === profile.weeklyBudgetMins) return;
+    const p = await saveTimeBudget(db, { weeklyBudgetMins: n === null ? null : Math.round(n) }, new Date().toISOString());
+    if (p) { onSaved(p); toast({ message: n === null ? 'Time budget cleared' : `Weekly time budget: ${Math.round(n)} min` }); }
+  };
+  return (
+    <div data-testid="time-budget">
+      <h3 className="mt16">Weekly time budget</h3>
+      <p className="muted">Lifting and cardio together, in minutes. Leave it blank for no budget.</p>
+      <div className="row mt8">
+        <input id="time-budget" aria-label="Weekly time budget in minutes" className="text-input num" inputMode="numeric" autoComplete="off" placeholder="e.g. 300" value={text}
+          onChange={(e) => setText(e.target.value)} onBlur={saveBudget} onKeyDown={(e) => { if (e.key === 'Enter') saveBudget(); }} />
+        <span className="muted">min a week</span>
+      </div>
+      {err && <p className="field-error" role="alert">{err}</p>}
+      <label className="check card mt8"><input type="checkbox" checked={profile.trimAccessories !== false} onChange={async (e) => {
+        const p = await saveTimeBudget(db, { trimAccessories: e.target.checked }, new Date().toISOString());
+        if (p) onSaved(p);
+      }} /><span>Trim lifting accessories if my weekly time budget is exceeded</span></label>
+      <p className="muted small mt8">Only accessories lose a set or two, with the reason shown on the session. Main lifts are never trimmed. With no budget or the switch off, cardio never changes your lifting.</p>
+    </div>
   );
 }
 
@@ -99,6 +132,7 @@ export function Settings({ settings, onChanged, onReview }: { settings: AppSetti
             onChange={async (d) => { setProfile(await updateProfile(db, { daysPerWeek: d }, new Date().toISOString())); toast({ message: 'Training days change from your next cycle' }); }} />
           <h3 className="mt16">Session length</h3>
           <Segmented label="Session length" value={settings.sessionMinutes} options={[45, 60, 75, 90].map((d) => ({ value: d, label: `${d} min` }))} onChange={(m) => save({ sessionMinutes: m })} />
+          <TimeBudget profile={profile} onSaved={setProfile} />
           <h3 className="mt16">Rest timer: main lifts</h3>
           <Segmented label="Rest for main lifts" value={settings.restDefaults.main} options={[120, 150, 180].map((s) => ({ value: s, label: `${s / 60} min` }))} onChange={(main) => save({ restDefaults: { ...settings.restDefaults, main } })} />
           <h3 className="mt16">Rest timer: other exercises</h3>

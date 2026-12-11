@@ -27,6 +27,10 @@ export interface StoredProfile extends Profile {
    * when there is no cycle yet (older data).
    */
   runPlan?: RunPlan;
+  /** Weekly training time budget in minutes (lifting + cardio). Absent: no budget, so nothing is ever trimmed. */
+  weeklyBudgetMins?: number;
+  /** "Trim lifting accessories if my weekly time budget is exceeded" (absent = on). Main lifts are never trimmed. */
+  trimAccessories?: boolean;
 }
 
 export interface Review {

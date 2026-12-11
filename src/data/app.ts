@@ -7,7 +7,7 @@ import {
 } from '../engine';
 import type {
   CycleChange, Equipment, EquipmentProfile, Goals, LiftState, MuscleGroup, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
-  BackfillMatch, CardioCycle, RunClock, RunLog, RunPlan, RunProgramRef, RunStructure, Track, Weakness,
+  BackfillMatch, CardioCycle, CardioModality, CardioSessionType, Segment, RunClock, RunLog, RunPlan, RunProgramRef, RunStructure, Track, Weakness,
 } from '../engine';
 import { getEquipment, mergeSnapshots, replayLiftStates } from './backup';
 import type { MergeSummary, Review, StoredProfile } from './backup';
@@ -15,8 +15,10 @@ import { DEFAULT_SETTINGS, DRAFT_KEY, readSnapshot, RUN_DRAFT_KEY, SETTINGS_KEY,
 import { convertIronLedger, parseIronLedger, resolveImport, resolveRuns } from './importers/ironLedger';
 import type { ImportResolution, IronLedgerImport, RunImportCounts } from './importers/ironLedger';
 import type { LiftCycleDB, Settings } from './db';
+import { accessoryTrimPlan, applyTrims } from './cardioPlan';
 
 export { DRAFT_KEY, getEquipment };
+export * from './cardioPlan';
 
 export async function getSettings(db: LiftCycleDB): Promise<Settings> {
   const s = (await db.kv.get(SETTINGS_KEY))?.value as Partial<Settings> | undefined;
@@ -133,12 +135,18 @@ export async function liftStatesFor(db: LiftCycleDB, ids: string[], now: string,
   return map;
 }
 
+/**
+ * Today's prescriptions for a session. Cardio changes nothing here unless the user set a weekly time budget, the
+ * trim switch is on and the week is over budget: then accessories lose sets (`accessoryTrimPlan`; main lifts never).
+ * `today` is the local day for the calendar week (default: the UTC date of `now`).
+ */
 export async function prescribeSession(
-  db: LiftCycleDB, session: PlannedSession, opts: { lightDay?: boolean; now: string },
+  db: LiftCycleDB, session: PlannedSession, opts: { lightDay?: boolean; now: string; today?: string },
 ): Promise<Prescription[]> {
   const eq = await loadEquipment(db);
   const states = await liftStatesFor(db, session.exercises.map((e) => e.exerciseId), opts.now, eq);
-  return session.exercises.map((e) => prescribe(e, states.get(e.exerciseId)!, { deload: session.deload, lightDay: opts.lightDay }, eq));
+  const rx = session.exercises.map((e) => prescribe(e, states.get(e.exerciseId)!, { deload: session.deload, lightDay: opts.lightDay }, eq));
+  return applyTrims(session.id, rx, await accessoryTrimPlan(db, opts.today ?? opts.now.slice(0, 10)));
 }
 
 /** Prescription for a swapped exercise, from the planned exercise it replaces and this session's options. */
@@ -327,11 +335,12 @@ export async function getAllLogs(db: LiftCycleDB): Promise<LoggedSession[]> {
 }
 
 /** Prescriptions for every session of a cycle with today's lift states (future weeks are estimates). */
-export async function prescribeCycle(db: LiftCycleDB, meso: Mesocycle, now: string): Promise<Record<string, Prescription[]>> {
+export async function prescribeCycle(db: LiftCycleDB, meso: Mesocycle, now: string, today: string = now.slice(0, 10)): Promise<Record<string, Prescription[]>> {
   const eq = await loadEquipment(db);
   const ids = [...new Set(meso.sessions.flatMap((s) => s.exercises.map((e) => e.exerciseId)))];
   const states = await liftStatesFor(db, ids, now, eq);
-  return Object.fromEntries(meso.sessions.map((s) => [s.id, s.exercises.map((e) => prescribe(e, states.get(e.exerciseId)!, { deload: s.deload }, eq))]));
+  const trims = await accessoryTrimPlan(db, today);
+  return Object.fromEntries(meso.sessions.map((s) => [s.id, applyTrims(s.id, s.exercises.map((e) => prescribe(e, states.get(e.exerciseId)!, { deload: s.deload }, eq)), trims)]));
 }
 
 /** Heaviest working-set load last logged per exercise (for "+2.5" change markers). */
@@ -830,7 +839,13 @@ export async function saveRun(db: LiftCycleDB, input: Omit<RunLog, 'updatedAt'>,
   const notes = run.notes?.trim() || undefined;
   let saved: RunLog = { ...run, notes, updatedAt: now };
   if (notes === undefined) delete saved.notes;
-  saved = linkToCycle(saved, saved.planned && running ? await ensureC25kCycle(db, now) : null);
+  if (saved.planned && running) saved = linkToCycle(saved, await ensureC25kCycle(db, now));
+  else if (saved.cycleId && saved.cycleId !== LEGACY_C25K_CYCLE_ID) {
+    // A session of another cardio cycle keeps its plan reference while that session exists (current or retired).
+    const c = await db.cardioCycles.get(saved.cycleId);
+    const known = !!c && !!saved.plannedSessionId && [...c.sessions, ...(c.retired ?? [])].some((s) => s.id === saved.plannedSessionId);
+    if (!known) saved = linkToCycle(saved, null);
+  } else saved = linkToCycle(saved, null);
   await db.runs.put(saved);
   return { ok: true, run: saved };
 }
@@ -877,6 +892,15 @@ export interface RunDraft {
   id: string;
   planned?: RunProgramRef;
   structure: RunStructure;
+  /** The cardio cycle session this draft follows (set when started from the prescription), kept on the saved log. */
+  cycleId?: string;
+  plannedSessionId?: string;
+  sessionType?: CardioSessionType;
+  /** Absent means a run. */
+  modality?: CardioModality;
+  /** The prescribed segments (general sessions); the timer runs `structure`, made from them. */
+  plan?: Segment[];
+  targetRpe?: number;
   clock: RunClock | null;
   /** ISO time the run was started (the log's date). */
   startedIso?: string;

@@ -11,9 +11,11 @@ import { db } from '../data/instance';
 import { Badge, Button, Card, CadenceRing, cycleRing, Load, EmptyState, ExerciseInfoButton, Notice, openEquipmentSettings, Sheet, Skeleton, useToast } from './components';
 import { EQUIPMENT_LABEL, LOAD_TYPE_LABEL, MODEL_PLAIN, goalBlend, phaseName, extraRepsNote, setsReps, whyLine } from './copy';
 import { SwapSheet } from './session/SwapSheet';
-import { RunScheduleSheet, WeekAgenda } from './runs/RunSchedule';
+import { RunScheduleSheet } from './runs/RunSchedule';
 import { useRunPlan } from './runs/useRunPlan';
-import { fmtShort, useUnits } from './util';
+import { useCardioWeek, WeekCalendarCard } from './runs/WeekCalendar';
+import { TrimNotice } from './TrimNotice';
+import { fmtShort, localDay, useUnits } from './util';
 
 /** Cycle overview (spec 3.4, mockup cycle-overview.html). */
 export function Cycle({ onReview }: { onReview: () => void }) {
@@ -38,6 +40,7 @@ export function Cycle({ onReview }: { onReview: () => void }) {
   const offer = useBackfillOffer([logs]);
   const { state: runPlan, reload: reloadRunPlan } = useRunPlan();
   const [scheduling, setScheduling] = useState(false);
+  const { state: calWeek, reload: reloadCal } = useCardioWeek();
 
   async function load() {
     setState('loading');
@@ -53,7 +56,7 @@ export function Cycle({ onReview }: { onReview: () => void }) {
         const l = await getLogs(db, m.id);
         setLogs(l);
         setLast(lastLoads(l));
-        setRx(await prescribeCycle(db, m, new Date().toISOString()));
+        setRx(await prescribeCycle(db, m, new Date().toISOString(), localDay(new Date())));
         const next = nextPlannedSession(m, l);
         setWeek((w) => w ?? next?.week ?? m.weeks);
       }
@@ -149,8 +152,9 @@ export function Cycle({ onReview }: { onReview: () => void }) {
         <p className="muted small mt12">Swapped for your equipment: {Object.entries(meso.substitutions).map(([a, b]) => `${getExercise(a).name} → ${getExercise(b).name}`).join(', ')}.</p>
       )}
 
-      {runPlan && <WeekAgenda state={runPlan} onEdit={() => setScheduling(true)} />}
-      {scheduling && runPlan && <RunScheduleSheet state={runPlan} onClose={() => setScheduling(false)} onSaved={() => { setScheduling(false); reloadRunPlan(); }} />}
+      {calWeek && <WeekCalendarCard w={calWeek} onChanged={reloadCal} onEditSchedule={runPlan ? () => setScheduling(true) : undefined} />}
+      <TrimNotice deps={[calWeek]} />
+      {scheduling && runPlan && <RunScheduleSheet state={runPlan} onClose={() => setScheduling(false)} onSaved={() => { setScheduling(false); reloadRunPlan(); reloadCal(); }} />}
 
       <div className="row between" style={{ margin: '20px 0 8px' }}>
         <h3>Week {w} plan</h3>

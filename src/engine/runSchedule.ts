@@ -14,6 +14,11 @@ export interface RunPlan {
   /** Weekdays the user lifts. Empty = assumed from the lifting days per week. */
   liftDays: number[];
   cursor?: RunCursor;
+  /**
+   * Cardio sessions the user moved on the week calendar: the session in program slot `slot` goes on `weekday`.
+   * Optional (absent = none), so older profiles are valid as they are.
+   */
+  pins?: { slot: number; weekday: number }[];
 }
 
 export const DEFAULT_RUN_PLAN: RunPlan = { runsPerWeek: 3, runDays: [], liftDays: [] };
@@ -29,7 +34,15 @@ const byWeek = (a: number, b: number) => monFirst(a) - monFirst(b);
 export function normaliseRunPlan(p: Partial<RunPlan> | null | undefined): RunPlan {
   const days = (x: unknown) => [...new Set(Array.isArray(x) ? x.filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6) : [])].sort(byWeek);
   const runsPerWeek = Math.min(MAX_RUNS_PER_WEEK, Math.max(1, Number.isInteger(p?.runsPerWeek) ? (p!.runsPerWeek as number) : 3));
-  return { runsPerWeek, runDays: days(p?.runDays).slice(0, runsPerWeek), liftDays: days(p?.liftDays), ...(p?.cursor ? { cursor: p.cursor } : {}) };
+  const okDay = (d: unknown) => Number.isInteger(d) && (d as number) >= 0 && (d as number) <= 6;
+  const pins = (Array.isArray(p?.pins) ? p!.pins : [])
+    .filter((x) => x && Number.isInteger(x.slot) && x.slot >= 1 && x.slot <= 7 && okDay(x.weekday))
+    .filter((x, i, a) => a.findIndex((y) => y.slot === x.slot || y.weekday === x.weekday) === i)
+    .map((x) => ({ slot: x.slot, weekday: x.weekday }));
+  return {
+    runsPerWeek, runDays: days(p?.runDays).slice(0, runsPerWeek), liftDays: days(p?.liftDays), ...(p?.cursor ? { cursor: p.cursor } : {}),
+    ...(pins.length ? { pins } : {}),
+  };
 }
 
 /** Lifting weekdays assumed when the user has not said: spread across the week, Monday first. */

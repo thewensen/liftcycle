@@ -397,3 +397,32 @@ textarea.text-input { min-height: 88px; padding: 12px 14px; resize: vertical; }
 .a2hs-alt { color: var(--text-2); }
 .a2hs-note { margin: 12px 0 0; font-size: 14px; line-height: 20px; color: var(--text-2); }
 @media (prefers-reduced-motion: reduce) { .backdrop, .sheet { animation: none; } }
+
+/* Cardio wiring: prescription reasons, compact phases, shared week calendar, weekly load */
+.reasons { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.reasons li { display: flex; gap: 8px; align-items: flex-start; color: var(--text-2); }
+.reasons li > svg { flex: none; margin-top: 2px; color: var(--accent); }
+.phase-list.compact li { min-height: 32px; }
+.cal-move { border: 0; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; min-height: 32px; }
+.cal-move.next { box-shadow: inset 0 0 0 2px var(--accent); }
+.cal-move:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.week-strip { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.week-strip li { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0; border-radius: var(--r-sm); background: var(--surface-2); min-height: 72px; }
+.week-strip li.today { box-shadow: inset 0 0 0 2px var(--accent); }
+.week-strip li.today b { color: var(--accent); }
+.week-strip li.past { opacity: .72; }
+.week-strip b { font-size: 13px; }
+.week-strip .marks { display: flex; flex-direction: column; gap: 4px; align-items: center; }
+.mk { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; }
+.mk.lift { background: var(--accent-soft); color: var(--accent); }
+.mk.cardio { background: var(--light-soft); color: var(--light); }
+.mk.cardio.hard { background: var(--warn-soft); color: var(--warn); }
+.mk.done { background: var(--go-soft); color: var(--go-ink); }
+.mk.rest { width: 8px; height: 8px; background: var(--line-strong); }
+.load-bars { display: grid; gap: 8px; }
+.load-row { display: grid; grid-template-columns: 64px 1fr 56px; gap: 8px; align-items: center; font-size: 14px; }
+.load-row b { text-align: right; }
+.load-track { height: 10px; border-radius: var(--r-pill); background: var(--surface-2); overflow: hidden; }
+.load-track i { display: block; height: 100%; border-radius: var(--r-pill); }
+.load-track i.lift { background: var(--accent); }
+.load-track i.cardio { background: var(--light); }
