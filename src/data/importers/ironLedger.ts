@@ -172,7 +172,8 @@ export function mapExercise(name: string): string | null {
 // ---- Runs ----
 
 const RUN_NAME = /^(running|run\b|treadmill|interval run|jogging|jog\b)/i;
-const isRunningName = (name: string) => RUN_NAME.test(name.trim());
+const NOT_RUN = /\b(walk|walking|incline|hike|hiking)\b/i; // "Treadmill walk" and incline walks are not runs
+const isRunningName = (name: string) => RUN_NAME.test(name.trim()) && !NOT_RUN.test(name);
 const isoOr = (x: unknown, fallback: string) => (typeof x === 'string' && !Number.isNaN(Date.parse(x)) ? new Date(x).toISOString() : fallback);
 const dayStamp = (date: string) => `${date}T12:00:00.000Z`;
 
