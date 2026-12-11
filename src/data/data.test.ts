@@ -1041,3 +1041,66 @@ describe('rebuild plan', () => {
     expect(sort(result.lifts)).toEqual(sort((await readSnapshot(b)).lifts));
   });
 });
+
+describe('rebuild follow-ups', () => {
+  const logNext = async (db: LiftCycleDB, id: string, d: number) => {
+    const meso = (await getActiveMeso(db))!;
+    const s = nextPlannedSession(meso, await getLogs(db, meso.id))!;
+    const rx = await prescribeSession(db, s, { now: day(d) });
+    await completeSession(db, { id, meso, session: s, prescriptions: rx, sets: fixedSets(rx.map((p) => p.exerciseId), 60, 8), now: day(d) });
+    return s;
+  };
+  const rebuildWith = async (db: LiftCycleDB, now: string, token?: string) => {
+    const r = await previewRebuild(db, now, token);
+    if (!r.ok) throw new Error(r.reason);
+    await applyRebuild(db, r.preview);
+    return r.preview.meso;
+  };
+
+  it('two devices rebuild the same cycle: ids never collide and every log still replays after merge', async () => {
+    const a = await setup(24);
+    await logNext(a, 'l1', 1);
+    const b = freshDb();
+    await writeSnapshot(b, await readSnapshot(a));
+    await updateProfile(a, { priorities: ['chest'] }, day(2));
+    await updateProfile(b, { priorities: ['calves'] }, day(2));
+    const ma = await rebuildWith(a, day(3));
+    const mb = await rebuildWith(b, day(3)); // same time, different device: tokens differ
+    const ida = new Set(ma.sessions.map((s) => s.id));
+    expect(mb.sessions.filter((s) => !s.id.startsWith('m1-w')).some((s) => ida.has(s.id))).toBe(false);
+    const sa = await logNext(a, 'la', 4);
+    const sb = await logNext(b, 'lb', 5);
+    expect(sa.id).not.toBe(sb.id);
+
+    const { result } = mergeSnapshots(await readSnapshot(a), await readSnapshot(b));
+    const meso = result.mesocycles.find((m) => m.id === 'm1')!;
+    const known = new Set([...meso.sessions, ...(meso.retired ?? [])].map((s) => s.id));
+    for (const l of result.logs.filter((x) => x.mesoId === 'm1')) expect(known.has(l.plannedSessionId), l.id).toBe(true);
+    // Replay used every log: each log with squat added one e1RM point after the baseline.
+    const squatLogs = result.logs.filter((l) => l.sets.some((s) => s.exerciseId === 'squat')).length;
+    expect(result.lifts.find((l) => l.exerciseId === 'squat')!.e1rmHistory.length).toBe(squatLogs + 1);
+    // Merging again changes nothing.
+    expect(mergeSnapshots(result, await readSnapshot(b)).result).toEqual(result);
+  });
+
+  it('a rebuild that shortens the cycle past its deload week still ends with a deload', async () => {
+    const db = freshDb();
+    await onboard(db, { experienceMonths: 36, goals: { str: 1 }, daysPerWeek: 3, healthFlag: false, baselines: { squat: { load: 100, reps: 5 } }, now: day(0), mesoId: 'm1' });
+    const m0 = (await getActiveMeso(db))!;
+    expect(m0.model).toBe('block');
+    expect(m0.weeks).toBe(5); // accumulation: 4 weeks + deload
+    // Log all four work weeks: the user is now at the deload week (5).
+    let d = 1;
+    for (const s of m0.sessions.filter((x) => !x.deload)) { await logNext(db, `l-${s.id}`, d); d += 2; }
+    // Settings change the cycle to a shorter one (intensification: 3 work weeks + deload in week 4).
+    await db.mesocycles.put({ ...(await getActiveMeso(db))!, blockPhase: 'intensification' });
+    const rebuilt = await rebuildWith(db, day(d));
+    const remaining = rebuilt.sessions.filter((s) => s.week >= 5);
+    expect(remaining.length).toBeGreaterThan(0);
+    expect(remaining.every((s) => s.deload)).toBe(true);
+    const last = Math.max(...rebuilt.sessions.map((s) => s.week));
+    expect(rebuilt.sessions.filter((s) => s.week === last).every((s) => s.deload)).toBe(true);
+    expect(rebuilt.weeks).toBe(last);
+    expect(nextPlannedSession(rebuilt, await getLogs(db, 'm1'))!.deload).toBe(true);
+  });
+});
