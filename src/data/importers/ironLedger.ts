@@ -8,10 +8,11 @@
 //   runs/<id>                            { date, plan_week?, session?, detail?, run_min?, walk_min?, total_min?, dist_km?, logged_at?, ... }
 //                                        a run or run/walk logged with the run timer or a watch: imported as a Run log.
 //   sessions' cardio sets                { cardio: true, exercise, minutes, km?, iv? }: running entries ("Running", "Treadmill", ...)
-//                                        are imported as Run logs; walking, cycling and the like are left out.
+//                                        are imported as Run logs; walking ("Incline walk", ...) and cycling as logged-only
+//                                        cardio logs of that modality; anything else (rowing, swimming, ...) is left out.
 //   program/targets, settings/*, coach/*: not training history, ignored.
-import { estimate1RM, getExercise, hasExercise } from '../../engine';
-import type { LiftState, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, RunLog, RunStructure } from '../../engine';
+import { continuousStructure, estimate1RM, getExercise, hasExercise } from '../../engine';
+import type { CardioModality, LiftState, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, RunLog, RunStructure } from '../../engine';
 
 export const IRON_LEDGER_APP = 'Iron Ledger';
 export const IMPORT_SOURCE = 'iron-ledger';
@@ -174,6 +175,13 @@ export function mapExercise(name: string): string | null {
 const RUN_NAME = /^(running|run\b|treadmill|interval run|jogging|jog\b)/i;
 const NOT_RUN = /\b(walk|walking|incline|hike|hiking)\b/i; // "Treadmill walk" and incline walks are not runs
 const isRunningName = (name: string) => RUN_NAME.test(name.trim()) && !NOT_RUN.test(name);
+const CYCLE_NAME = /\b(cycling|cycle|bike|biking|spin|spinning|ride|riding)\b/i;
+/** The cardio modality of a non-running cardio set: walks (incline or not) and hikes are incline walks; rides are cycling. Null: not imported. */
+function otherModality(name: string): Exclude<CardioModality, 'run'> | null {
+  if (NOT_RUN.test(name)) return 'incline-walk';
+  if (CYCLE_NAME.test(name)) return 'cycle';
+  return null;
+}
 const isoOr = (x: unknown, fallback: string) => (typeof x === 'string' && !Number.isNaN(Date.parse(x)) ? new Date(x).toISOString() : fallback);
 const dayStamp = (date: string) => `${date}T12:00:00.000Z`;
 
@@ -247,6 +255,18 @@ function runFromCardioSet(id: string, date: string, s: ILSet & Record<string, un
   };
 }
 
+/** A walking or cycling cardio set: a logged-only cardio log (time and distance, no intervals, no program run). */
+function cardioFromSet(id: string, modality: Exclude<CardioModality, 'run'>, date: string, s: ILSet & Record<string, unknown>, updated: unknown, exported: string): RunLog | null {
+  const minutes = num(s.minutes) ?? num(s.reps);
+  if (minutes === null || minutes <= 0 || minutes > 24 * 60) return null;
+  const durationSecs = Math.round(minutes * 60);
+  const distanceKm = km(s.km);
+  return {
+    id: `il-cardio:${id}`, date: dayStamp(date), modality, structure: continuousStructure(durationSecs), durationSecs,
+    ...(distanceKm !== undefined ? { distanceKm } : {}), source: 'import', sourceUpdatedAt: isoOr(updated, exported), updatedAt: dayStamp(date),
+  };
+}
+
 // ---- Conversion ----
 
 export interface ImportPreview {
@@ -257,13 +277,16 @@ export interface ImportPreview {
   to: string | null;
   mapped: { name: string; id: string; sets: number }[];
   unmapped: { name: string; sets: number }[];
-  /** Skipped exercises and cardio that is not running, not imported. */
+  /** Skipped exercises and cardio that is not running, walking or cycling, not imported. */
   ignored: number;
   runs: RunPreview;
+  /** Incline walks and rides from cardio sets: logged-only cardio logs. */
+  otherCardio: OtherCardioPreview;
 }
 
 /** Runs found: dedicated run docs and running cardio sets. They become Run logs, never lifting sessions. */
 export interface RunPreview { count: number; km: number; minutes: number; from: string | null; to: string | null; fromRunDocs: number; fromCardio: number }
+export interface OtherCardioPreview { inclineWalks: number; rides: number; minutes: number }
 export interface RunImportCounts { added: number; updated: number; unchanged: number; skippedOlder: number }
 
 export interface IronLedgerImport {
@@ -272,7 +295,11 @@ export interface IronLedgerImport {
   logs: LoggedSession[];
   /** Starting states for each imported lift; replay over `logs` fills in the rest. */
   lifts: LiftState[];
-  /** Run logs (ids `il-run:<doc path>`), kept apart from the lifting data above. */
+  /**
+   * Cardio logs, kept apart from the lifting data above: runs (ids `il-run:<doc path>[#n]`, n counting only a
+   * session's running sets, as before v6) and incline walks and rides (`il-cardio:<doc path>#n`, n counting only
+   * those). Ids are stable, so importing the same file again never duplicates anything.
+   */
   runs: RunLog[];
 }
 
@@ -324,6 +351,7 @@ export function convertIronLedger(file: IronLedgerFile, now: string): IronLedger
     const name = typeof doc.session === 'string' ? doc.session : path.slice(20) || 'Workout';
     const sets: LoggedSet[] = [];
     let cardioKey = 0;
+    let otherKey = 0;
     for (const s of doc.sets as ILSet[]) {
       if (!s || typeof s !== 'object' || typeof s.exercise !== 'string') continue;
       if (s.skipped) { ignored++; continue; }
@@ -332,6 +360,10 @@ export function convertIronLedger(file: IronLedgerFile, now: string): IronLedger
           // Id: the doc path and the position among this doc's running sets (FitRPG's own `set` numbers are not stable).
           const r = runFromCardioSet(`${path}#${cardioKey++}`, date, s as ILSet & Record<string, unknown>, doc.updated, file.exported);
           if (r) { runs.push(r); cardioRuns++; continue; }
+        } else {
+          const modality = otherModality(s.exercise);
+          const c = modality ? cardioFromSet(`${path}#${otherKey++}`, modality, date, s as ILSet & Record<string, unknown>, doc.updated, file.exported) : null;
+          if (c) { runs.push(c); continue; }
         }
         ignored++;
         continue;
@@ -362,11 +394,18 @@ export function convertIronLedger(file: IronLedgerFile, now: string): IronLedger
     unmapped: [...unmapped].map(([name, sets]) => ({ name, sets })).sort((a, b) => b.sets - a.sets),
     ignored,
     runs: { count: 0, km: 0, minutes: 0, from: null, to: null, fromRunDocs: 0, fromCardio: 0 },
+    otherCardio: { inclineWalks: 0, rides: 0, minutes: 0 },
   };
   runs.sort((a, b) => (a.date === b.date ? (a.id < b.id ? -1 : 1) : a.date < b.date ? -1 : 1));
+  const running = runs.filter((r) => !r.modality);
+  const other = runs.filter((r) => r.modality);
   preview.runs = {
-    count: runs.length, km: Math.round(runs.reduce((a, r) => a + (r.distanceKm ?? 0), 0) * 10) / 10, minutes: Math.round(runs.reduce((a, r) => a + r.durationSecs, 0) / 60),
-    from: runs[0]?.date.slice(0, 10) ?? null, to: runs.at(-1)?.date.slice(0, 10) ?? null, fromRunDocs: runs.length - cardioRuns, fromCardio: cardioRuns,
+    count: running.length, km: Math.round(running.reduce((a, r) => a + (r.distanceKm ?? 0), 0) * 10) / 10, minutes: Math.round(running.reduce((a, r) => a + r.durationSecs, 0) / 60),
+    from: running[0]?.date.slice(0, 10) ?? null, to: running.at(-1)?.date.slice(0, 10) ?? null, fromRunDocs: running.length - cardioRuns, fromCardio: cardioRuns,
+  };
+  preview.otherCardio = {
+    inclineWalks: other.filter((r) => r.modality === 'incline-walk').length, rides: other.filter((r) => r.modality === 'cycle').length,
+    minutes: Math.round(other.reduce((a, r) => a + r.durationSecs, 0) / 60),
   };
   if (!workouts.length) return { preview, meso: null, logs: [], lifts: [], runs };
 
@@ -530,7 +569,7 @@ export function resolveImport(local: { logs: LoggedSession[]; mesocycles: Mesocy
  * - Source older than the stored copy: skipped.
  * - Same source time (e.g. the same file again): unchanged.
  * - Newer source: its date, intervals, time and distance replace the stored ones; what the user added
- *   here (effort, notes) is kept.
+ *   here (effort, notes, pain, stopped-early, average heart rate, an incline walk's incline) is kept.
  * Only changed or new runs are returned (stamped `now`), so importing the same file twice is a no-op.
  */
 export function resolveRuns(local: RunLog[], incoming: RunLog[], now: string): { runs: RunLog[]; counts: RunImportCounts } {
@@ -544,7 +583,11 @@ export function resolveRuns(local: RunLog[], incoming: RunLog[], now: string): {
     const incT = inc.sourceUpdatedAt ?? '';
     if (incT < curT) { counts.skippedOlder++; continue; }
     if (incT === curT) { counts.unchanged++; continue; }
-    const next: RunLog = { ...inc, ...(cur.rpe !== undefined ? { rpe: cur.rpe } : {}), ...(cur.notes !== undefined ? { notes: cur.notes } : {}), updatedAt: now };
+    const next: RunLog = {
+      ...inc, ...(cur.rpe !== undefined ? { rpe: cur.rpe } : {}), ...(cur.notes !== undefined ? { notes: cur.notes } : {}),
+      ...(cur.pain !== undefined ? { pain: cur.pain } : {}), ...(cur.stoppedEarly !== undefined ? { stoppedEarly: cur.stoppedEarly } : {}), ...(cur.avgHr !== undefined ? { avgHr: cur.avgHr } : {}),
+      ...(cur.inclinePct !== undefined && inc.modality === 'incline-walk' ? { inclinePct: cur.inclinePct } : {}), updatedAt: now,
+    };
     if (JSON.stringify({ ...next, updatedAt: '', sourceUpdatedAt: '' }) === JSON.stringify({ ...cur, updatedAt: '', sourceUpdatedAt: '' })) { counts.unchanged++; continue; }
     counts.updated++;
     runs.push(next);

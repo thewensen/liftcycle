@@ -1,14 +1,16 @@
 // Backup file format and merge logic. Pure functions, no storage access.
 import { BACKFILL_SOURCE, DEFAULT_EQUIPMENT, initLiftState, LEGACY_DEFAULT_EQUIPMENT, migrateLegacyEquipment, migratePlateInventory, prescribe, sanitiseEquipment, swapPlanned, updateLiftState } from '../engine';
-import { RUN_SOURCES } from '../engine';
-import type { RunPlan, CycleChange, EquipmentProfile, LiftState, LoggedSession, Mesocycle, PlannedSession, Profile, RunLog, Weakness } from '../engine';
+import { CARDIO_MODALITIES, migrateLegacyCardio, RUN_SOURCES } from '../engine';
+import type { CardioCycle, RunPlan, CycleChange, EquipmentProfile, LiftState, LoggedSession, Mesocycle, Profile, RunLog, Weakness } from '../engine';
 
 /**
+ * v6: cardio cycles (`cardioCycles`) and optional cardio fields on run logs (modality, incline, cycle and planned
+ * session reference, ...). Couch-to-5K state moves into the fixed-id cycle `c25k-legacy` (`migrateLegacyCardio`).
  * v5: run logs (`runs`, Couch-to-5K alongside lifting). Kept apart from lifting logs: they never feed volume, e1RM, progression, weaknesses or replay.
  * v4: plate inventory (`plates` as sizes with optional pair counts) and per-bar weights (`bars`).
  * v3: equipment split (specific machines, Smith, EZ/hex bar, ...) and more exercise ids. v2: profile.equipment, LoggedSession.lightDay.
  */
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 /** Equipment for a profile; older profiles without one get commercial-gym defaults. */
 export function getEquipment(profile: Pick<Profile, 'equipment'> | null | undefined): EquipmentProfile {
@@ -19,7 +21,11 @@ export const APP_ID = 'liftcycle';
 export interface StoredProfile extends Profile {
   updatedAt: string;
   disclaimerAcceptedAt: string;
-  /** Run schedule and program position (runs per week, run and lifting weekdays, skip/repeat cursor). Optional: absent means the defaults. Travels with the profile in backups, so no schema change. */
+  /**
+   * Run schedule (runs per week, run and lifting weekdays). Optional: absent means the defaults. Travels with the
+   * profile in backups. Its `cursor` (skip/repeat) moved to the Couch-to-5K cardio cycle in v6 and is only read
+   * when there is no cycle yet (older data).
+   */
   runPlan?: RunPlan;
 }
 
@@ -41,6 +47,8 @@ export interface Snapshot {
   reviews: Review[];
   /** Run logs (schema v5). Optional so older callers and files without runs still work; absent means none. */
   runs?: RunLog[];
+  /** Cardio cycles (schema v6). Optional like `runs`; absent means none. */
+  cardioCycles?: CardioCycle[];
 }
 
 export interface BackupFile extends Snapshot {
@@ -74,9 +82,9 @@ export function parseBackup(text: string): BackupFile {
   if (!isArr(d.mesocycles) || !isArr(d.logs) || !isArr(d.lifts) || !isArr(d.reviews)) {
     throw new BackupError('The backup is incomplete or damaged.');
   }
-  if (d.runs !== undefined && !isArr(d.runs)) throw new BackupError('The backup is incomplete or damaged.');
+  if ((d.runs !== undefined && !isArr(d.runs)) || (d.cardioCycles !== undefined && !isArr(d.cardioCycles))) throw new BackupError('The backup is incomplete or damaged.');
   if (!d.mesocycles!.every(hasId('id')) || !d.logs!.every(hasId('id')) || !d.reviews!.every(hasId('id')) || !d.lifts!.every(hasId('exerciseId'))
-    || !(d.runs ?? []).every(isRunLog)) {
+    || !(d.runs ?? []).every(isRunLog) || !(d.cardioCycles ?? []).every(isCardioCycle)) {
     throw new BackupError('The backup contains damaged records.');
   }
   return sanitiseBackup(upgradeBackup(d as BackupFile));
@@ -90,7 +98,16 @@ function isRunLog(x: unknown): x is RunLog {
   const st = r.structure;
   return typeof r.date === 'string' && isNum(r.durationSecs) && typeof r.updatedAt === 'string'
     && (RUN_SOURCES as readonly string[]).includes(r.source as string)
-    && !!st && isNum(st.warmup) && isNum(st.cooldown) && isArr(st.blocks);
+    && !!st && isNum(st.warmup) && isNum(st.cooldown) && isArr(st.blocks)
+    && (r.modality === undefined || (CARDIO_MODALITIES as readonly string[]).includes(r.modality));
+}
+
+/** A cardio cycle has an id, a status, its sessions (each with an id) and timestamps. */
+function isCardioCycle(x: unknown): x is CardioCycle {
+  if (!hasId('id')(x)) return false;
+  const c = x as Partial<CardioCycle>;
+  return typeof c.status === 'string' && typeof c.updatedAt === 'string' && typeof c.createdAt === 'string'
+    && isArr(c.sessions) && c.sessions!.every(hasId('id')) && (c.retired === undefined || (isArr(c.retired) && c.retired.every(hasId('id'))));
 }
 
 /** v1 logs predate `lightDay`: a readiness of 2 or less (outside a deload) was a light day. */
@@ -144,7 +161,13 @@ function upgradeBackup(file: BackupFile): BackupFile {
     // v4 -> v5: run logs were added; an older file has none.
     f = { ...f, schemaVersion: 5, runs: f.runs ?? [] };
   }
-  return { ...f, runs: f.runs ?? [] };
+  if (f.schemaVersion < 6) {
+    // v5 -> v6: Couch-to-5K state moves into the fixed-id cardio cycle; program runs point at its sessions.
+    // Same function as the Dexie upgrade, so a file and a device migrate to identical records.
+    const m = migrateLegacyCardio({ runs: f.runs ?? [], cardioCycles: f.cardioCycles ?? [], runPlan: f.profile?.runPlan, profileCreatedAt: f.profile?.createdAt });
+    f = { ...f, schemaVersion: 6, runs: m.runs, cardioCycles: m.cardioCycles };
+  }
+  return { ...f, runs: f.runs ?? [], cardioCycles: f.cardioCycles ?? [] };
 }
 
 export interface MergeSummary {
@@ -177,12 +200,12 @@ function mergeBy<T extends { updatedAt: string }>(local: T[], incoming: T[], key
  * cycle). Replay looks sessions up there, so no device's logs are skipped. A cycle with nothing to add
  * is returned unchanged, so merging stays idempotent.
  */
-function unionRetired(merged: Mesocycle[], all: Mesocycle[]): Mesocycle[] {
+function unionRetired<S extends { id: string }, C extends { id: string; sessions: S[]; retired?: S[] }>(merged: C[], all: C[]): C[] {
   return merged.map((m) => {
     const copies = all.filter((x) => x.id === m.id && x !== m);
     if (!copies.length) return m;
     const have = new Set([...m.sessions, ...(m.retired ?? [])].map((s) => s.id));
-    const extra: PlannedSession[] = [];
+    const extra: S[] = [];
     for (const c of copies) for (const s of [...c.sessions, ...(c.retired ?? [])]) {
       if (!have.has(s.id)) { have.add(s.id); extra.push(s); }
     }
@@ -203,20 +226,30 @@ export function mergeSnapshots(local: Snapshot, incoming: Snapshot): { result: S
   const reviews = mergeBy(local.reviews, incoming.reviews, (r) => r.id, summary);
   // Runs: union by id, newest wins. They are separate from lifting logs, so replay below never sees them.
   const runs = mergeBy(local.runs ?? [], incoming.runs ?? [], (r) => r.id, summary);
+  // Cardio cycles: same rules as lifting cycles (newest wins, union of retired sessions, one active).
+  // Cardio progression state is never stored or merged: it is recomputed from the merged logs.
+  const localCardio = local.cardioCycles ?? [];
+  const incomingCardio = incoming.cardioCycles ?? [];
+  const cardioCycles = keepOneActive(unionRetired(mergeBy(localCardio, incomingCardio, (c) => c.id, summary), [...localCardio, ...incomingCardio]), summary);
 
-  const active = mesocycles.filter((m) => m.status === 'active').sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
-  const fixed = mesocycles.map((m) => {
+  const fixed = keepOneActive(mesocycles, summary);
+
+  let profile = local.profile;
+  if (incoming.profile && (!profile || incoming.profile.updatedAt > profile.updatedAt)) profile = incoming.profile;
+
+  return { result: { profile, mesocycles: fixed, logs, lifts: replayLiftStates(lifts, logs, fixed, profile), reviews, runs, cardioCycles }, summary };
+}
+
+/** Only one cycle may be active: the most recently created stays active, the others are archived. */
+function keepOneActive<C extends { id: string; status: string; createdAt: string }>(cycles: C[], summary: MergeSummary): C[] {
+  const active = cycles.filter((m) => m.status === 'active').sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  return cycles.map((m) => {
     if (m.status === 'active' && active.length > 1 && m.id !== active[0].id) {
       summary.archivedPlans++;
       return { ...m, status: 'archived' as const };
     }
     return m;
   });
-
-  let profile = local.profile;
-  if (incoming.profile && (!profile || incoming.profile.updatedAt > profile.updatedAt)) profile = incoming.profile;
-
-  return { result: { profile, mesocycles: fixed, logs, lifts: replayLiftStates(lifts, logs, fixed, profile), reviews, runs }, summary };
 }
 
 const MONTH_MS = 30.44 * 24 * 3600 * 1000;
@@ -275,13 +308,21 @@ export function logsToCsv(logs: LoggedSession[]): string {
 
 const csvText = (s: string | undefined) => (s ? `"${s.replace(/"/g, '""')}"` : '');
 
-/** CSV of all run logs (a separate file from the lifting sets: the columns differ). */
+const flag = (b: boolean | undefined) => (b === undefined ? '' : b ? 1 : 0);
+
+/**
+ * CSV of all cardio logs (a separate file from the lifting sets: the columns differ). The v5 columns come first,
+ * unchanged; v6 columns are appended. Intervals are only written for runs (walks and rides have none).
+ */
 export function runsToCsv(runs: RunLog[]): string {
-  const rows = ['date,program_week,program_run,warmup_s,intervals,cooldown_s,duration_s,distance_km,rpe,source,notes'];
+  const rows = ['date,program_week,program_run,warmup_s,intervals,cooldown_s,duration_s,distance_km,rpe,source,notes,'
+    + 'modality,incline_pct,session_type,cycle_id,planned_session_id,stopped_early,pain,avg_hr'];
   for (const r of [...runs].sort((a, b) => (a.date < b.date ? -1 : 1))) {
-    const intervals = r.structure.blocks.map((b) => `${b.reps}x(${b.run}s run+${b.walk}s walk)`).join(' ');
-    rows.push([r.date, r.planned?.week ?? '', r.planned?.run ?? '', r.structure.warmup, intervals, r.structure.cooldown, r.durationSecs,
-      r.distanceKm ?? '', r.rpe ?? '', r.source, csvText(r.notes)].join(','));
+    const run = (r.modality ?? 'run') === 'run';
+    const intervals = run ? r.structure.blocks.map((b) => `${b.reps}x(${b.run}s run+${b.walk}s walk)`).join(' ') : '';
+    rows.push([r.date, r.planned?.week ?? '', r.planned?.run ?? '', run ? r.structure.warmup : '', intervals, run ? r.structure.cooldown : '', r.durationSecs,
+      r.distanceKm ?? '', r.rpe ?? '', r.source, csvText(r.notes),
+      r.modality ?? 'run', r.inclinePct ?? '', r.sessionType ?? '', r.cycleId ?? '', r.plannedSessionId ?? '', flag(r.stoppedEarly), flag(r.pain), r.avgHr ?? ''].join(','));
   }
   return rows.join('\n');
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { assumedLiftDays, liftWeek, resolveRunDays, runNudges } from '../../engine';
+import { assumedLiftDays, isRunLog, liftWeek, resolveRunDays, runNudges } from '../../engine';
 import type { LiftDay, PlannedSession, RunLog, RunNudge, RunPlan, RunProgramRef } from '../../engine';
 import { getActiveMeso, getLogs, getProfile, getRunPlan, listRuns, nextPlannedSession, nextRun } from '../../data/app';
 import { db } from '../../data/instance';
@@ -36,7 +36,7 @@ export async function loadRunPlan(): Promise<RunPlanState> {
   const runDays = resolveRunDays(plan, lifts);
   return {
     plan, runs, next, sessions, liftWeekNo, liftDays, liftDaysAssumed, lifts, runDays, nudges: runNudges(runDays, lifts),
-    today: localDay(new Date()), runDates: runs.map((r) => localDay(r.date)),
+    today: localDay(new Date()), runDates: runs.filter(isRunLog).map((r) => localDay(r.date)), // walks and rides don't fill a run day
   };
 }
 

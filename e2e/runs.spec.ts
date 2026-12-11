@@ -3,7 +3,7 @@ import type { Locator, Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import path from 'node:path';
 
-// Runs (Couch-to-5K): log Wednesday's run, then Saturday's week 1 run 2 on the timer.
+// Cardio tab (Couch-to-5K): log Wednesday's run and Thursday's incline walk, then Saturday's week 1 run 2 on the timer.
 // The browser clock is faked, so minutes pass instantly and the timestamp-based timer can be checked.
 const OUT = path.resolve('design/screens-v3');
 const violations: string[] = [];
@@ -47,12 +47,13 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(card).toContainText('Week 1 · Run 1');
     await expect(card).toContainText("38 min · 4 × (5' run + 2' walk)");
 
-    // Runs tab, then log Wednesday's run after the fact.
-    await page.getByRole('link', { name: 'Runs' }).click();
-    await expect(page.getByRole('heading', { name: 'Runs', exact: true })).toBeVisible();
+    // Cardio tab, then log Wednesday's run after the fact.
+    await page.getByRole('link', { name: 'Cardio' }).click();
+    await expect(page.getByRole('heading', { name: 'Cardio', exact: true })).toBeVisible();
     await shot(page, '60-runs-empty', theme);
-    await btn(page, 'Log a past run').click();
+    await btn(page, 'Log a cardio session').click();
     const form = page.getByRole('dialog');
+    await expect(form.getByRole('group', { name: 'Cardio type' }).getByRole('button', { name: 'Running' })).toHaveAttribute('aria-pressed', 'true');
     await form.getByLabel('Date').fill('2026-12-09');
     await expect(form.getByRole('group', { name: 'Program week' }).getByRole('button', { name: 'Week 1' })).toHaveAttribute('aria-pressed', 'true');
     await expect(form.getByTestId('program-source')).toContainText('your own plan');
@@ -63,13 +64,30 @@ for (const theme of ['light', 'dark'] as const) {
     await form.getByRole('button', { name: 'Edit', exact: true }).click();
     await expect(form.getByTestId('interval-editor')).toBeVisible();
     await expect(form.getByRole('button', { name: /Repeats, interval 1: 4 times/ })).toBeVisible();
-    await form.getByRole('button', { name: 'Save run' }).click();
-    await expect(page.getByText('Run logged')).toBeVisible();
-    await expect(page.getByText('Run logged')).toBeHidden({ timeout: 10_000 });
+    await form.getByRole('button', { name: 'Save session' }).click();
+    await expect(page.getByText('Session logged')).toBeVisible();
+    await expect(page.getByText('Session logged')).toBeHidden({ timeout: 10_000 });
     const history = page.getByTestId('run-history');
     await expect(history.getByRole('listitem')).toHaveCount(1);
     await expect(history).toContainText('9 Dec 2026');
     await expect(history).toContainText('4.1 km · RPE 7');
+    await expect(page.getByRole('region', { name: 'Next run' })).toContainText('Week 1 · Run 2');
+
+    // Thursday's incline walk: no program or intervals, an incline instead. It never moves the program.
+    await btn(page, 'Log a cardio session').click();
+    await form.getByRole('group', { name: 'Cardio type' }).getByRole('button', { name: 'Incline walk' }).click();
+    await expect(form.getByText('Part of Couch-to-5K')).toBeHidden();
+    await form.getByLabel('Date').fill('2026-12-10');
+    await form.getByLabel('Incline (optional)').fill('12');
+    await form.getByLabel('Distance (optional)').fill('2.6');
+    await form.getByRole('button', { name: 'RPE 5' }).click();
+    await shot(page, '61b-cardio-log-walk', theme, false);
+    await form.getByRole('button', { name: 'Save session' }).click();
+    await expect(page.getByText('Session logged')).toBeVisible();
+    await expect(page.getByText('Session logged')).toBeHidden({ timeout: 10_000 });
+    await expect(history.getByRole('listitem')).toHaveCount(2);
+    await expect(history.getByRole('listitem').first()).toContainText('Incline walk');
+    await expect(history.getByRole('listitem').first()).toContainText('10 Dec 2026 · 12% incline');
     await expect(page.getByRole('region', { name: 'Next run' })).toContainText('Week 1 · Run 2');
     await shot(page, '62-runs-history', theme);
 
@@ -127,8 +145,8 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByLabel('Notes').fill('Saturday, felt easier');
     await shot(page, '69-run-summary', theme);
     await btn(page, 'Save run').click();
-    await expect(page.getByRole('heading', { name: 'Runs', exact: true })).toBeVisible();
-    await expect(page.getByTestId('run-history').getByRole('listitem')).toHaveCount(2);
+    await expect(page.getByRole('heading', { name: 'Cardio', exact: true })).toBeVisible();
+    await expect(page.getByTestId('run-history').getByRole('listitem')).toHaveCount(3);
     await expect(page.getByRole('region', { name: 'Next run' })).toContainText('Week 1 · Run 3');
 
     expect(errors).toEqual([]);

@@ -3,10 +3,11 @@ import {
   ALL_GROUPS, BACKFILL_SOURCE, backfillCandidates, backfillMarker, blendParams, canDo, currentWeek, gapSessions, matchBackfill, weekStartIso, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
   missingFor, suggestedPriorities, weekVolume, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, substitute, swapPlanned, updateLiftState,
   advanceRun, nextProgramRun, normaliseRunPlan, repeatWeekRef, structureError,
+  buildC25kCycle, CARDIO_MODALITIES, continuousStructure, LEGACY_C25K_CYCLE_ID, linkToCycle,
 } from '../engine';
 import type {
   CycleChange, Equipment, EquipmentProfile, Goals, LiftState, MuscleGroup, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
-  BackfillMatch, RunClock, RunLog, RunPlan, RunProgramRef, RunStructure, Track, Weakness,
+  BackfillMatch, CardioCycle, RunClock, RunLog, RunPlan, RunProgramRef, RunStructure, Track, Weakness,
 } from '../engine';
 import { getEquipment, mergeSnapshots, replayLiftStates } from './backup';
 import type { MergeSummary, Review, StoredProfile } from './backup';
@@ -725,9 +726,9 @@ export async function backfillOffer(db: LiftCycleDB, now: string): Promise<{ gap
   return { gaps, workouts: backfillCandidates(all, meso, weekStartIso(meso, logs, now), now).length };
 }
 
-// ---- Runs (Couch-to-5K). Stored in their own table and never read by any lifting code path. ----
+// ---- Cardio (runs, incline walks, rides; Couch-to-5K). Stored in their own tables and never read by any lifting code path. ----
 
-/** All run logs, newest first. */
+/** All cardio logs (every modality), newest first. */
 export async function listRuns(db: LiftCycleDB): Promise<RunLog[]> {
   return (await db.runs.toArray()).sort((a, b) => (a.date === b.date ? (a.id < b.id ? 1 : -1) : a.date < b.date ? 1 : -1));
 }
@@ -737,17 +738,54 @@ export async function nextRun(db: LiftCycleDB): Promise<RunProgramRef> {
   return nextProgramRun(await db.runs.toArray(), (await getRunPlan(db)).cursor);
 }
 
-/** The run schedule and program position (defaults when never set). */
-export async function getRunPlan(db: LiftCycleDB): Promise<RunPlan> {
-  return normaliseRunPlan((await getProfile(db))?.runPlan);
+/** The Couch-to-5K cardio cycle (fixed id), or null before the user has any Couch-to-5K state. */
+export async function getC25kCycle(db: LiftCycleDB): Promise<CardioCycle | null> {
+  return (await db.cardioCycles.get(LEGACY_C25K_CYCLE_ID)) ?? null;
 }
 
-/** Save the run schedule (stored on the profile, so backups carry it). Returns null before onboarding. */
+/** All cardio cycles. */
+export async function listCardioCycles(db: LiftCycleDB): Promise<CardioCycle[]> {
+  return db.cardioCycles.toArray();
+}
+
+/** The Couch-to-5K cycle, created on first use (a first program run or a skip) with the profile's old cursor, if any. */
+async function ensureC25kCycle(db: LiftCycleDB, now: string): Promise<CardioCycle> {
+  const have = await getC25kCycle(db);
+  if (have) return have;
+  const cycle = buildC25kCycle({ at: now, cursor: (await getProfile(db))?.runPlan?.cursor });
+  await db.cardioCycles.put(cycle);
+  return cycle;
+}
+
+/**
+ * The run schedule and program position (defaults when never set). The schedule lives on the profile; the
+ * skip/repeat cursor on the Couch-to-5K cycle (v6), falling back to the profile's `runPlan.cursor` before it exists.
+ */
+export async function getRunPlan(db: LiftCycleDB): Promise<RunPlan> {
+  const [profile, cycle] = await Promise.all([getProfile(db), getC25kCycle(db)]);
+  const plan = normaliseRunPlan(profile?.runPlan);
+  if (!cycle) return plan;
+  const { cursor: _old, ...schedule } = plan;
+  return cycle.cursor ? { ...schedule, cursor: cycle.cursor } : schedule;
+}
+
+/**
+ * Save the run schedule (on the profile, so backups carry it) and the cursor (on the Couch-to-5K cycle; written only
+ * when it changes, so editing the schedule never bumps the cycle). Returns null before onboarding.
+ */
 export async function saveRunPlan(db: LiftCycleDB, plan: RunPlan, now: string): Promise<RunPlan | null> {
   const p = await getProfile(db);
   if (!p) return null;
   const runPlan = normaliseRunPlan(plan);
-  await db.kv.put({ key: 'profile', value: { ...p, runPlan, updatedAt: now } });
+  const { cursor, ...schedule } = runPlan;
+  const cycle = cursor ? await ensureC25kCycle(db, now) : await getC25kCycle(db);
+  if (cycle && JSON.stringify(cycle.cursor ?? null) !== JSON.stringify(cursor ?? null)) {
+    const next: CardioCycle = { ...cycle, updatedAt: now };
+    if (cursor) next.cursor = cursor; else delete next.cursor;
+    await db.cardioCycles.put(next);
+  }
+  // The profile keeps only the schedule once the cycle holds the cursor.
+  await db.kv.put({ key: 'profile', value: { ...p, runPlan: cycle ? schedule : runPlan, updatedAt: now } });
   return runPlan;
 }
 
@@ -766,17 +804,33 @@ export const repeatRunWeek = (db: LiftCycleDB, now: string) => moveRunCursor(db,
 
 export type RunSaveResult = { ok: true; run: RunLog } | { ok: false; message: string };
 
-/** Validate and save (insert or update) a run log. `updatedAt` is set to `now` so merges keep the newest edit. */
-export async function saveRun(db: LiftCycleDB, run: Omit<RunLog, 'updatedAt'>, now: string): Promise<RunSaveResult> {
-  const err = structureError(run.structure);
-  if (err) return { ok: false, message: err };
-  if (!Number.isFinite(run.durationSecs) || run.durationSecs <= 0 || run.durationSecs > 24 * 3600) return { ok: false, message: 'Enter how long the run took.' };
+/**
+ * Validate and save (insert or update) a cardio log. `updatedAt` is set to `now` so merges keep the newest edit.
+ * Runs keep their interval structure; a program run is linked to its Couch-to-5K cycle session. Incline walks and
+ * rides get one continuous block of their duration and never carry a program run.
+ */
+export async function saveRun(db: LiftCycleDB, input: Omit<RunLog, 'updatedAt'>, now: string): Promise<RunSaveResult> {
+  if (input.modality !== undefined && !(CARDIO_MODALITIES as readonly string[]).includes(input.modality)) return { ok: false, message: 'Pick running, incline walk or cycling.' };
+  const running = (input.modality ?? 'run') === 'run';
+  let run = input;
+  if (running) {
+    const err = structureError(run.structure);
+    if (err) return { ok: false, message: err };
+  }
+  if (!Number.isFinite(run.durationSecs) || run.durationSecs <= 0 || run.durationSecs > 24 * 3600) return { ok: false, message: running ? 'Enter how long the run took.' : 'Enter how long the session took.' };
+  if (!running) {
+    const { planned: _p, mixed: _m, ...rest } = run;
+    run = { ...rest, structure: continuousStructure(run.durationSecs) };
+  }
+  if (run.modality !== 'incline-walk' && run.inclinePct !== undefined) { const { inclinePct: _i, ...rest } = run; run = rest; }
+  if (run.inclinePct !== undefined && !(Number.isFinite(run.inclinePct) && run.inclinePct >= 0 && run.inclinePct <= 40)) return { ok: false, message: 'Incline is from 0 to 40%.' };
   if (run.distanceKm !== undefined && !(run.distanceKm > 0 && run.distanceKm < 200)) return { ok: false, message: 'Distance must be more than 0 km.' };
   if (run.rpe !== undefined && !(Number.isInteger(run.rpe) && run.rpe >= 1 && run.rpe <= 10)) return { ok: false, message: 'Effort (RPE) is from 1 to 10.' };
   if (Number.isNaN(Date.parse(run.date))) return { ok: false, message: 'Pick a date.' };
   const notes = run.notes?.trim() || undefined;
-  const saved: RunLog = { ...run, notes, updatedAt: now };
+  let saved: RunLog = { ...run, notes, updatedAt: now };
   if (notes === undefined) delete saved.notes;
+  saved = linkToCycle(saved, saved.planned && running ? await ensureC25kCycle(db, now) : null);
   await db.runs.put(saved);
   return { ok: true, run: saved };
 }

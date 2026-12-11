@@ -126,10 +126,10 @@ describe('run stats', () => {
   it('buckets weekly time, distance and count, oldest first, with empty weeks as zero', () => {
     const s = runStats([run('a', '2026-12-08T06:00:00.000Z'), run('b', '2026-12-10T06:00:00.000Z', { distanceKm: undefined, durationSecs: 600 }), run('c', '2026-12-15T06:00:00.000Z', { distanceKm: 3.5 })], dayOf, '2026-12-16', 4);
     expect(s.weeks.map((w) => w.start)).toEqual(['2026-11-23', '2026-11-30', '2026-12-07', '2026-12-14']);
-    expect(s.weeks.map((w) => w.runs)).toEqual([0, 0, 2, 1]);
+    expect(s.weeks.map((w) => w.sessions)).toEqual([0, 0, 2, 1]);
     expect(s.weeks[2]).toMatchObject({ secs: 38 * 60 + 600, km: 4 });
     expect(s.weeks[3]).toMatchObject({ secs: 38 * 60, km: 3.5 });
-    expect(s.totalRuns).toBe(3);
+    expect(s.totalSessions).toBe(3);
     expect(s.totalKm).toBe(7.5);
   });
 

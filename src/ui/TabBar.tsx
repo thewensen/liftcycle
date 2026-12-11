@@ -5,7 +5,7 @@ export type Tab = 'today' | 'cycle' | 'runs' | 'progress' | 'settings';
 const TABS: { id: Tab; label: string; Icon: typeof CalendarDays }[] = [
   { id: 'today', label: 'Today', Icon: CalendarDays },
   { id: 'cycle', label: 'Cycle', Icon: RefreshCw },
-  { id: 'runs', label: 'Runs', Icon: Footprints },
+  { id: 'runs', label: 'Cardio', Icon: Footprints },
   { id: 'progress', label: 'Progress', Icon: LineChart },
   { id: 'settings', label: 'Settings', Icon: Settings },
 ];
