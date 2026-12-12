@@ -7,7 +7,7 @@ import { useRunPlan } from './runs/useRunPlan';
 const ORDER = [1, 2, 3, 4, 5, 6, 0];
 const list = (days: number[]) => [...days].sort((a, b) => monFirst(a) - monFirst(b)).map((d) => WEEKDAY_SHORT[d]).join(', ');
 
-/** The weekdays you lift on. The one place they are set; the week calendar places cardio around them. Saved on the run schedule. */
+/** The weekdays you lift on (Plan settings). The week calendar places cardio around them. Saved on the run schedule. */
 export function LiftDays({ onSaved }: { onSaved?: () => void }) {
   const toast = useToast();
   const { state, reload } = useRunPlan();

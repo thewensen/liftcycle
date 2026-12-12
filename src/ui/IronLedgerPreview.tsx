@@ -31,7 +31,7 @@ export function IronLedgerPreview({ p, counts, runCounts }: {
         {other > 0 && <li className="row between" style={{ minHeight: 40 }} data-testid="il-other-cardio"><span>Incline walks and rides</span><b>{other} · {p.otherCardio.minutes} min</b></li>}
       </ul>
       {p.runs.count > 0 && <p className="muted small mt8">Runs import as run logs, kept apart from your lifting. {p.runs.fromRunDocs} from run logs, {p.runs.fromCardio} from running cardio. They don't move your Couch-to-5K week.</p>}
-      {other > 0 && <p className="muted small mt8">{p.otherCardio.inclineWalks} incline walk{p.otherCardio.inclineWalks === 1 ? '' : 's'} and {p.otherCardio.rides} ride{p.otherCardio.rides === 1 ? '' : 's'} import as cardio logs on the Cardio tab, kept apart from your lifting.</p>}
+      {other > 0 && <p className="muted small mt8">{p.otherCardio.inclineWalks} incline walk{p.otherCardio.inclineWalks === 1 ? '' : 's'} and {p.otherCardio.rides} ride{p.otherCardio.rides === 1 ? '' : 's'} import as cardio logs (Progress, Cardio), kept apart from your lifting.</p>}
       {p.mapped.length > 0 && (
         <details className="mt12">
           <summary className="link">{p.mapped.length} exercise{p.mapped.length > 1 ? 's' : ''} matched</summary>

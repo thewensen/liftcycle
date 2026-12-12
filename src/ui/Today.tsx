@@ -20,7 +20,8 @@ import { useStoredInAccount } from './account/storedIn';
 import { TrimNotice } from './TrimNotice';
 import { StalePlanNotice } from './RebuildSheet';
 import { useCardioWeek, WeekCalendarCard } from './runs/WeekCalendar';
-import { NextRunCard, logTitle } from './runs/Runs';
+import { logTitle } from './runs/CardioLog';
+import { NextRunCard } from './runs/Runs';
 import { MODALITY_NOUN, sessionLabel } from './runs/cardioCopy';
 import { WEEKDAY_SHORT } from '../engine';
 import type { RunDraft } from '../data/app';
@@ -199,8 +200,8 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
     ].filter(Boolean).join(' and ')}`
     : `Day ${session.day} · ${name}`;
 
-  const doneCard = (key: string, icon: ReactNode, title: string, detail: string) => (
-    <Card key={key} className="mt12 session-card done" aria-label={`${title}, done`}>
+  const doneCard = (key: string, kind: string, icon: ReactNode, title: string, detail: string) => (
+    <Card key={key} className="mt12 session-card done" aria-label={`${kind}, done`}>
       <div className="row">
         <span className="run-ic" aria-hidden>{icon}</span>
         <div className="grow"><p className="eyebrow">Done today</p><h2 className="num">{title}</h2><p className="muted small num">{detail}</p></div>
@@ -211,7 +212,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
   const loggedSession = meso.sessions.find((x) => x.id === loggedToday[0]?.plannedSessionId);
 
   const liftCard = liftDone
-    ? doneCard('lift-done', <Dumbbell size={22} />, loggedSession ? sessionName(loggedSession) : 'Lifting', `${loggedToday.reduce((a, l) => a + l.sets.filter((x) => !x.warmup).length, 0)} sets logged`)
+    ? doneCard('lift-done', 'Lifting', <Dumbbell size={22} />, loggedSession ? sessionName(loggedSession) : 'Lifting', `${loggedToday.reduce((a, l) => a + l.sets.filter((x) => !x.warmup).length, 0)} sets logged`)
     : (
       <Card key="lift" className="mt12 session-card" aria-label="Lifting session" data-testid="lift-card">
         <div className="row" style={{ alignItems: 'flex-start' }}>
@@ -269,7 +270,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
       </Card>
     );
   const runCard = cardioDone.length > 0 && !cardioPending
-    ? doneCard('run-done', <Footprints size={22} />, logTitle(cardioDone[cardioDone.length - 1]), `${cardioDone.length} cardio session${cardioDone.length > 1 ? 's' : ''} logged`)
+    ? doneCard('run-done', 'Cardio', <Footprints size={22} />, logTitle(cardioDone[cardioDone.length - 1]), `${cardioDone.length} cardio session${cardioDone.length > 1 ? 's' : ''} logged`)
     : (onRun ? <NextRunCard key="run" onOpen={onRun} compact={allDone} /> : null);
   const cards = runFirst ? [runCard, liftCard] : [liftCard, runCard];
 

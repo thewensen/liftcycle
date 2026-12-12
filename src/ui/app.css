@@ -442,3 +442,9 @@ textarea.text-input { min-height: 88px; padding: 12px 14px; resize: vertical; }
 .link.inline { display: inline; min-height: 44px; padding: 0; white-space: normal; text-decoration: underline; }
 .plain-list { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
 .break { overflow-wrap: anywhere; }
+
+/* Plan: the two tracks */
+.section-title { display: flex; align-items: center; gap: 8px; margin: 0; }
+.section-title + .notice, .section-title + div { margin-top: 12px; }
+.trk.lift { color: var(--accent); } .trk.cardio { color: var(--light); }
+.scroll-anchor { scroll-margin-top: 16px; margin-top: 8px; }

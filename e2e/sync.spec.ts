@@ -18,7 +18,7 @@ async function newDevice(browser: Browser, cloud: Cloud, scheme: 'light' | 'dark
   return { ctx, page };
 }
 
-/** Onboard, sign up, upload. Ends on Settings, Account (beta), synced. */
+/** Onboard, sign up, upload. Ends on Settings, Account, synced. */
 async function uploaded(page: Page, seed = false) {
   await onboard(page);
   if (seed) await importSeed(page);
@@ -45,7 +45,7 @@ async function importSeed(page: Page) {
 async function setUnits(page: Page, units: 'kg' | 'lb') {
   await btn(page, 'Back to settings').click();
   await page.getByRole('group', { name: 'Units' }).getByRole('button', { name: units, exact: true }).click();
-  await btn(page, /Account \(beta\)/).click();
+  await btn(page, /^Account/).click();
 }
 
 type IdbOp = { op: 'countLogs' } | { op: 'dropLogs'; n: number } | { op: 'addCardio' } | { op: 'hasSyncState' };
@@ -165,8 +165,8 @@ test('sync: a second phone downloads the data', async ({ browser }) => {
   // Straight into the app, no onboarding.
   await expect(btn(b.page, 'Get started')).toHaveCount(0);
   await expect(b.page.getByRole('link', { name: /Settings/ })).toBeVisible();
-  await b.page.getByRole('link', { name: /Cycle/ }).click();
-  await expect(b.page.getByRole('heading', { name: /Cycle|Week|Mesocycle/ }).first()).toBeVisible();
+  await b.page.getByRole('link', { name: 'Plan', exact: true }).click();
+  await expect(b.page.getByRole('heading', { name: 'Plan', exact: true })).toBeVisible();
   await openAccount(b.page);
   await expect(syncStatus(b.page)).toContainText('Synced');
   await expect(b.page.getByText('Pending changes: 0')).toBeVisible();
@@ -203,7 +203,7 @@ test('sync: a server without migration 0002 says so, never loops, and recovers a
   await openAccount(page);
   await signUp(page);
   await btn(page.getByRole('dialog', { name: 'Upload your data to your account' }), 'Upload my data').click();
-  const msg = 'Your cloud setup is out of date (a migration is needed)';
+  const msg = 'Syncing needs a server update';
   await expect(syncStatus(page)).toHaveText(msg);
   await expect(page.getByRole('alert').filter({ hasText: msg })).toBeVisible();
   expect(cloud.count('profile')).toBe(1); // everything else still went up
@@ -314,7 +314,7 @@ test('sync: delete account forgets the sync state and keeps the data, with the c
   const cloud = new Cloud();
   const { ctx, page } = await newDevice(browser, cloud);
   await uploaded(page);
-  await btn(page, 'Delete account (beta)').click();
+  await btn(page, 'Delete account').click();
   const del = page.getByRole('dialog', { name: /Delete your account/ });
   await expect(del).toContainText('training data stored in your account');
   await expect(del).toContainText('Your training data on this phone is kept.');

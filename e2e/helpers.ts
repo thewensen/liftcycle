@@ -36,14 +36,14 @@ export async function bothThemes(page: Page, fn: (theme: 'light' | 'dark') => Pr
 
 export async function openAccount(page: Page) {
   await page.getByRole('link', { name: /Settings/ }).click();
-  const row = btn(page, /Account \(beta\)/);
-  const heading = page.getByRole('heading', { name: 'Account (beta)' });
+  const row = btn(page, /^Account/);
+  const heading = page.getByRole('heading', { name: 'Account', exact: true });
   await expect(row.or(heading)).toBeVisible();
   if (await row.isVisible()) await row.click();
-  await expect(page.getByRole('heading', { name: 'Account (beta)' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Account', exact: true })).toBeVisible();
 }
 
-/** Create an account from Settings, Account (beta). Leaves the first-sync sheet open. */
+/** Create an account from Settings, Account. Leaves the first-sync sheet open. */
 export async function signUp(page: Page, email = 'lifter@example.com') {
   await btn(page, 'Create account').click();
   const d = page.getByRole('dialog', { name: 'Create account' });

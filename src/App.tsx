@@ -10,11 +10,10 @@ import type { Settings as AppSettings } from './data/db';
 import { db } from './data/instance';
 import { ToastProvider } from './ui/components';
 import { A2hsPrompt } from './ui/a2hs/A2hsPrompt';
-import { Cycle } from './ui/Cycle';
 import { Onboarding } from './ui/onboarding/Onboarding';
+import { Plan } from './ui/Plan';
 import { Progress } from './ui/Progress';
 import { Review } from './ui/Review';
-import { Runs } from './ui/runs/Runs';
 import { RunScreen } from './ui/runs/RunScreen';
 import { Session } from './ui/session/Session';
 import { Summary } from './ui/session/Summary';
@@ -24,6 +23,8 @@ import type { Draft } from './ui/session/draft';
 import { openPlateSettings, Settings } from './ui/Settings';
 import { TabBar } from './ui/TabBar';
 import type { Tab } from './ui/TabBar';
+import { parseRoute } from './ui/routes';
+import type { Route } from './ui/routes';
 import { Today } from './ui/Today';
 import { UnitsContext, unitsApi } from './ui/util';
 
@@ -31,10 +32,11 @@ type View =
   | { kind: 'loading' } | { kind: 'onboarding' } | { kind: 'tab' }
   | { kind: 'session'; draft: Draft } | { kind: 'summary'; data: SummaryData } | { kind: 'review' } | { kind: 'run'; draft: RunDraft };
 
-const TABS: Tab[] = ['today', 'cycle', 'runs', 'progress', 'settings'];
-const tabFromHash = (): Tab => {
-  const t = location.hash.replace(/^#\/?/, '') as Tab;
-  return TABS.includes(t) ? t : 'today';
+const routeFromHash = (): Route => {
+  const r = parseRoute(location.hash);
+  const canonical = `#/${r.tab}${r.sub ? `/${r.sub}` : ''}`;
+  if (/^#\/?(cycle|runs)/.test(location.hash) && location.hash !== canonical) history.replaceState(null, '', canonical);
+  return r;
 };
 
 /** Apply the theme override (System / Light / Dark) to the document. */
@@ -52,7 +54,8 @@ export function applyTheme(theme: AppSettings['theme']) {
 
 export function App() {
   const [view, setView] = useState<View>({ kind: 'loading' });
-  const [tab, setTab] = useState<Tab>(tabFromHash);
+  const [route, setRoute] = useState<Route>(routeFromHash);
+  const tab = route.tab;
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [key, setKey] = useState(0);
@@ -97,14 +100,14 @@ export function App() {
     location.hash = '#/settings';
   }, [acct.recovery]);
   useEffect(() => {
-    const on = () => { setTab(tabFromHash()); setView((v) => (v.kind === 'tab' ? v : v.kind === 'session' || v.kind === 'review' || v.kind === 'run' ? v : { kind: 'tab' })); };
+    const on = () => { setRoute(routeFromHash()); setView((v) => (v.kind === 'tab' ? v : v.kind === 'session' || v.kind === 'review' || v.kind === 'run' ? v : { kind: 'tab' })); };
     addEventListener('hashchange', on);
     return () => removeEventListener('hashchange', on);
   }, []);
-  useEffect(() => { window.scrollTo(0, 0); }, [tab, view.kind]);
+  useEffect(() => { window.scrollTo(0, 0); }, [tab, view.kind, route.sub]);
 
   const units = useMemo(() => unitsApi(settings.units), [settings.units]);
-  const goTab = (t: Tab) => { if (location.hash !== `#/${t}`) location.hash = `/${t}`; setTab(t); setView({ kind: 'tab' }); };
+  const goTab = (t: Tab, sub?: string) => { const h = `#/${t}${sub ? `/${sub}` : ''}`; if (location.hash !== h) location.hash = h.slice(1); setRoute({ tab: t, sub }); setView({ kind: 'tab' }); };
   const openRun = (d: RunDraft) => setView({ kind: 'run', draft: d });
   const resume = draft ? () => setView({ kind: 'session', draft }) : undefined;
 
@@ -122,17 +125,16 @@ export function App() {
     );
   } else if (view.kind === 'summary') body = <Summary data={view.data} onDone={() => { goTab('today'); refresh(); }} />;
   else if (view.kind === 'run') {
-    const toRuns = () => { goTab('runs'); refresh(); };
+    const toRuns = () => { goTab('plan', 'cardio'); refresh(); };
     body = <RunScreen key={view.draft.id} draft={view.draft} settings={settings} onLeave={toRuns} onSaved={toRuns} onDiscarded={toRuns} onSettingsChanged={refresh} />;
   } else if (view.kind === 'review') body = <Review onDone={() => { goTab('today'); refresh(); }} onCancel={() => setView({ kind: 'tab' })} />;
   else {
     body = (
       <>
         {tab === 'today' && <Today key={key} draft={draft} onStart={(d) => setView({ kind: 'session', draft: d })} onReview={() => setView({ kind: 'review' })} onChanged={refresh} onRun={openRun} />}
-        {tab === 'cycle' && <Cycle key={key} onReview={() => setView({ kind: 'review' })} />}
-        {tab === 'runs' && <Runs key={key} onOpen={openRun} />}
-        {tab === 'progress' && <Progress key={key} onGoToday={() => goTab('today')} />}
-        {tab === 'settings' && <Settings key={key} settings={settings} onChanged={refresh} onReview={() => setView({ kind: 'review' })} />}
+        {tab === 'plan' && <Plan key={key} settings={settings} sub={route.sub} focus={route.sub} onChanged={refresh} onReview={() => setView({ kind: 'review' })} onOpenRun={openRun} />}
+        {tab === 'progress' && <Progress key={key} sub={route.sub} onGoToday={() => goTab('today')} />}
+        {tab === 'settings' && <Settings key={key} settings={settings} onChanged={refresh} />}
         <TabBar tab={tab} onResume={resume} />
       </>
     );

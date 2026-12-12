@@ -1,23 +1,39 @@
 import { useEffect, useState } from 'react';
-import { CalendarX, Feather, Info, RefreshCw, Wrench } from 'lucide-react';
+import { CalendarX, Dumbbell, Feather, Info, Settings2 } from 'lucide-react';
 import { getExercise } from '../engine';
 import type { EquipmentProfile, LiftState, LoggedSession, Mesocycle, Prescription } from '../engine';
 import { equipmentSwaps, isPlanStale, getActiveMeso, getLogs, lastLoads, loadEquipment, nextPlannedSession, prescribeCycle, restoreEquipmentSwap, swapForCycle } from '../data/app';
 import type { EquipmentSwap } from '../data/app';
 import { WeeklyVolume } from './PlanExplained';
 import { BackfillNotice, BackfillSheet, useBackfillOffer } from './BackfillSheet';
-import { RebuildSheet, StalePlanNotice } from './RebuildSheet';
+import { StalePlanNotice } from './RebuildSheet';
 import { db } from '../data/instance';
-import { Badge, Button, Card, CadenceRing, cycleRing, Load, EmptyState, ExerciseInfoButton, Notice, openEquipmentSettings, Sheet, Skeleton, useToast } from './components';
+import { Badge, Button, Card, CadenceRing, cycleRing, Load, EmptyState, ExerciseInfoButton, Notice, Sheet, Skeleton, useToast } from './components';
 import { EQUIPMENT_LABEL, LOAD_TYPE_LABEL, MODEL_PLAIN, goalBlend, phaseName, extraRepsNote, setsReps, whyLine } from './copy';
 import { SwapSheet } from './session/SwapSheet';
+import { programName } from './runs/cardioCopy';
+import { CardioSection } from './runs/Runs';
 import { useCardioWeek, WeekCalendarCard } from './runs/WeekCalendar';
+import type { RunDraft } from '../data/app';
+import type { Settings as AppSettings } from '../data/db';
+import { PlanSettings } from './PlanSettings';
+import { PLAN_SETTINGS_HASH } from './routes';
 import { TrimNotice } from './TrimNotice';
 import { dayNames, sessionName } from './dayName';
 import { fmtShort, localDay, useUnits } from './util';
 
-/** Cycle overview (spec 3.4, mockup cycle-overview.html). */
-export function Cycle({ onReview }: { onReview: () => void }) {
+/**
+ * Plan tab: the cycle header, the one week calendar (lifting and cardio), then a Lifting section (weeks and sessions)
+ * and a Cardio section. Plan settings is the sub-screen `#/plan/settings`.
+ */
+export function Plan({ settings, sub, focus, onChanged, onReview, onOpenRun }: {
+  settings: AppSettings; sub?: string; focus?: string; onChanged: () => void; onReview: () => void; onOpenRun: (d: RunDraft) => void;
+}) {
+  if (sub === 'settings') return <PlanSettings settings={settings} onChanged={onChanged} onReview={onReview} onBack={() => { location.hash = '#/plan'; }} />;
+  return <PlanMain focus={focus} onReview={onReview} onOpenRun={onOpenRun} />;
+}
+
+function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: () => void; onOpenRun: (d: RunDraft) => void }) {
   const u = useUnits();
   const toast = useToast();
   const [meso, setMeso] = useState<Mesocycle | null>(null);
@@ -31,9 +47,7 @@ export function Cycle({ onReview }: { onReview: () => void }) {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [detail, setDetail] = useState<string | null>(null);
   const [swap, setSwap] = useState<string | null>(null);
-  const [endEarly, setEndEarly] = useState(false);
   const [eqSwaps, setEqSwaps] = useState<EquipmentSwap[]>([]);
-  const [rebuild, setRebuild] = useState(false);
   const [stale, setStale] = useState(false);
   const [backfill, setBackfill] = useState(false);
   const offer = useBackfillOffer([logs]);
@@ -64,12 +78,24 @@ export function Cycle({ onReview }: { onReview: () => void }) {
   }
   useEffect(() => { load(); }, []);
 
-  if (state === 'loading') return <main className="app"><h1>Your cycle</h1><Skeleton blocks={[180, 72, 72, 72]} /></main>;
+  // Landing on #/plan/cardio (the old Cardio route) brings the Cardio section into view.
+  useEffect(() => {
+    if (focus !== 'cardio' || state !== 'ready') return;
+    document.getElementById('cardio')?.scrollIntoView({ block: 'start' });
+  }, [focus, state]);
+
+  if (state === 'loading') return <main className="app"><h1>Plan</h1><Skeleton blocks={[180, 72, 72, 72]} /></main>;
   if (state === 'error') {
-    return <main className="app"><h1>Your cycle</h1><Notice tone="danger" title="Couldn't load your cycle." action={<Button onClick={load}>Try again</Button>}>Your data is safe on this device.</Notice></main>;
+    return <main className="app"><h1>Plan</h1><Notice tone="danger" title="Couldn't load your plan." action={<Button onClick={load}>Try again</Button>}>Your data is safe on this device.</Notice></main>;
   }
   if (!meso) {
-    return <main className="app"><EmptyState icon={<CalendarX aria-hidden />} title="No active cycle" help="Start a new cycle from your review." action={<Button variant="primary" onClick={onReview}>Start a new cycle</Button>} /></main>;
+    return (
+      <main className="app">
+        <h1>Plan</h1>
+        <EmptyState icon={<CalendarX aria-hidden />} title="No active cycle" help="Start a new cycle from your review." action={<Button variant="primary" onClick={onReview}>Start a new cycle</Button>} />
+        <CardioSection w={calWeek} reloadWeek={reloadCal} onOpen={onOpenRun} />
+      </main>
+    );
   }
 
   const done = new Set(logs.map((l) => l.plannedSessionId));
@@ -84,19 +110,27 @@ export function Cycle({ onReview }: { onReview: () => void }) {
   const detailLift = detail ? lifts[detail] : undefined;
   const detailRx = detail ? weekSessions.flatMap((s) => rx[s.id] ?? []).find((p) => p.exerciseId === detail) : undefined;
   const recent = detail ? logs.filter((l) => l.sets.some((s) => s.exerciseId === detail && !s.warmup)).slice(-3).reverse() : [];
+  const ring = cycleRing(meso, done);
+  const cardioNow = calWeek?.now;
 
   return (
     <main className="app">
-      <p className="eyebrow">Cycle {meso.index} · {goalBlend(meso.goals)}</p>
-      <h1>Your cycle</h1>
+      <div className="row between" style={{ alignItems: 'flex-end' }}>
+        <div>
+          <p className="eyebrow">Cycle {meso.index} · {goalBlend(meso.goals)}</p>
+          <h1>Plan</h1>
+        </div>
+        <a className="btn sm" style={{ whiteSpace: "nowrap", flex: "none" }} href={PLAN_SETTINGS_HASH}><Settings2 size={18} aria-hidden />Plan settings</a>
+      </div>
       <Card hero>
         <div style={{ display: 'flex', justifyContent: 'center' }}>
-          <CadenceRing states={cycleRing(meso, done).states} size={148} stroke={13} center={nowWeek} label={cycleRing(meso, done).label} />
+          <CadenceRing states={ring.states} size={148} stroke={13} center={nowWeek} label={ring.label} />
         </div>
         <div style={{ textAlign: 'center' }}>
           <p className="eyebrow mt8">Week {nowWeek} of {meso.weeks}</p>
           <h2 style={{ marginTop: 2 }}>{next ? `${phaseName(meso, nowWeek)} week` : 'Cycle complete'}</h2>
-          <p className="muted small num">{done.size} of {meso.sessions.length} sessions done</p>
+          <p className="muted small num">{done.size} of {meso.sessions.length} lifting sessions done</p>
+          {cardioNow && <p className="muted small num" data-testid="cardio-position">Cardio: {programName(cardioNow.cycle)}{cardioNow.rx ? ` · week ${cardioNow.rx.week} of ${cardioNow.cycle.weeks}` : ' · complete'}</p>}
         </div>
         <p className="muted small mt12" style={{ textAlign: 'center' }}>{MODEL_PLAIN[meso.model]}</p>
         <div className="weeks num" role="group" aria-label="Weeks" style={{ gridTemplateColumns: `repeat(${meso.weeks}, 1fr)` }}>
@@ -113,21 +147,14 @@ export function Cycle({ onReview }: { onReview: () => void }) {
         </div>
       </Card>
 
-      <Card className="mt12" aria-label="Cycle review" data-testid="cycle-review">
-        {next ? (
-          <div className="row between">
-            <div className="grow"><h3>Cycle review</h3><p className="muted small">Covers your lifting and cardio. Ready when the cycle ends.</p></div>
-            <button type="button" className="link" onClick={() => setEndEarly(true)}>End early</button>
-          </div>
-        ) : (
-          <>
-            <p className="eyebrow">Review ready</p>
-            <h3>Cycle {meso.index} complete</h3>
-            <p className="muted">Your review covers lifting and cardio, and builds a better next cycle.</p>
-            <Button variant="primary" block className="mt12" onClick={onReview}>See your review</Button>
-          </>
-        )}
-      </Card>
+      {!next && (
+        <Card hero className="mt12" aria-label="Review ready" data-testid="cycle-review">
+          <p className="eyebrow">Review ready</p>
+          <h3>Cycle {meso.index} complete</h3>
+          <p className="muted">Your review covers lifting and cardio, and builds a better next cycle.</p>
+          <Button variant="primary" block className="mt12" onClick={onReview}>See your review</Button>
+        </Card>
+      )}
 
       {eqSwaps.filter((s) => s.missing.length > 0).map((s) => (
         <div className="mt12" key={s.from} data-testid="equipment-swap">
@@ -141,71 +168,67 @@ export function Cycle({ onReview }: { onReview: () => void }) {
           </Notice>
         </div>
       ))}
-
-      <div className="row between mt12">
-        <span className="muted small">Plan built for your equipment.</span>
-        <span className="row" style={{ gap: 4 }}>
-          <button type="button" className="link" onClick={() => setRebuild(true)}><RefreshCw size={18} aria-hidden />Rebuild plan</button>
-          <button type="button" className="link" onClick={() => openEquipmentSettings()}><Wrench size={18} aria-hidden />Edit equipment</button>
-        </span>
-      </div>
-      {stale && <StalePlanNotice onRebuild={() => setRebuild(true)} />}
+      {stale && <StalePlanNotice label="Open plan settings" onRebuild={() => { location.hash = PLAN_SETTINGS_HASH; }} />}
       {offer.gaps > 0 && <BackfillNotice days={offer.gaps} onOpen={() => setBackfill(true)} />}
       {backfill && <BackfillSheet onClose={() => setBackfill(false)} onDone={() => { setBackfill(false); load(); }} />}
-      {rebuild && <RebuildSheet onClose={() => setRebuild(false)} onDone={() => { setRebuild(false); load(); }} />}
-
-      <div className="mt12"><WeeklyVolume meso={meso} current={nowWeek} /></div>
-
-      {deloadWeek && next && (
-        <div className="mt12"><Notice tone="light" title={`Deload in week ${deloadWeek}`}>Fewer sets and lighter weights for a week so you recover and come back stronger. Then your end-of-cycle review.</Notice></div>
-      )}
-      {meso.model === 'lp' && <div className="mt12"><Notice tone="info" title="Beginner plan">Add 2.5 kg each session while you hit your reps.</Notice></div>}
-      {calibrating && <div className="mt12"><Notice tone="info" title="Learning your level">Weights firm up after your first sessions.</Notice></div>}
-      {meso.substitutions && Object.keys(meso.substitutions).length > 0 && (
-        <p className="muted small mt12">Swapped for your equipment: {Object.entries(meso.substitutions).map(([a, b]) => `${getExercise(a).name} → ${getExercise(b).name}`).join(', ')}.</p>
-      )}
 
       {calWeek && <WeekCalendarCard w={calWeek} onChanged={reloadCal} names={dayNames(meso.sessions.filter((s) => s.week === nowWeek))} />}
       <TrimNotice deps={[calWeek]} />
 
-      <div className="row between" style={{ margin: '20px 0 8px' }}>
-        <h3>Week {w} plan</h3>
-        {w === deloadWeek && <Badge tone="light" icon={<Feather size={14} aria-hidden />}>Deload</Badge>}
-        {w === peakWeek && <Badge tone="accent">Peak</Badge>}
-      </div>
-      <div className="stack">
-        {weekSessions.map((s) => {
-          const isDone = done.has(s.id);
-          const isNext = next?.id === s.id;
-          const sx = rx[s.id] ?? [];
-          const future = s.week > nowWeek;
-          return (
-            <details key={s.id} className="card day" open={isNext} style={{ padding: 0 }}>
-              <summary>
-                <span className={`dot${isDone ? ' ok' : isNext ? ' next' : ''}`} aria-hidden>{isDone ? '✓' : s.day}</span>
-                <div className="grow">
-                  <b>Day {s.day} · {sessionName(s)}</b>
-                  <div className="muted">{isDone ? 'Done' : isNext ? 'Next up' : 'Upcoming'} · {s.exercises.length} exercises</div>
-                </div>
-              </summary>
-              {sx.map((p) => {
-                const prev = last[p.exerciseId];
-                const diff = prev !== undefined && p.load > 0 ? Math.round((p.load - prev) * 100) / 100 : null;
-                return (
-                  <div key={p.exerciseId} className="exw"><button type="button" className="ex" onClick={() => setDetail(p.exerciseId)} aria-label={`${getExercise(p.exerciseId).name}: details`}>
-                    <div><b>{getExercise(p.exerciseId).name}</b></div>
-                    <div className="num">
-                      <b>{setsReps(p)}</b><br />
-                      {p.load > 0 ? <>{future && <span className="muted small">about </span>}<Load text={u.fmt(p.load)} size="s" /></> : <span className="muted">bodyweight</span>}<br />
-                      {diff !== null && !isDone && (diff > 0 ? <span className="go-text">+{u.num(diff)}</span> : diff < 0 ? <span className="muted">{u.num(diff)}</span> : <span className="muted small">same</span>)}
-                    </div>
-                  </button><ExerciseInfoButton exerciseId={p.exerciseId} name={getExercise(p.exerciseId).name} /></div>
-                );
-              })}
-            </details>
-          );
-        })}
-      </div>
+      <section aria-label="Lifting" data-testid="lifting-section">
+        <p className="eyebrow group-title">Cycle {meso.index} · {done.size} of {meso.sessions.length} sessions</p>
+        <h2 className="section-title"><Dumbbell size={22} className="trk lift" aria-hidden />Lifting</h2>
+        {deloadWeek && next && (
+          <div className="mt12"><Notice tone="light" title={`Deload in week ${deloadWeek}`}>Fewer sets and lighter weights for a week so you recover and come back stronger. Then your end-of-cycle review.</Notice></div>
+        )}
+        {meso.model === 'lp' && <div className="mt12"><Notice tone="info" title="Beginner plan">Add 2.5 kg each session while you hit your reps.</Notice></div>}
+        {calibrating && <div className="mt12"><Notice tone="info" title="Learning your level">Weights firm up after your first sessions.</Notice></div>}
+        {meso.substitutions && Object.keys(meso.substitutions).length > 0 && (
+          <p className="muted small mt12">Swapped for your equipment: {Object.entries(meso.substitutions).map(([a, b]) => `${getExercise(a).name} → ${getExercise(b).name}`).join(', ')}.</p>
+        )}
+
+        <div className="row between" style={{ margin: '20px 0 8px' }}>
+          <h3>Week {w} plan</h3>
+          {w === deloadWeek && <Badge tone="light" icon={<Feather size={14} aria-hidden />}>Deload</Badge>}
+          {w === peakWeek && <Badge tone="accent">Peak</Badge>}
+        </div>
+        <div className="stack">
+          {weekSessions.map((s) => {
+            const isDone = done.has(s.id);
+            const isNext = next?.id === s.id;
+            const sx = rx[s.id] ?? [];
+            const future = s.week > nowWeek;
+            return (
+              <details key={s.id} className="card day" open={isNext} style={{ padding: 0 }}>
+                <summary>
+                  <span className={`dot${isDone ? ' ok' : isNext ? ' next' : ''}`} aria-hidden>{isDone ? '✓' : s.day}</span>
+                  <div className="grow">
+                    <b>Day {s.day} · {sessionName(s)}</b>
+                    <div className="muted">{isDone ? 'Done' : isNext ? 'Next up' : 'Upcoming'} · {s.exercises.length} exercises</div>
+                  </div>
+                </summary>
+                {sx.map((p) => {
+                  const prev = last[p.exerciseId];
+                  const diff = prev !== undefined && p.load > 0 ? Math.round((p.load - prev) * 100) / 100 : null;
+                  return (
+                    <div key={p.exerciseId} className="exw"><button type="button" className="ex" onClick={() => setDetail(p.exerciseId)} aria-label={`${getExercise(p.exerciseId).name}: details`}>
+                      <div><b>{getExercise(p.exerciseId).name}</b></div>
+                      <div className="num">
+                        <b>{setsReps(p)}</b><br />
+                        {p.load > 0 ? <>{future && <span className="muted small">about </span>}<Load text={u.fmt(p.load)} size="s" /></> : <span className="muted">bodyweight</span>}<br />
+                        {diff !== null && !isDone && (diff > 0 ? <span className="go-text">+{u.num(diff)}</span> : diff < 0 ? <span className="muted">{u.num(diff)}</span> : <span className="muted small">same</span>)}
+                      </div>
+                    </button><ExerciseInfoButton exerciseId={p.exerciseId} name={getExercise(p.exerciseId).name} /></div>
+                  );
+                })}
+              </details>
+            );
+          })}
+        </div>
+        <div className="mt12"><WeeklyVolume meso={meso} current={nowWeek} /></div>
+      </section>
+
+      <CardioSection w={calWeek} reloadWeek={reloadCal} onOpen={onOpenRun} />
 
       {history.length > 0 && (
         <section className="mt24">
@@ -216,11 +239,6 @@ export function Cycle({ onReview }: { onReview: () => void }) {
         </section>
       )}
 
-      {endEarly && (
-        <Sheet title="End this cycle early?" onClose={() => setEndEarly(false)} actions={<Button variant="primary" block onClick={onReview}>Review now</Button>}>
-          <p className="muted">Your review looks at the sessions you've done so far and builds the next cycle. Nothing changes until you confirm.</p>
-        </Sheet>
-      )}
       {detail && !swap && (
         <Sheet title={getExercise(detail).name} onClose={() => setDetail(null)} actions={next && eq ? <Button block onClick={() => setSwap(detail)}>Swap for the rest of this cycle</Button> : undefined}>
           <p className="muted"><Info size={16} aria-hidden style={{ verticalAlign: 'middle' }} /> {LOAD_TYPE_LABEL[getExercise(detail).loadType]}</p>

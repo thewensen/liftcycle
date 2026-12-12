@@ -178,6 +178,9 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByRole('heading', { name: 'Session done' })).toBeVisible();
     await shot(page, '26-session-summary', theme);
     await btn(page, 'Done').click();
+    // Today after the session: the lift card is in its done state (never "Start session" for the session just logged).
+    await expect(page.getByRole('region', { name: 'Lifting, done' })).toBeVisible();
+    await shot(page, '27-today-after-session', theme);
 
     // Load a richer history, then the tabs
     await page.goto('./#/settings');
@@ -211,24 +214,45 @@ for (const theme of ['light', 'dark'] as const) {
     await hint.scrollIntoViewIfNeeded();
     await page.evaluate(() => window.scrollBy(0, 120));
     await shot(page, '13-today-outgrown-hint', theme, false);
+    // Four tabs. The old Cycle and Cardio routes land on Plan.
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText([/Today/, /Plan/, /Progress/, /Settings/]);
     await page.goto('./#/cycle');
-    await expect(page.getByRole('heading', { name: 'Your cycle' })).toBeVisible();
+    await expect(page).toHaveURL(/#\/plan$/);
+    await page.goto('./#/runs');
+    await expect(page).toHaveURL(/#\/plan\/cardio$/);
+    await expect(page.getByRole('heading', { name: 'Cardio', exact: true })).toBeVisible();
+    await page.goto('./#/plan');
+    await expect(page.getByRole('heading', { name: 'Plan', exact: true })).toBeVisible();
     await expect(page.getByTestId('weekly-volume')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Edit equipment' })).toBeVisible();
-    await shot(page, '30-cycle', theme);
-    // Rebuild plan: preview diff, then confirm.
+    // One week calendar and one weekly load for both tracks; the plan inputs live in Plan settings only.
+    await expect(page.getByTestId('week-agenda')).toHaveCount(1);
+    await expect(page.getByTestId('weekly-load')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /Rebuild plan|Edit equipment|Edit schedule/ })).toHaveCount(0);
+    await expect(page.getByTestId('lifting-section')).toBeVisible();
+    await expect(page.getByTestId('cardio-section')).toBeVisible();
+    await shot(page, '30-plan', theme);
+    await page.getByTestId('cardio-section').scrollIntoViewIfNeeded();
+    await shot(page, '30b-plan-cardio', theme, false);
+    // Plan settings, then Rebuild plan: preview diff, then confirm.
+    await page.getByRole('link', { name: 'Plan settings' }).click();
+    await expect(page.getByRole('heading', { name: 'Plan settings' })).toBeVisible();
+    await shot(page, '32-plan-settings', theme);
     await page.getByRole('button', { name: 'Rebuild plan' }).first().click();
     await expect(page.getByTestId('rebuild-preview')).toBeVisible();
-    await shot(page, '31-cycle-rebuild-preview', theme, false);
+    await shot(page, '31-plan-rebuild-preview', theme, false);
     await page.getByRole('dialog').getByRole('button', { name: /^Rebuild from week \d+$/ }).click();
     await expect(page.getByText('Plan rebuilt from this week')).toBeVisible();
     await page.goto('./#/progress');
     await expect(page.getByRole('heading', { name: 'Progress' })).toBeVisible();
+    await expect(btn(page, 'Strength')).toHaveAttribute('aria-pressed', 'true');
     await shot(page, '35-progress', theme);
+    await btn(page, 'Cardio').click();
+    await expect(page.getByRole('heading', { name: 'No cardio logged yet' })).toBeVisible(); // no cardio imported yet at this point
+    await shot(page, '36-progress-cardio', theme);
 
-    // Review
-    await page.goto('./#/cycle');
-    await btn(page, /End this cycle early/).click();
+    // Review, from Plan settings
+    await page.goto('./#/plan/settings');
+    await btn(page, /End cycle early and review/).click();
     await btn(page, 'Review now').click();
     await expect(page.getByRole('heading', { name: 'Report card' })).toBeVisible();
     await shot(page, '50-review-report', theme);

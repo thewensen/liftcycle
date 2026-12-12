@@ -5,7 +5,7 @@ import path from 'node:path';
 import { mockSupabase } from './cloud';
 import type { Cloud } from './cloud';
 
-// Account (beta) UI. The real SDK runs in the page; the Supabase origin the build was given is answered by mocks here.
+// Account UI. The real SDK runs in the page; the Supabase origin the build was given is answered by mocks here.
 // Screenshots go to $SHOTS_DIR (default test-results/screens, gitignored).
 const OUT = path.resolve(process.env.SHOTS_DIR ?? 'test-results/screens');
 const btn = (page: Page | Locator, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
@@ -41,13 +41,13 @@ for (const theme of ['light', 'dark'] as const) {
 
     // Signed out: browsing the app, opening Settings, makes no calls to Supabase.
     await page.getByRole('link', { name: /Settings/ }).click();
-    const row = btn(page, /Account \(beta\)/);
+    const row = btn(page, /^Account/);
     await expect(row).toContainText('Local-only');
     await page.waitForTimeout(300);
     expect(mock.supabaseCalls).toEqual([]);
 
     await row.click();
-    await expect(page.getByRole('heading', { name: 'Account (beta)' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Account', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Local-only' }).first()).toBeVisible();
     await axeClean(page);
     await page.screenshot({ path: `${OUT}/account-signed-out-${theme}.png` });
@@ -116,8 +116,8 @@ for (const theme of ['light', 'dark'] as const) {
     // Settings reopens on the page it was left on (Account), already signed in from the stored session.
     await expect(page.getByText('lifter@example.com')).toBeVisible();
     await btn(page, 'Back to settings').click();
-    await expect(btn(page, /Account \(beta\)/)).toContainText('Signed in');
-    await btn(page, /Account \(beta\)/).click();
+    await expect(btn(page, /^Account/)).toContainText('Signed in');
+    await btn(page, /^Account/).click();
 
     // Sign out (this device), then sign in: wrong password, then right.
     await btn(page, 'Sign out on this device').click();
@@ -137,7 +137,7 @@ for (const theme of ['light', 'dark'] as const) {
 
     // Delete: a failure keeps you signed in and says nothing changed; then it succeeds.
     mock.deleteFails = true;
-    await btn(page, 'Delete account (beta)').click();
+    await btn(page, 'Delete account').click();
     const del = page.getByRole('dialog', { name: /Delete your account/ });
     await expect(del).toContainText('Your training data on this phone is kept.');
     await axeClean(page);
@@ -153,13 +153,13 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('link', { name: /Today/ }).click();
     await expect(page.getByRole('heading', { name: /Today|Week/ }).first()).toBeVisible();
 
-    // Forgot password carries the beta email caveat.
+    // Forgot password carries the email caveat.
     await page.getByRole('link', { name: /Settings/ }).click(); // reopens on the Account page
     await btn(page, 'Sign in').click();
     const si2 = page.getByRole('dialog', { name: 'Sign in' });
     await btn(si2, 'Forgot password').click();
     const rp = page.getByRole('dialog', { name: 'Reset password' });
-    await expect(rp).toContainText('only delivers to project team members during the beta');
+    await expect(rp).toContainText('only reach project team members');
     await rp.getByLabel('Email').fill('lifter@example.com');
     await btn(rp, 'Send reset link').click();
     await expect(rp.getByRole('status')).toContainText('a reset link is on its way');
@@ -176,7 +176,7 @@ test('account: offline shows a calm message and the app keeps working', async ({
   await page.goto('./');
   await onboard(page);
   await page.getByRole('link', { name: /Settings/ }).click();
-  await btn(page, /Account \(beta\)/).click();
+  await btn(page, /^Account/).click();
   await page.waitForTimeout(300); // let the SDK chunk load while online
   await ctx.setOffline(true);
   await btn(page, 'Sign in').click();

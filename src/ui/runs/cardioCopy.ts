@@ -1,4 +1,4 @@
-// Cardio copy shared by the Cardio tab, Today and the calendar. Australian English, plain words, no health claims.
+// Cardio copy shared by the Plan tab's Cardio section, Today and the calendar. Australian English, plain words, no health claims.
 import { CARDIO_GOAL_LABELS, CARDIO_ZONES, segmentsToStructure } from '../../engine';
 import type { CardioCycle, CardioGoal, CardioModality, CardioPrescription, CardioSessionType, CardioZone, PlannedCardioSession, Segment } from '../../engine';
 import { fmtMins } from './RunForms';
