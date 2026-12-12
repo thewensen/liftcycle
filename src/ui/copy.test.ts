@@ -16,6 +16,8 @@ describe('copy', () => {
           // Estimated from related lifts (low and medium confidence), and a starting weight the user set.
           initLiftState(e.exerciseId, 'main', null, 'x', DEFAULT_EQUIPMENT, { seed: estimateFromRelated(e.exerciseId, [{ exerciseId: 'bench', e1rm: 80 }, { exerciseId: 'deadlift', e1rm: 140 }, { exerciseId: 'squat', e1rm: 110 }]) }),
           initLiftState(e.exerciseId, 'main', { load: 60, reps: 8 }, 'x', DEFAULT_EQUIPMENT, { userSet: true }),
+          // A small accessory catching up after easy first sets.
+          { ...initLiftState(e.exerciseId, 'main', null, 'x'), catchUp: true },
         ]) {
           for (const opts of [{}, { deload: true }, { lightDay: true }]) prescribe(e, st, opts).reasons.forEach((r) => reasons.add(r));
         }
@@ -33,6 +35,10 @@ describe('copy', () => {
     expect(explain('Starting weight you set: 60 kg x 8')).toBe('From the starting weight you set (60 kg × 8). Adjust it after your first set.');
     const rx = { exerciseId: 'row', reasons: ['Strength block: accumulation', 'Calibration: estimated start; enter honest RIR so the app can learn your level', 'Estimated from related lifts: Bench Press e1RM 65.8 kg', 'Estimate confidence: low'] };
     expect(whyLine(rx as never)).toBe('Estimated from your Bench Press (e1RM 65.8 kg). Adjust it after your first set.');
+  });
+  it('words a catch-up as the why line', () => {
+    const rx = { exerciseId: 'curl', reasons: ['Catching up: your first sets were easy', 'Double progression: reach 15 reps on all sets, then add weight'] };
+    expect(whyLine(rx as never)).toBe('Catching up: your first sets were easy, so the weight goes up faster while we learn your level.');
   });
   it('formats goals, phases and set schemes', () => {
     expect(goalBlend({ hyp: 0.6, str: 0.4, fit: 0, fat: 0 })).toBe('Muscle 60 / Strength 40');

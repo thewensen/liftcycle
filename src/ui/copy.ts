@@ -47,6 +47,7 @@ const RULES: [RegExp, (m: RegExpMatchArray) => string][] = [
   }],
   [/^Estimate confidence: medium$/, () => 'A close variant of a lift you already do, still started a little light so technique comes first.'],
   [/^Estimate confidence: low$/, () => 'Strength ratios between exercises vary a lot from person to person, so this is a rough estimate and a deliberately light start.'],
+  [/^Catching up: your first sets were easy$/, () => 'Catching up: your first sets were easy, so the weight goes up faster while we learn your level.'],
   [/^Calibration: estimated start.*$/, () => 'Tell us honestly how many reps you had left: if it feels easy, the weight catches up over the next sessions.'],
   [/^Starting weight you set: ([\d.]+) kg x (\d+)$/, (m) => `From the starting weight you set (${Number(m[1])} kg × ${m[2]}). Adjust it after your first set.`],
   [/^Calibration: start light.*$/, () => 'Starting light. Tell us honestly how many reps you had left so we can learn your level.'],
@@ -69,7 +70,7 @@ export function explain(reason: string): string {
 
 /** One-line "why" for a prescription: the most specific reason. */
 export function whyLine(p: Prescription): string {
-  const order = [/^Held:/, /smallest jump|adding reps|heaviest weight/, /Pain/, /Deload/, /Lighter day/, /Capped/, /^Estimated from related lifts|^Starting weight you set/, /targeting a weakness/, /Equipment swap|Swapped|Your usual/, /From e1RM/, /Double progression|Linear|Calibration/];
+  const order = [/^Held:/, /smallest jump|adding reps|heaviest weight/, /Pain/, /Deload/, /Lighter day/, /^Catching up/, /Capped/, /^Estimated from related lifts|^Starting weight you set/, /targeting a weakness/, /Equipment swap|Swapped|Your usual/, /From e1RM/, /Double progression|Linear|Calibration/];
   for (const re of order) {
     const r = p.reasons.find((x) => re.test(x));
     if (r) return explain(r);

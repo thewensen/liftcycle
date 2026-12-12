@@ -239,6 +239,11 @@ export interface LiftState {
   planE1rm?: number;
   /** Prescribed load and working reps of the last session (for the reps prefill and rep progress). */
   lastSets?: { load: number; reps: number[] };
+  /**
+   * The last session's easy sets raised this small accessory faster than the per-session cap while it
+   * calibrates from an estimate (drives the "Catching up" why line). Absent = false; replay recomputes it.
+   */
+  catchUp?: boolean;
   painFlag: boolean;
   graduatedAt?: string;
   updatedAt: string;
