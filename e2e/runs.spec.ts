@@ -5,7 +5,7 @@ import path from 'node:path';
 
 // Cardio tab (Couch-to-5K): log Wednesday's run and Thursday's incline walk, then Saturday's week 1 run 2 on the timer.
 // The browser clock is faked, so minutes pass instantly and the timestamp-based timer can be checked.
-const OUT = path.resolve('design/screens-v3');
+const OUT = path.resolve(process.env.SHOTS_DIR ?? 'test-results/screens');
 const violations: string[] = [];
 
 async function shot(page: Page, name: string, theme: string, fullPage = true) {

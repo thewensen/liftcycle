@@ -4,7 +4,7 @@ import AxeBuilder from '@axe-core/playwright';
 import path from 'node:path';
 
 // Runs phase 2: schedule beside lifting, skip and repeat, the FitRPG run import, run progress.
-const OUT = path.resolve('design/screens-v3');
+const OUT = path.resolve(process.env.SHOTS_DIR ?? 'test-results/screens');
 const FITRPG = path.resolve('src/data/importers/fixtures/iron-ledger-export.json');
 const violations: string[] = [];
 
