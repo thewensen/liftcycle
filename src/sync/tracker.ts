@@ -28,8 +28,10 @@ export interface Changes {
   tombstones: Change[];
   /** Records that cannot be pushed: over the size limit or with a bad id. */
   skipped: { key: string; reason: 'too-large' | 'bad-id' }[];
-  /** Records the cloud holds live (the base of the mass-delete guard). */
+  /** Records the cloud holds live, lift states left out (derived): the base of the mass-delete guard. */
   liveSynced: number;
+  /** Tombstones that count for the guard (lift states left out). */
+  guardedDeletes: number;
 }
 
 const ms = (iso: string) => Date.parse(iso);
@@ -39,6 +41,37 @@ export function stampAfter(now: string, after: string | undefined): string {
   return ms(now) > ms(after) ? now : new Date(ms(after) + 1).toISOString();
 }
 
+/**
+ * A record time more than this far ahead of the device clock is treated as wrong (the clock was ahead when it
+ * was saved and has since been fixed). 5 minutes: under the server's 10-minute future check, and well over
+ * ordinary clock drift between devices.
+ */
+export const FUTURE_MARGIN_MS = 5 * 60_000;
+export const isAhead = (t: string, now: string) => ms(t) > ms(now) + FUTURE_MARGIN_MS;
+
+/**
+ * The time a far-future record gets. Its real time is unknown, so it is placed just after the cloud copy it
+ * was based on: it still replaces that copy, but any real edit made since on another device wins. A record the
+ * cloud never had gets the current time.
+ */
+export function repairedTime(now: string, e: SyncedEntry | undefined): string {
+  return e ? new Date(ms(e.t) + 1).toISOString() : now;
+}
+
+/**
+ * Records saved with a time far ahead of the device clock, re-timed (`repairedTime`). Applied locally before
+ * a pull, so the merge compares real times. Derived lift states are left alone (replay sets their time).
+ */
+export function clockRepairs(records: SyncRecord[], synced: Record<string, SyncedEntry>, now: string): { kind: SyncKind; data: Record<string, unknown> }[] {
+  const out: { kind: SyncKind; data: Record<string, unknown> }[] = [];
+  for (const r of records) {
+    if (!r.updatedAt || Number.isNaN(ms(r.updatedAt)) || !isAhead(r.updatedAt, now)) continue;
+    if (r.kind === 'lift' && r.data.origin) continue;
+    out.push({ kind: r.kind, data: { ...r.data, updatedAt: repairedTime(now, synced[r.key]) } });
+  }
+  return out;
+}
+
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 
 /**
@@ -46,7 +79,7 @@ const bytes = (s: string) => new TextEncoder().encode(s).length;
  * offline keeps its own time instead of the time the device came back online.
  */
 export function diffLocal(records: SyncRecord[], synced: Record<string, SyncedEntry>, now: string, v: number, deletedAt: Record<string, string> = {}): Changes {
-  const out: Changes = { upserts: [], tombstones: [], skipped: [], liveSynced: 0 };
+  const out: Changes = { upserts: [], tombstones: [], skipped: [], liveSynced: 0, guardedDeletes: 0 };
   const seen = new Set<string>();
   for (const rec of records) {
     seen.add(rec.key);
@@ -61,8 +94,10 @@ export function diffLocal(records: SyncRecord[], synced: Record<string, SyncedEn
     // Last write wins on `updated_at`, strictly newer. A change that is not newer than what the cloud
     // holds would be refused as stale forever, so it gets a fresh time (and the record keeps it locally).
     const valid = t !== null && !Number.isNaN(ms(t));
-    if (!valid || (e && ms(t!) <= ms(e.t))) {
-      t = stampAfter(now, e?.t);
+    const ahead = valid && isAhead(t!, now);
+    if (!valid || ahead || (e && ms(t!) <= ms(e.t))) {
+      // A time far ahead of this clock came from a wrong device clock: it would beat every real edit forever.
+      t = ahead ? repairedTime(now, e) : stampAfter(now, e?.t);
       if (rec.kind === 'lift' && rec.data.origin) {
         // A replayable lift state is derived: push it with the new time but leave the local copy to replay.
         data = { ...rec.data, updatedAt: t };
@@ -79,8 +114,10 @@ export function diffLocal(records: SyncRecord[], synced: Record<string, SyncedEn
   }
   for (const [key, e] of Object.entries(synced)) {
     if (e.d) continue;
-    out.liveSynced++;
+    const derived = key.startsWith('lift/');
+    if (!derived) out.liveSynced++;
     if (seen.has(key)) continue;
+    if (!derived) out.guardedDeletes++;
     const slash = key.indexOf('/');
     const kind = key.slice(0, slash) as SyncKind;
     const id = key.slice(slash + 1);

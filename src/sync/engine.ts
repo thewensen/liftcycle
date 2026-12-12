@@ -15,7 +15,7 @@ import type { DecodedRow, Json, LocalData, SyncKind, SyncRecord } from './record
 import { newState, parseState } from './state';
 import type { SyncState } from './state';
 import type { LocalRead, LocalStore } from './store';
-import { DEFAULT_DELETE_GUARD, deleteGuardTrips, diffLocal, noteDeletes } from './tracker';
+import { clockRepairs, DEFAULT_DELETE_GUARD, deleteGuardTrips, diffLocal, noteDeletes } from './tracker';
 import type { DeleteGuard } from './tracker';
 import { TransportError } from './transport';
 import type { PulledRow, PushRow, Rejection, SyncTransport } from './transport';
@@ -174,6 +174,7 @@ export class SyncEngine {
         state = { ...state, pausedForVersion: undefined, cursor: 0 };
         await this.store.saveState(state);
       }
+      await this.repairClock(state);
       state = await this.noteDeletes(state);
       for (let round = 0; round < this.cfg.maxRounds; round++) {
         const inSession = await this.store.sessionInProgress();
@@ -191,6 +192,13 @@ export class SyncEngine {
       else throw e;
     }
     return rep;
+  }
+
+  /** Re-time records saved while the device clock was far ahead, before anything is merged or pushed. */
+  private async repairClock(state: SyncState): Promise<void> {
+    const read = await this.store.read();
+    const puts = clockRepairs(toRecords(read.data), state.synced, this.deps.now());
+    if (puts.length) await this.store.write({ base: read.fingerprint, puts, deletes: [] });
   }
 
   /** Record the time of local deletes before touching the network (works offline). */
@@ -297,10 +305,12 @@ export class SyncEngine {
     const now = this.deps.now();
     const ch = diffLocal(toRecords(read.data), state.synced, now, SCHEMA_VERSION, state.deletedAt);
     for (const s of ch.skipped) addIssue(rep, s.reason, [s.key]);
-    if (ch.tombstones.length && !o.confirmDeletes && deleteGuardTrips(ch.tombstones.length, ch.liveSynced, this.cfg.deleteGuard)) {
-      rep.pendingDeletes = { count: ch.tombstones.length, total: ch.liveSynced };
+    let tombstones = ch.tombstones;
+    if (tombstones.length && !o.confirmDeletes && deleteGuardTrips(ch.guardedDeletes, ch.liveSynced, this.cfg.deleteGuard)) {
+      // Hold every delete until the user confirms; other changes still go up.
+      rep.pendingDeletes = { count: ch.guardedDeletes, total: ch.liveSynced };
       bump(rep, 'confirm-deletes');
-      return { state, again: false };
+      tombstones = [];
     }
     let upserts = ch.upserts;
     const stamped = upserts.filter((c) => c.stamped);
@@ -314,7 +324,7 @@ export class SyncEngine {
         if (!ok) return { state, again: true };
       }
     }
-    const changes = [...upserts, ...ch.tombstones];
+    const changes = [...upserts, ...tombstones];
     if (!changes.length) return { state, again: false };
     const limit = this.cfg.batchSize * this.cfg.maxBatchesPerSync;
     if (changes.length > limit) bump(rep, 'pending');
@@ -378,8 +388,10 @@ export class SyncEngine {
     const now = this.deps.now();
     for (let attempt = 0; attempt < 3; attempt++) {
       const read = await this.store.read();
-      const { data } = read;
-      const local = toRecords(data);
+      const local = toRecords(read.data);
+      // Records saved with a clock far ahead get the current time before the merge (none is synced yet).
+      const repaired = new Map(clockRepairs(local, {}, now).map((p) => [makeRecord(p.kind, p.data).key, p]));
+      const data = repaired.size ? fromRecords(local.map((r) => repaired.get(r.key) ?? r), read.data.settings) : read.data;
       const live = preview.rows.filter((r) => !r.deleted);
       const incoming = fromRecords(live.map((r) => ({ kind: r.kind, data: r.data! })), data.settings);
       const merged = mergeSnapshots(data.snapshot, incoming.snapshot).result;
@@ -393,8 +405,8 @@ export class SyncEngine {
       for (const r of preview.rows) state.synced[r.key] = r.deleted ? { h: '', t: r.updatedAt, d: 1, v: r.v } : { h: r.hash, t: r.updatedAt, v: r.v };
       const w = diffData(local, toRecords(next));
       const ok = await this.store.write({
-        base: read.fingerprint, ...w, settings: settings && hashOf(settings) !== hashOf(data.settings) ? settings : undefined,
-        state, backup: { at: now, userId: this.deps.userId, data }, requireNoSession: true,
+        base: read.fingerprint, ...w, settings: settings && hashOf(settings) !== hashOf(read.data.settings) ? settings : undefined,
+        state, backup: { at: now, userId: this.deps.userId, data: read.data }, requireNoSession: true,
       });
       if (ok) {
         const rep = await this.sync({ force: true });
