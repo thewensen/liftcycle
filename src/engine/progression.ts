@@ -2,7 +2,8 @@ import { estimate1RM, pctOf1RM, sessionE1RM, updateTrend } from './e1rm';
 import { MIN_RANGE_WIDTH } from './goals';
 import { DEFAULT_EQUIPMENT, isLoadable, nextLoad, smallestJump, snapLoad } from './equipment';
 import { getExercise } from './exercises';
-import type { EquipmentProfile, Exercise, LiftState, LoggedSet, Outcome, PlannedExercise, Prescription, Track } from './types';
+import { hasOwnData, seedConfidenceReason, seedLoad, seedReason } from './related';
+import type { EquipmentProfile, Exercise, LiftSeed, LiftState, LoggedSet, Outcome, PlannedExercise, Prescription, Track } from './types';
 
 /** Hard cap on engine-prescribed load increase per session (plan 2.5). */
 export function loadJumpCap(lower: boolean): number {
@@ -63,6 +64,9 @@ export function accessoryStep(ex: Exercise, eq: EquipmentProfile, load: number):
 /** Reason (and UI hint trigger) when a lift is held at the cap with its reps maxed out. */
 export const OUTGROWN_REASON = 'Held: reps maxed and the next jump is over the safety cap';
 
+/** Reason on an e1RM-driven lift that starts from an estimate (its first sessions are RIR-led). */
+export const SEED_CALIBRATION_REASON = 'Calibration: estimated start; enter honest RIR so the app can learn your level';
+
 /** Reason shown when the load holds and reps go up instead. */
 export function repsFirstReason(ex: Exercise, eq: EquipmentProfile, load: number): string {
   if (!isLoadable(ex)) return 'No added weight on this exercise: progress by adding reps.';
@@ -83,11 +87,17 @@ export function initLiftState(
   baseline: { load: number; reps: number; rir?: number } | null,
   now: string,
   eq: EquipmentProfile = DEFAULT_EQUIPMENT,
+  extra: { seed?: LiftSeed | null; userSet?: boolean } = {},
 ): LiftState {
   const ex = getExercise(exerciseId);
   let e1rm: number | null = null;
   let workingLoad = snapLoad(ex, eq, ex.increment * 4); // conservative default; calibrated by the first sessions
-  if (baseline && baseline.load > 0 && baseline.reps > 0) {
+  const hasSet = !!baseline && baseline.load > 0 && baseline.reps > 0;
+  // An estimate from related lifts only sets the first load (no e1RM, not a baseline): the lift still
+  // calibrates from the user's own sets. `prescribe` sets the first load for the plan's rep range.
+  const seed = !baseline && extra.seed && extra.seed.e1rm > 0 ? extra.seed : null;
+  if (seed) workingLoad = snapLoad(ex, eq, seedLoad(seed, 8, 2), 'floor');
+  if (baseline && hasSet) {
     e1rm = estimate1RM(baseline.load, baseline.reps, baseline.rir ?? 0);
     if (track === 'novice' || !ex.main) {
       // Start novices and accessories well below the tested set so technique comes first.
@@ -98,7 +108,11 @@ export function initLiftState(
   }
   return {
     exerciseId,
-    origin: { track, baseline: baseline ? { ...baseline } : null, at: now },
+    origin: {
+      track, baseline: baseline ? { ...baseline } : null, at: now,
+      ...(!baseline && extra.seed !== undefined ? { seed: seed ? { ...seed, from: seed.from.map((f) => ({ ...f })) } : null } : {}),
+      ...(baseline && extra.userSet ? { userSet: true } : {}),
+    },
     track: ex.main ? track : 'main',
     workingLoad,
     e1rm,
@@ -109,6 +123,16 @@ export function initLiftState(
     painFlag: false,
     updatedAt: now,
   };
+}
+
+/**
+ * The estimate this lift starts from while it has no data of its own (no e1RM, no session logged, no
+ * baseline), else null. Once the user logs a set the lift calibrates from their sets as before.
+ */
+export function seededStart(state: LiftState): LiftSeed | null {
+  const seed = state.origin?.seed;
+  if (!seed || hasOwnData(state)) return null;
+  return seed.e1rm > 0 ? seed : null;
 }
 
 /** The user entered or confirmed a starting set for this lift (onboarding or imported history). */
@@ -190,17 +214,27 @@ export function prescribe(
     reasons.push(`From e1RM ${basis.toFixed(1)} kg: ${repMin} reps @ RIR ${rir}`);
     reasons.push(`Double progression: reach ${repMax} reps on all sets, then add weight`);
   } else {
-    // Re-snap in case the equipment changed since the load was set.
-    load = snapLoad(ex, eq, state.workingLoad, 'floor');
+    // Re-snap in case the equipment changed since the load was set. With no data of its own yet, an
+    // estimate from related lifts sets the first load: a discounted share of the predicted working load
+    // for the bottom of this range (never below the empty bar or the lightest load; snapped to the kit).
+    const seed = seededStart(state);
+    load = snapLoad(ex, eq, seed ? seedLoad(seed, repMin, rir) : state.workingLoad, 'floor');
     if (plan.scheme === 'lp' || plan.scheme === 'dp') {
       // Hold-and-add-reps: while the next jump is too big the top of the range rises by the extra reps.
       repMax += extra;
       reasons.push(`Double progression: reach ${repMax} reps on all sets, then add weight`);
-    } else reasons.push('Calibration: start light; enter honest RIR so the app can learn your level');
+    } else if (seed) reasons.push(SEED_CALIBRATION_REASON);
+    else reasons.push('Calibration: start light; enter honest RIR so the app can learn your level');
+    if (seed) reasons.push(seedReason(seed), seedConfidenceReason(seed));
     if (extra > 0) reasons.push(repsFirstReason(ex, eq, load));
     // Outgrown hint for every lift that will hold: strictly capped lifts, and small accessories whose
     // smallest step is over the accessory limit (they need smaller dumbbells or plates).
     if (extra >= MAX_EXTRA_REPS && isLoadable(ex) && accessoryStep(ex, eq, load) === null) reasons.push(OUTGROWN_REASON);
+  }
+
+  if (state.origin?.userSet && state.origin.baseline && state.outcomes.length === 0) {
+    const b = state.origin.baseline;
+    reasons.push(`Starting weight you set: ${Number(b.load.toFixed(2))} kg x ${b.reps}`);
   }
 
   if (state.painFlag) {

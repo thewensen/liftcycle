@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_ADJUSTMENTS, generateMesocycle, initLiftState, MAX_EXTRA_REPS, normaliseGoals, planRationale, prescribe } from '../engine';
-import { explain, extraRepsNote, goalBlend, goUpHint, phaseName, setsReps } from './copy';
+import { DEFAULT_EQUIPMENT, EMPTY_ADJUSTMENTS, estimateFromRelated, generateMesocycle, initLiftState, MAX_EXTRA_REPS, normaliseGoals, planRationale, prescribe } from '../engine';
+import { explain, extraRepsNote, goalBlend, goUpHint, phaseName, setsReps, whyLine } from './copy';
 
 describe('copy', () => {
   it('rewrites every engine reason a plan produces into a sentence', () => {
@@ -11,7 +11,12 @@ describe('copy', () => {
     const reasons = new Set<string>();
     for (const s of meso.sessions) {
       for (const e of s.exercises) {
-        for (const st of [initLiftState(e.exerciseId, 'main', { load: 60, reps: 5 }, 'x'), { ...initLiftState(e.exerciseId, 'main', null, 'x'), painFlag: true, extraReps: MAX_EXTRA_REPS }]) {
+        for (const st of [
+          initLiftState(e.exerciseId, 'main', { load: 60, reps: 5 }, 'x'), { ...initLiftState(e.exerciseId, 'main', null, 'x'), painFlag: true, extraReps: MAX_EXTRA_REPS },
+          // Estimated from related lifts (low and medium confidence), and a starting weight the user set.
+          initLiftState(e.exerciseId, 'main', null, 'x', DEFAULT_EQUIPMENT, { seed: estimateFromRelated(e.exerciseId, [{ exerciseId: 'bench', e1rm: 80 }, { exerciseId: 'deadlift', e1rm: 140 }, { exerciseId: 'squat', e1rm: 110 }]) }),
+          initLiftState(e.exerciseId, 'main', { load: 60, reps: 8 }, 'x', DEFAULT_EQUIPMENT, { userSet: true }),
+        ]) {
           for (const opts of [{}, { deload: true }, { lightDay: true }]) prescribe(e, st, opts).reasons.forEach((r) => reasons.add(r));
         }
       }
@@ -20,6 +25,14 @@ describe('copy', () => {
       if (/smallest jump|adding reps|heaviest weight/.test(r)) continue; // already plain English
       expect(explain(r), r).not.toBe(r);
     }
+  });
+  it('words estimated starts as the why line', () => {
+    expect(explain('Estimated from related lifts: Bench Press e1RM 65.8 kg')).toBe('Estimated from your Bench Press (e1RM 65.8 kg). Adjust it after your first set.');
+    expect(explain('Estimated from related lifts: Deadlift e1RM 120 kg; Bench Press e1RM 65.8 kg'))
+      .toBe('Estimated from your Deadlift (e1RM 120 kg) and your Bench Press (e1RM 65.8 kg). Adjust it after your first set.');
+    expect(explain('Starting weight you set: 60 kg x 8')).toBe('From the starting weight you set (60 kg × 8). Adjust it after your first set.');
+    const rx = { exerciseId: 'row', reasons: ['Strength block: accumulation', 'Calibration: estimated start; enter honest RIR so the app can learn your level', 'Estimated from related lifts: Bench Press e1RM 65.8 kg', 'Estimate confidence: low'] };
+    expect(whyLine(rx as never)).toBe('Estimated from your Bench Press (e1RM 65.8 kg). Adjust it after your first set.');
   });
   it('formats goals, phases and set schemes', () => {
     expect(goalBlend({ hyp: 0.6, str: 0.4, fit: 0, fat: 0 })).toBe('Muscle 60 / Strength 40');

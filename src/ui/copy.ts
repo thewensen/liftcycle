@@ -41,6 +41,14 @@ const RULES: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^Capped: calibration load sanity limit$/, () => 'Weight capped while we learn your level.'],
   [/^From e1RM ([\d.]+) kg: (\d+) reps @ RIR (\d+)$/, (m) => `Your estimated max is ${Number(m[1])} kg. This weight lets you make at least ${m[2]} reps with ${m[3]} left, the bottom of your range (rounded to what your kit allows).`],
   [/^Linear progression: add weight when all reps are made$/, () => 'Add weight each session while you make all your reps.'],
+  [/^Estimated from related lifts: (.+)$/, (m) => {
+    const parts = m[1].split('; ').map((x) => x.replace(/^(.+) e1RM ([\d.]+) kg$/, '$1 (e1RM $2 kg)'));
+    return `Estimated from your ${parts.join(' and your ')}. Adjust it after your first set.`;
+  }],
+  [/^Estimate confidence: medium$/, () => 'A close variant of a lift you already do, still started a little light so technique comes first.'],
+  [/^Estimate confidence: low$/, () => 'Strength ratios between exercises vary a lot from person to person, so this is a rough estimate and a deliberately light start.'],
+  [/^Calibration: estimated start.*$/, () => 'Tell us honestly how many reps you had left: if it feels easy, the weight catches up over the next sessions.'],
+  [/^Starting weight you set: ([\d.]+) kg x (\d+)$/, (m) => `From the starting weight you set (${Number(m[1])} kg × ${m[2]}). Adjust it after your first set.`],
   [/^Calibration: start light.*$/, () => 'Starting light. Tell us honestly how many reps you had left so we can learn your level.'],
   [/^Double progression: reach (\d+) reps on all sets, then add weight$/, (m) => `Stay in the range and add reps. Reach ${m[1]} on every set with your reps left, then the weight goes up and you start again at the bottom.`],
   [/^Pain flagged last time: no progression$/, () => "You flagged pain last time, so this won't get heavier until it feels fine."],
@@ -61,7 +69,7 @@ export function explain(reason: string): string {
 
 /** One-line "why" for a prescription: the most specific reason. */
 export function whyLine(p: Prescription): string {
-  const order = [/^Held:/, /smallest jump|adding reps|heaviest weight/, /Pain/, /Deload/, /Lighter day/, /Capped/, /targeting a weakness/, /Equipment swap|Swapped|Your usual/, /From e1RM/, /Double progression|Linear|Calibration/];
+  const order = [/^Held:/, /smallest jump|adding reps|heaviest weight/, /Pain/, /Deload/, /Lighter day/, /Capped/, /^Estimated from related lifts|^Starting weight you set/, /targeting a weakness/, /Equipment swap|Swapped|Your usual/, /From e1RM/, /Double progression|Linear|Calibration/];
   for (const re of order) {
     const r = p.reasons.find((x) => re.test(x));
     if (r) return explain(r);

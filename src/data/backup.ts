@@ -1,7 +1,7 @@
 // Backup file format and merge logic. Pure functions, no storage access.
-import { BACKFILL_SOURCE, DEFAULT_EQUIPMENT, initLiftState, LEGACY_DEFAULT_EQUIPMENT, migrateLegacyEquipment, migratePlateInventory, prescribe, sanitiseEquipment, swapPlanned, updateLiftState } from '../engine';
+import { BACKFILL_SOURCE, DEFAULT_EQUIPMENT, estimateFromRelated, hasOwnData, initLiftState, knownLifts, seedLiftState, LEGACY_DEFAULT_EQUIPMENT, migrateLegacyEquipment, migratePlateInventory, prescribe, sanitiseEquipment, swapPlanned, updateLiftState } from '../engine';
 import { CARDIO_MODALITIES, migrateLegacyCardio, RUN_SOURCES } from '../engine';
-import type { CardioCycle, RunPlan, CycleChange, EquipmentProfile, LiftState, LoggedSession, Mesocycle, Profile, RunLog, Weakness } from '../engine';
+import type { CardioCycle, RunPlan, CycleChange, EquipmentProfile, LiftState, LoggedSession, Mesocycle, PlannedExercise, Profile, RunLog, Weakness } from '../engine';
 
 /**
  * v6: cardio cycles (`cardioCycles`) and optional cardio fields on run logs (modality, incline, cycle and planned
@@ -262,40 +262,59 @@ const MONTH_MS = 30.44 * 24 * 3600 * 1000;
  * Recompute each lift's state by replaying `updateLiftState` over the logs in chronological order,
  * starting from the lift's recorded origin (baseline). Lifts without an origin (older records), or
  * whose logs reference a cycle or session that is missing, keep the newest-wins state.
+ * Lifts are replayed side by side so a lift that started from an estimate (`origin.seed`) gets the
+ * estimate live would have made from the other lifts as they were just before its first session.
  */
 export function replayLiftStates(lifts: LiftState[], logs: LoggedSession[], mesocycles: Mesocycle[], profile: StoredProfile | null): LiftState[] {
   const mesos = new Map(mesocycles.map((m) => [m.id, m]));
   const ordered = [...logs].sort((a, b) => (a.date === b.date ? (a.id < b.id ? -1 : 1) : a.date < b.date ? -1 : 1));
   const current = getEquipment(profile);
-  return lifts.map((lift) => {
+  // Not replayed (no origin, or a log it can't place): the stored state is kept.
+  const fixed = lifts.map((lift) => !lift.origin);
+  const states = lifts.map((lift) => {
     if (!lift.origin) return lift;
     // The baseline was snapped with the equipment of that time: the first log's snapshot is the best record of it.
     const atOrigin = ordered.find((l) => l.equipment && l.date >= lift.origin!.at)?.equipment ?? current;
-    let s = initLiftState(lift.exerciseId, lift.origin.track, lift.origin.baseline, lift.origin.at, atOrigin);
-    for (const log of ordered) {
-      if (log.source === BACKFILL_SOURCE) continue; // marks a day done; its sets were already replayed from the imported log
-      if (log.date < lift.origin.at) continue; // replay only from the lift's origin
-      const m = mesos.get(log.mesoId);
-      // A rebuilt cycle keeps the sessions it replaced in `retired`, so older logs still replay.
-      const session = m?.sessions.find((x) => x.id === log.plannedSessionId) ?? m?.retired?.find((x) => x.id === log.plannedSessionId);
-      if (!session) return lift;
-      // Today-only (and cycle) swaps live on the log: replay what was actually done.
-      const swaps = log.swaps ?? {};
-      const pe = session.exercises.map((e) => (swaps[e.exerciseId] ? swapPlanned(e, swaps[e.exerciseId]) : e))
-        .find((e) => e.exerciseId === lift.exerciseId);
-      if (!pe) continue;
-      // Replay against the equipment and deload choice of that day (older logs: current / planned).
-      const eq = log.equipment ?? current;
-      const deload = log.deload ?? session.deload;
-      const lightDay = log.lightDay ?? (log.readiness !== undefined && log.readiness <= 2 && !deload);
-      const months = profile ? profile.experienceMonths + Math.max(0, (Date.parse(log.date) - Date.parse(profile.createdAt)) / MONTH_MS) : 12;
-      const rx = prescribe(pe, s, { deload, lightDay }, eq);
-      s = updateLiftState(s, rx, log.sets.filter((x) => x.exerciseId === lift.exerciseId), {
+    return initLiftState(lift.exerciseId, lift.origin.track, lift.origin.baseline, lift.origin.at, atOrigin,
+      { seed: lift.origin.seed, userSet: lift.origin.userSet });
+  });
+  for (const log of ordered) {
+    if (log.source === BACKFILL_SOURCE) continue; // marks a day done; its sets were already replayed from the imported log
+    const open = lifts.map((lift, i) => !fixed[i] && log.date >= lift.origin!.at); // replay only from the lift's origin
+    if (!open.some(Boolean)) continue;
+    const m = mesos.get(log.mesoId);
+    // A rebuilt cycle keeps the sessions it replaced in `retired`, so older logs still replay.
+    const session = m?.sessions.find((x) => x.id === log.plannedSessionId) ?? m?.retired?.find((x) => x.id === log.plannedSessionId);
+    // Today-only (and cycle) swaps live on the log: replay what was actually done.
+    const swaps = log.swaps ?? {};
+    const planned = session?.exercises.map((e) => (swaps[e.exerciseId] ? swapPlanned(e, swaps[e.exerciseId]) : e)) ?? [];
+    const here: { i: number; pe: PlannedExercise }[] = [];
+    lifts.forEach((lift, i) => {
+      if (!open[i]) return;
+      if (!session) { states[i] = lift; fixed[i] = true; return; }
+      const pe = planned.find((e) => e.exerciseId === lift.exerciseId);
+      if (pe) here.push({ i, pe });
+    });
+    if (!here.length) continue;
+    // Replay against the equipment and deload choice of that day (older logs: current / planned).
+    const eq = log.equipment ?? current;
+    const deload = log.deload ?? session!.deload;
+    const lightDay = log.lightDay ?? (log.readiness !== undefined && log.readiness <= 2 && !deload);
+    const months = profile ? profile.experienceMonths + Math.max(0, (Date.parse(log.date) - Date.parse(profile.createdAt)) / MONTH_MS) : 12;
+    // Estimates first, from every lift as it was before this session (as `liftStatesFor` does live).
+    const toSeed = here.filter(({ i }) => lifts[i].origin!.seed !== undefined && !hasOwnData(states[i]));
+    if (toSeed.length) {
+      const known = knownLifts(states.filter((_, j) => fixed[j] || log.date >= lifts[j].origin!.at), { bodyweight: profile?.bodyweight });
+      for (const { i } of toSeed) states[i] = seedLiftState(states[i], estimateFromRelated(lifts[i].exerciseId, known), eq);
+    }
+    for (const { i, pe } of here) {
+      const rx = prescribe(pe, states[i], { deload, lightDay }, eq);
+      states[i] = updateLiftState(states[i], rx, log.sets.filter((x) => x.exerciseId === lifts[i].exerciseId), {
         date: log.date, experienceMonths: months, deload,
       }, eq);
     }
-    return s;
-  });
+  }
+  return states;
 }
 
 /** CSV of all logged working and warm-up sets. */

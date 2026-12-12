@@ -112,6 +112,14 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: /^How to do / }).first().click();
     await expect(page.getByRole('dialog').getByRole('heading', { name: 'Set up' })).toBeVisible();
     await page.keyboard.press('Escape');
+    // First encounter: "Set my starting weight" seeds the lift from the user's own set and re-prescribes it.
+    await btn(page, /Set my starting weight/).click();
+    await expect(page.getByRole('dialog')).toContainText('Set my starting weight');
+    await shot(page, '20d-session-starting-weight', theme, false);
+    await page.getByRole('dialog').getByRole('button', { name: 'Use this starting weight' }).click();
+    await expect(page.getByText(/Starting weight saved/)).toBeVisible();
+    await page.getByText(/^Why /).click();
+    await expect(page.getByText(/From the starting weight you set/)).toBeVisible();
     // Warm-up: general card with ticks, and ramp sets that are quick to log or skip.
     const warmCard = page.locator('details.wu-card');
     await expect(warmCard.getByRole('heading', { name: 'Warm-up' })).toBeVisible();
