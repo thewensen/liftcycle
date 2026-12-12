@@ -297,3 +297,69 @@ export function seedLiftState(state: LiftState, seed: LiftSeed | null, eq: Equip
     workingLoad: snapLoad(ex, eq, seed ? seedLoad(seed, 8, 2) : ex.increment * 4, 'floor'),
   };
 }
+
+// ---- Sanity bounds for a starting weight the user types in ("Set my starting weight") ----
+
+/** No starting weight above this is accepted, whatever the exercise (kg; above every raw world record). */
+export const MAX_START_LOAD = 500;
+
+/**
+ * Body-size-agnostic ceiling on the e1RM of each anchor lift (kg): about raw world-record level, so no
+ * real lifter is refused, while a typo (1000 kg) is.
+ */
+export const ANCHOR_MAX_E1RM: Record<Anchor, number> = { squat: 500, deadlift: 500, bench: 360, ohp: 230, row: 300, pulldown: 250 };
+
+/** Ceiling by movement pattern for exercises with no relation (core work); dumbbells per dumbbell. */
+const PATTERN_MAX_E1RM: Record<string, number> = { squat: 500, hinge: 500, h_push: 360, v_push: 230, h_pull: 300, v_pull: 250, lunge: 250, isolation: 150 };
+
+/** Plausible e1RM ceiling for an exercise: its ratio of the anchor's ceiling, else the pattern's (x0.4 per dumbbell). */
+export function maxPlausibleE1rm(exerciseId: string): number {
+  const rel = relationFor(exerciseId);
+  if (rel) return ANCHOR_MAX_E1RM[rel.anchor] * rel.ratio;
+  const ex = getExercise(exerciseId);
+  const base = PATTERN_MAX_E1RM[ex.pattern] ?? 150;
+  return ex.loadType === 'dumbbell' || ex.loadType === 'kettlebell' ? base * 0.4 : base;
+}
+
+/** With a related-lift estimate: confirm above 1.5x it, refuse above 2.5x. */
+export const START_CONFIRM_FACTOR = 1.5;
+export const START_REJECT_FACTOR = 2.5;
+/** Without one: confirm above half the plausible ceiling, refuse above it. */
+export const START_CONFIRM_OF_MAX = 0.5;
+
+export type StartCheck = { status: 'ok' } | { status: 'confirm' | 'reject'; message: string };
+
+/**
+ * Sanity check for a typed starting weight (weight x reps, treated as a hard set like an onboarding
+ * baseline). Refuses non-finite, zero, negative or absurd values, reps outside 1-12 and loads above the
+ * equipment; compares the implied e1RM with the related-lift estimate when there is one, else with a
+ * plausible ceiling for the exercise. `confirm` means "ask the user"; `reject` is final.
+ */
+export function checkStartingWeight(
+  exerciseId: string, set: { load: number; reps: number }, ctx: { seed: LiftSeed | null; maxLoad?: number },
+): StartCheck {
+  const { load, reps } = set;
+  if (!isLoadable(exerciseId)) return { status: 'reject', message: 'This exercise has no added weight to set.' };
+  if (typeof load !== 'number' || !Number.isFinite(load) || load <= 0) return { status: 'reject', message: 'Enter a weight above 0 kg.' };
+  if (!Number.isInteger(reps) || reps < 1 || reps > 12) return { status: 'reject', message: 'Enter 1 to 12 reps.' };
+  if (load > MAX_START_LOAD) return { status: 'reject', message: `That's more than ${MAX_START_LOAD} kg. Check the weight.` };
+  if (ctx.maxLoad !== undefined && load > ctx.maxLoad + 1e-6) {
+    return { status: 'reject', message: `That's more than your equipment can load (${Number(ctx.maxLoad.toFixed(2))} kg).` };
+  }
+  const e1rm = estimate1RM(load, reps, 0)!;
+  const name = getExercise(exerciseId).name;
+  if (ctx.seed && ctx.seed.e1rm > 0) {
+    const x = e1rm / ctx.seed.e1rm;
+    if (x > START_REJECT_FACTOR) {
+      return { status: 'reject', message: `That's far above what your other lifts suggest for ${name} (about ${Math.round(ctx.seed.e1rm)} kg max). Check the weight and reps.` };
+    }
+    if (x > START_CONFIRM_FACTOR) {
+      return { status: 'confirm', message: `That's well above what your other lifts suggest for ${name} (about ${Math.round(ctx.seed.e1rm)} kg max). Use it anyway?` };
+    }
+    return { status: 'ok' };
+  }
+  const max = maxPlausibleE1rm(exerciseId);
+  if (e1rm > max) return { status: 'reject', message: `That's beyond what anyone lifts on ${name}. Check the weight and reps.` };
+  if (e1rm > max * START_CONFIRM_OF_MAX) return { status: 'confirm', message: `That's a very heavy ${name}. Use it anyway?` };
+  return { status: 'ok' };
+}

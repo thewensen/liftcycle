@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ANCHOR_LINKS, estimateFromRelated, hasOwnData, knownLifts, RELATIONS, relationFor, SEED_DISCOUNT, seedLiftState, seedLoad,
+  ANCHOR_LINKS, checkStartingWeight, estimateFromRelated, hasOwnData, maxPlausibleE1rm, knownLifts, RELATIONS, relationFor, SEED_DISCOUNT, seedLiftState, seedLoad,
 } from './related';
 import {
   CALIBRATION_LOAD_CAP, hasBaseline, initLiftState, loadJumpCap, prescribe, seededStart, updateLiftState,
@@ -276,5 +276,34 @@ describe('seedLiftState', () => {
     const rx = prescribe(plan('row'), s);
     expect(rx.load).toBeLessThanOrEqual(60 * (1 + loadJumpCap(false)) + 1e-9);
     expect(rx.reasons).toContain('Starting weight you set: 60 kg x 8');
+  });
+});
+
+describe('checkStartingWeight (sanity bounds for "Set my starting weight")', () => {
+  const seed = estimateFromRelated('row', BENCH)!; // ~49 kg e1RM
+  const loadFor = (e1rm: number, reps: number) => e1rm / (1 + reps / 30);
+  it('refuses non-finite, zero, negative and absurd values, and reps outside 1-12', () => {
+    for (const load of [NaN, Infinity, -Infinity, 0, -5, 1000, 501]) {
+      expect(checkStartingWeight('row', { load, reps: 5 }, { seed }).status, String(load)).toBe('reject');
+      expect(checkStartingWeight('row', { load, reps: 5 }, { seed: null }).status, String(load)).toBe('reject');
+    }
+    for (const reps of [0, -1, 13, 2.5, NaN]) expect(checkStartingWeight('row', { load: 40, reps }, { seed }).status, String(reps)).toBe('reject');
+    expect(checkStartingWeight('push_up', { load: 10, reps: 5 }, { seed: null }).status).toBe('reject');
+    expect(checkStartingWeight('row', { load: 200, reps: 5 }, { seed: null, maxLoad: 150 }).status).toBe('reject');
+  });
+  it('with an estimate: ok up to 1.5x, confirm above, refuse above 2.5x', () => {
+    expect(checkStartingWeight('row', { load: loadFor(seed.e1rm * 1.2, 8), reps: 8 }, { seed })).toEqual({ status: 'ok' });
+    expect(checkStartingWeight('row', { load: loadFor(seed.e1rm * 1.6, 8), reps: 8 }, { seed }).status).toBe('confirm');
+    expect(checkStartingWeight('row', { load: loadFor(seed.e1rm * 2.6, 8), reps: 8 }, { seed }).status).toBe('reject');
+  });
+  it('without an estimate: a plausible ceiling per exercise, from its anchor or its movement pattern', () => {
+    expect(checkStartingWeight('bench', { load: 100, reps: 5 }, { seed: null })).toEqual({ status: 'ok' });
+    expect(checkStartingWeight('bench', { load: 200, reps: 3 }, { seed: null }).status).toBe('confirm');
+    expect(checkStartingWeight('bench', { load: 400, reps: 3 }, { seed: null }).status).toBe('reject');
+    expect(checkStartingWeight('curl', { load: 15, reps: 10 }, { seed: null }).status).toBe('ok');
+    expect(checkStartingWeight('curl', { load: 80, reps: 10 }, { seed: null }).status).toBe('reject');
+    expect(maxPlausibleE1rm('cable_crunch')).toBe(150); // no relation: pattern ceiling
+    expect(maxPlausibleE1rm('db_side_bend')).toBeCloseTo(60, 6); // per dumbbell
+    for (const ex of EXERCISES.filter((e) => isLoadable(e))) expect(maxPlausibleE1rm(ex.id), ex.id).toBeGreaterThan(0);
   });
 });

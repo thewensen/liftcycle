@@ -1,7 +1,7 @@
 // Application services: glue between the pure engine and IndexedDB.
 import {
   ALL_GROUPS, BACKFILL_SOURCE, backfillCandidates, backfillMarker, blendParams, canDo, currentWeek, gapSessions, matchBackfill, weekStartIso, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
-  estimateFromRelated, hasOwnData, isLoadable, knownLifts, MAX_REPS_FOR_E1RM, seedLiftState,
+  checkStartingWeight, estimateFromRelated, hasOwnData, isLoadable, knownLifts, loadableLoads, seedLiftState,
   missingFor, suggestedPriorities, weekVolume, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, substitute, swapPlanned, updateLiftState,
   advanceRun, nextProgramRun, planLink, suggestLink, normaliseRunPlan, repeatWeekRef, structureError,
   buildC25kCycle, CARDIO_MODALITIES, continuousStructure, LEGACY_C25K_CYCLE_ID, linkToCycle,
@@ -170,23 +170,32 @@ export async function prescribeExercise(
   return prescribe(planned, state, { deload: opts.deload, lightDay: opts.lightDay }, eq);
 }
 
-export type StartingWeightResult = { ok: true; state: LiftState } | { ok: false; message: string };
+export type StartingWeightResult =
+  | { ok: true; state: LiftState }
+  /** `confirm`: the value is implausibly high; call again with `confirmed: true` if the user says it is right. */
+  | { ok: false; message: string; confirm?: boolean };
 
 /**
  * "Set my starting weight" on the first encounter with an exercise: the user's own set (weight x reps)
  * becomes the lift's baseline, like a set entered at onboarding (flagged `origin.userSet`). It replaces
  * any estimate, seeds the e1RM, and from then on the strict caps apply (the lift has a baseline).
- * Refused once the exercise has logged working sets: from then on its history decides.
+ * Sanity-checked first (`checkStartingWeight`): bad or absurd values are refused, and one far above the
+ * related-lift estimate (or a plausible ceiling) needs `confirmed`. Refused once the exercise has logged
+ * working sets: from then on its history decides.
  */
-export async function setStartingWeight(db: LiftCycleDB, exerciseId: string, set: { load: number; reps: number }, now: string): Promise<StartingWeightResult> {
-  if (!isLoadable(exerciseId)) return { ok: false, message: 'This exercise has no added weight to set.' };
-  if (!(set.load > 0) || !Number.isFinite(set.load) || !Number.isInteger(set.reps) || set.reps < 1 || set.reps > MAX_REPS_FOR_E1RM) {
-    return { ok: false, message: `Enter a weight and 1 to ${MAX_REPS_FOR_E1RM} reps.` };
-  }
+export async function setStartingWeight(
+  db: LiftCycleDB, exerciseId: string, set: { load: number; reps: number }, now: string, opts: { confirmed?: boolean } = {},
+): Promise<StartingWeightResult> {
   const logged = (await db.logs.toArray()).some((l) => l.sets.some((x) => x.exerciseId === exerciseId && !x.warmup));
   if (logged) return { ok: false, message: 'This exercise already has logged sets, so its history sets the weight.' };
-  const eq = await loadEquipment(db);
-  const prev = await db.lifts.get(exerciseId);
+  const [profile, all] = await Promise.all([getProfile(db), db.lifts.toArray()]);
+  const eq = getEquipment(profile);
+  const seed = isLoadable(exerciseId) ? estimateFromRelated(exerciseId, knownLifts(all, { bodyweight: profile?.bodyweight })) : null;
+  const maxLoad = isLoadable(exerciseId) ? loadableLoads(exerciseId, eq).at(-1) : undefined;
+  const check = checkStartingWeight(exerciseId, set, { seed, maxLoad });
+  if (check.status === 'reject') return { ok: false, message: check.message };
+  if (check.status === 'confirm' && !opts.confirmed) return { ok: false, message: check.message, confirm: true };
+  const prev = all.find((l) => l.exerciseId === exerciseId);
   const track = prev?.origin?.track ?? prev?.track ?? 'main';
   const state = initLiftState(exerciseId, track, { load: set.load, reps: set.reps }, now, eq, { userSet: true });
   await db.lifts.put(state);

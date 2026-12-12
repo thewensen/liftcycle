@@ -27,7 +27,7 @@ type Note = { kind: 'down'; exerciseId: string; load: number; undo: Draft['entri
 type SheetState =
   | { kind: 'over'; idx: number; pct: number; pain: boolean }
   | { kind: 'blocked'; idx: number; message: string }
-  | { kind: 'pain' } | { kind: 'swap' } | { kind: 'info' } | { kind: 'start'; load: number; reps: number } | { kind: 'finish'; missing: number } | { kind: 'stale'; message: string } | null;
+  | { kind: 'pain' } | { kind: 'swap' } | { kind: 'info' } | { kind: 'start'; load: number; reps: number; error?: string; confirm?: string } | { kind: 'finish'; missing: number } | { kind: 'stale'; message: string } | null;
 
 const restFor = (id: string, s: Settings) => (getExercise(id).main ? s.restDefaults.main : s.restDefaults.accessory);
 const restText = (id: string) => (getExercise(id).main ? 'rest 2–3 min' : 'rest 60–90 s');
@@ -194,11 +194,12 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
   }
 
   /** "Set my starting weight": the user's own set becomes this lift's baseline; re-prescribe it for today. */
-  async function saveStart(load: number, reps: number) {
-    setSheet(null);
+  async function saveStart(load: number, reps: number, confirmed = false) {
     const now = new Date().toISOString();
-    const res = await setStartingWeight(db, p.exerciseId, { load, reps }, now);
-    if (!res.ok) { toast({ message: res.message }); return; }
+    const res = await setStartingWeight(db, p.exerciseId, { load, reps }, now, { confirmed });
+    // Refused or implausibly high: say so inside the sheet (confirm keeps the values for a second tap).
+    if (!res.ok) { setSheet({ kind: 'start', load, reps, ...(res.confirm ? { confirm: res.message } : { error: res.message }) }); return; }
+    setSheet(null);
     const id = p.exerciseId;
     const planned = draft.session.exercises.find((x) => x.exerciseId === id) ?? { ...p, reasons: [] };
     const next = await prescribeExercise(db, planned, { deload: draft.session.deload, lightDay: draft.lightDay, now });
@@ -426,16 +427,24 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
       {sheet?.kind === 'info' && <ExerciseInfoSheet exerciseId={p.exerciseId} onClose={() => setSheet(null)} />}
       {sheet?.kind === 'start' && eq && (
         <Sheet title={`Set my starting weight: ${ex.name}`} onClose={() => setSheet(null)}
-          actions={<Button variant="primary" block onClick={() => saveStart(sheet.load, sheet.reps)}>Use this starting weight</Button>}>
+          actions={sheet.confirm
+            ? <Button variant="primary" block onClick={() => saveStart(sheet.load, sheet.reps, true)}>Yes, use {u.fmt(sheet.load)} × {sheet.reps}</Button>
+            : <Button variant="primary" block onClick={() => saveStart(sheet.load, sheet.reps)}>Use this starting weight</Button>}>
           <p className="muted">A weight you can lift for these reps with good form, close to your limit. We plan from it instead of the estimate.</p>
           <div className="mt12">
             <Stepper label="Starting weight" unit="kg" value={sheet.load} step={(v, d) => nextLoad(p.exerciseId, eq, v, d)}
-              onChange={(load) => setSheet({ ...sheet, load })} describe={(v) => `Weight ${v} kg`} />
+              onChange={(load) => setSheet({ kind: 'start', load, reps: sheet.reps })} describe={(v) => `Weight ${v} kg`} />
           </div>
           <div className="mt12">
             <Stepper label="Reps" unit="reps" value={sheet.reps} min={1} step={(v, d) => Math.min(MAX_REPS_FOR_E1RM, Math.max(1, v + d))}
-              onChange={(reps) => setSheet({ ...sheet, reps })} describe={(v) => `${v} reps`} />
+              onChange={(reps) => setSheet({ kind: 'start', load: sheet.load, reps })} describe={(v) => `${v} reps`} />
           </div>
+          {sheet.error && <div className="mt12"><Notice tone="danger" role="alert" title={sheet.error} /></div>}
+          {sheet.confirm && (
+            <div className="mt12"><Notice tone="warn" role="alert" title={sheet.confirm}>
+              If it's right, we start from it and the usual per-session limits still apply after that.
+            </Notice></div>
+          )}
         </Sheet>
       )}
       {sheet?.kind === 'swap' && eq && (

@@ -5,7 +5,7 @@ import backupV6 from './fixtures/backup-v6.json?raw';
 import { LiftCycleDB, readSnapshot, writeSnapshot } from './db';
 import { mergeSnapshots, parseBackup, replayLiftStates } from './backup';
 import {
-  applyRebuild, completeSession, deleteLog, getActiveMeso, getLogs, getProfile, nextPlannedSession, onboard, prescribeCycle,
+  applyRebuild, completeSession, deleteLog, getActiveMeso, getLogs, getProfile, liftStatesFor, nextPlannedSession, onboard, prescribeCycle,
   prescribeExercise, prescribeSession, prescribeSwap, previewRebuild, restoreLog, setStartingWeight,
 } from './app';
 import { DEFAULT_EQUIPMENT, getExercise, loadJumpCap, plateBreakdown, swapPlanned } from '../engine';
@@ -142,6 +142,37 @@ describe('estimate from related lifts (app)', () => {
     // The user-set start replays like any baseline.
     const snap = await readSnapshot(db);
     expect(sort(replayLiftStates(snap.lifts, snap.logs, snap.mesocycles, snap.profile))).toEqual(sort(snap.lifts));
+  });
+
+  it('"Set my starting weight" sanity bounds: 1000 kg refused, 1.6x the estimate needs confirming, a confirmed high value is strictly capped', async () => {
+    const db = await lifter();
+    const meso = (await getActiveMeso(db))!;
+    const pe = plannedOf(meso, 'row');
+    const seedE1rm = (await liftStatesFor(db, ['row'], day(1))).get('row')!.origin!.seed!.e1rm;
+    // Typo: refused outright, nothing saved (the reviewer's case was bench 1000 x 5).
+    for (const id of ['bench', 'row']) {
+      const r = await setStartingWeight(db, id, { load: 1000, reps: 5 }, day(1));
+      expect(r.ok).toBe(false);
+      expect(r.ok === false && r.confirm).toBeFalsy();
+    }
+    expect((await db.lifts.get('bench'))!.origin!.userSet).toBeUndefined();
+    expect((await db.lifts.get('row'))!.origin!.baseline).toBeNull();
+    // 1.6x the estimate: asks first, saves nothing until confirmed.
+    const high = Math.round(seedE1rm * 1.6 / (1 + 8 / 30) / 2.5) * 2.5;
+    const ask = await setStartingWeight(db, 'row', { load: high, reps: 8 }, day(1));
+    expect(ask).toMatchObject({ ok: false, confirm: true });
+    expect((await db.lifts.get('row'))!.origin!.baseline).toBeNull();
+    // A normal value is accepted straight away (another lift).
+    expect((await setStartingWeight(db, 'db_row', { load: 20, reps: 10 }, day(1))).ok).toBe(true);
+    // Confirmed: saved as a baseline, and the strict cap applies from there.
+    expect((await setStartingWeight(db, 'row', { load: high, reps: 8 }, day(1), { confirmed: true })).ok).toBe(true);
+    const rx = await prescribeExercise(db, pe, { now: day(1) });
+    expect(rx.load).toBeLessThanOrEqual(high * (1 + loadJumpCap(false)) + 1e-9);
+    // After a session the next jump is still within the strict cap (it has a baseline now).
+    await train(db, 1, 4, (p) => (p.exerciseId === 'row' ? p.targetRir + 2 : p.targetRir));
+    const row = (await db.lifts.get('row'))!;
+    const next = await prescribeExercise(db, pe, { now: day(20) });
+    expect(next.load).toBeLessThanOrEqual(row.workingLoad * (1 + loadJumpCap(false)) + 1e-9);
   });
 
   it('Rebuild plan uses the same estimates for the same exercises', async () => {
