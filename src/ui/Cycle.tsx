@@ -227,11 +227,12 @@ export function Cycle({ onReview }: { onReview: () => void }) {
         </Sheet>
       )}
       {swap && eq && (() => {
-        const pe = meso.sessions.flatMap((s) => s.exercises).find((e) => e.exerciseId === swap)!;
+        const sess = meso.sessions.find((s) => s.exercises.some((e) => e.exerciseId === swap))!;
+        const pe = sess.exercises.find((e) => e.exerciseId === swap)!;
         return (
-          <SwapSheet planned={pe} eq={eq} exclude={[]} opts={{}} cycleOnly onClose={() => { setSwap(null); setDetail(null); }}
-            onPick={async (to) => {
-              await swapForCycle(db, swap, to, new Date().toISOString());
+          <SwapSheet planned={pe} session={sess} root={swap} eq={eq} exclude={[]} opts={{}} cycleOnly onEquipment={setEq} onClose={() => { setSwap(null); setDetail(null); }}
+            onPick={async (to, { anyway }) => {
+              await swapForCycle(db, swap, to, new Date().toISOString(), swap, { anyway });
               toast({ message: `${getExercise(swap).name} swapped for ${getExercise(to).name}` });
               setSwap(null); setDetail(null); load();
             }} />

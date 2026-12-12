@@ -1,5 +1,5 @@
 // Plain-English copy (spec section 4). Engine reason strings are rewritten here, not in the engine.
-import type { BlockPhase, Equipment, Goals, Mesocycle, Model, Prescription } from '../engine';
+import type { BlockPhase, Equipment, Goals, Mesocycle, Model, MuscleGroup, Pattern, Prescription } from '../engine';
 import { GOAL_KEYS, isLoadable } from '../engine';
 
 export const GOAL_SHORT: Record<keyof Goals, string> = { hyp: 'Muscle', str: 'Strength', fit: 'Fitness', fat: 'Lean out' };
@@ -141,3 +141,21 @@ export const GLOSSARY: [string, string][] = [
   ['Light day', 'When you feel rough, one set fewer and one more rep left in the tank. Progress continues next session.'],
   ['Cycle', 'A block of weeks with a plan that builds, ends with an easy week, then gets reviewed.'],
 ];
+
+export const MUSCLE_LABEL: Record<MuscleGroup, string> = {
+  chest: 'Chest', back: 'Back', shoulders: 'Shoulders', biceps: 'Biceps', triceps: 'Triceps',
+  quads: 'Quads', hamstrings: 'Hamstrings', glutes: 'Glutes', calves: 'Calves', core: 'Core',
+};
+
+export const PATTERN_LABEL: Record<Pattern, string> = {
+  squat: 'Squat', hinge: 'Hinge', h_push: 'Horizontal push', v_push: 'Vertical push', h_pull: 'Horizontal pull', v_pull: 'Vertical pull',
+  lunge: 'Lunge', isolation: 'Isolation',
+};
+
+const sets = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+
+/** One line for the swap sheet, e.g. "Chest volume this week: 12 → 9 sets". Only the biggest change; null when nothing moved enough. */
+export function volumeNote(changes: { group: MuscleGroup; before: number; after: number }[]): string | null {
+  if (!changes.length) return null;
+  return changes.slice(0, 1).map((c) => `${MUSCLE_LABEL[c.group]} volume this week: ${sets(c.before)} → ${sets(c.after)} sets`).join('. ');
+}
