@@ -5,7 +5,7 @@ import backupV6 from '../data/fixtures/backup-v6.json?raw';
 import { parseBackup, replayLiftStates, SCHEMA_VERSION } from '../data/backup';
 import type { Snapshot } from '../data/backup';
 import { DRAFT_KEY, RUN_DRAFT_KEY, SETTINGS_KEY, DEFAULT_SETTINGS, writeSnapshot } from '../data/db';
-import { applyRebuild, completeSession, deleteLog, deleteRun, getActiveMeso, getLogs, nextPlannedSession, onboard, prescribeSession, previewRebuild, restoreLog, saveSettings, updateProfile } from '../data/app';
+import { applyRebuild, completeSession, deleteLog, deleteRun, saveRun, getActiveMeso, getLogs, nextPlannedSession, onboard, prescribeSession, previewRebuild, restoreLog, saveSettings, updateProfile } from '../data/app';
 import { canonical, jsonCopy } from './canon';
 import { forgetSyncState, SyncEngine } from './engine';
 import { FakeServer } from './fakeServer';
@@ -178,6 +178,40 @@ describe('two devices', () => {
     const c = dev('C');
     await firstSync(c);
     expect(sortLifts(await snap(c))).toBe(sortLifts(await snap(a)));
+  });
+
+  it('two devices first meeting the same exercise offline replay like one device doing both sessions', async () => {
+    const { clock, a, b } = await pair();
+    a.transport.online = false;
+    b.transport.online = false;
+    await logNext(b.db, clock.tick(86400000), 'b2'); // B meets the session-2 exercises first
+    await logNext(a.db, clock.tick(86400000), 'a2'); // A meets them a day later, without B's log
+    a.transport.online = true;
+    b.transport.online = true;
+    for (const d of [a, b, a, b]) await d.engine.sync();
+    expect(await syncedView(a.store)).toBe(await syncedView(b.store));
+
+    // One device training the same sets on the same days.
+    const merged = await snap(a);
+    const one = makeDevice(new FakeServer(), 'solo', new Clock(), 'solo');
+    await onboardDevice(one, '2027-03-01T00:00:00.000Z');
+    const atOnboarding = new Set((await one.db.lifts.toArray()).map((l) => l.exerciseId));
+    const meso = (await getActiveMeso(one.db))!;
+    for (const log of [...merged.logs].sort((x, y) => (x.date < y.date ? -1 : 1))) {
+      const session = meso.sessions.find((x) => x.id === log.plannedSessionId)!;
+      const rx = await prescribeSession(one.db, session, { now: log.date });
+      await completeSession(one.db, { id: log.id, meso, session, prescriptions: rx, sets: log.sets, now: log.date });
+    }
+    expect(sortLifts(merged)).toBe(sortLifts(await snap(one)));
+    // The new exercises start at B's first session and count both sessions.
+    const s2 = meso.sessions.find((x) => x.id === merged.logs.find((l) => l.id === 'b2')!.plannedSessionId)!;
+    const fresh = s2.exercises.map((e) => e.exerciseId).filter((id) => !atOnboarding.has(id) && !meso.sessions[0].exercises.some((e) => e.exerciseId === id));
+    expect(fresh.length).toBeGreaterThan(0);
+    for (const id of fresh) {
+      const l = merged.lifts.find((x) => x.exerciseId === id)!;
+      expect(l.origin!.at).toBe(merged.logs.find((x) => x.id === 'b2')!.date);
+      expect(l.outcomes).toHaveLength(2);
+    }
   });
 
   it('both edit the same plan offline: the newest edit wins everywhere, nothing else is lost', async () => {
@@ -403,19 +437,55 @@ describe('push outcomes', () => {
     expect((await a.engine.sync()).status).toBe('synced');
   });
 
-  it('a device clock far ahead: rows are refused as future and stay pending', async () => {
+  it('a device clock a year ahead: refused while wrong, then the real latest edit wins everywhere once fixed', async () => {
+    const { server, dev, clock } = world();
+    const a = dev('A');
+    const b = dev('B');
+    await onboardDevice(a, clock.now());
+    await firstSync(a);
+    await firstSync(b);
+    // A's clock jumps a year ahead (its app writes and its sync both use it).
+    const wrong = new Clock(clock.ms + 365 * 86400_000);
+    const aWrong = new SyncEngine({ store: a.store, transport: a.transport, userId: U, now: wrong.now, config: { minIntervalMs: 0 }, sleep: async () => {} });
+    await updateProfile(a.db, { bodyweight: 99 }, wrong.tick());
+    await saveRun(a.db, { id: 'a-run', date: wrong.now(), modality: 'incline-walk', inclinePct: 5, durationSecs: 600, structure: { warmup: 0, cooldown: 0, blocks: [] }, source: 'manual' }, wrong.now());
+    const r = await aWrong.sync();
+    expect(r.status).toBe('pending');
+    expect(r.issues).toEqual([{ kind: 'clock', keys: expect.arrayContaining(['profile/profile', 'run/a-run']) }]);
+    // Later, in real time, B makes a real edit.
+    await updateProfile(b.db, { bodyweight: 70 }, clock.tick(3600_000));
+    await b.engine.sync();
+    // A's clock is fixed. Sync a few times on both.
+    clock.tick(3600_000);
+    for (const d of [a, b, a, b]) expect((await d.engine.sync()).status).toBe('synced');
+    for (const d of [a, b]) {
+      expect((await d.db.kv.get('profile'))!.value).toMatchObject({ bodyweight: 70 });
+      // A's other edit is kept, at a real time.
+      const run = (await d.db.runs.get('a-run'))!;
+      expect(Date.parse(run.updatedAt)).toBeLessThanOrEqual(clock.ms);
+    }
+    expect(server.rowsOf(U).every((x) => Date.parse(x.updated_at) <= clock.ms)).toBe(true);
+    expect(await syncedView(a.store)).toBe(await syncedView(b.store));
+    // A later edit on A wins as normal.
+    await updateProfile(a.db, { bodyweight: 72 }, clock.tick());
+    await a.engine.sync();
+    await b.engine.sync();
+    expect((await b.db.kv.get('profile'))!.value).toMatchObject({ bodyweight: 72 });
+  });
+
+  it('a pulled record whose data carries a far-future time cannot win on that time', async () => {
     const { server, dev, clock } = world();
     const a = dev('A');
     await onboardDevice(a, clock.now());
     await firstSync(a);
-    const ahead = new Date(clock.ms + 3600_000).toISOString();
-    await updateProfile(a.db, { bodyweight: 99 }, ahead);
-    const r = await a.engine.sync();
-    expect(r.issues).toEqual([{ kind: 'clock', keys: ['profile/profile'] }]);
-    expect(r.status).toBe('pending');
-    clock.tick(3600_000);
+    // Written by a misbehaving client: a sane row time, a far-future time inside the data.
+    const p = server.rowsOf(U).find((x) => x.kind === 'profile')!;
+    server.push(U, [{ ...p, data: { ...p.data, bodyweight: 50, updatedAt: '2030-01-01T00:00:00.000Z' }, updated_at: clock.tick() }]);
+    await a.engine.sync();
+    expect((await a.db.kv.get('profile'))!.value).toMatchObject({ bodyweight: 50, updatedAt: clock.now() });
+    await updateProfile(a.db, { bodyweight: 60 }, clock.tick());
     expect((await a.engine.sync()).status).toBe('synced');
-    expect(server.rowsOf(U).find((x) => x.kind === 'profile')!.data).toMatchObject({ bodyweight: 99 });
+    expect(server.rowsOf(U).find((x) => x.kind === 'profile')!.data).toMatchObject({ bodyweight: 60 });
   });
 });
 
@@ -429,12 +499,17 @@ describe('mass-delete guard', () => {
     await a.db.runs.bulkPut(Array.from({ length: 20 }, (_, i) => ({ ...base, id: `extra-${i}`, updatedAt: clock.now() })));
     await firstSync(a);
     await firstSync(b);
-    const live = server.rowsOf(U).length;
+    const live = server.rowsOf(U).filter((x) => x.kind !== 'lift').length;
     // Something wipes most runs on A (e.g. a replace-import of an old file).
     await a.db.runs.clear();
     const r = await a.engine.sync();
     expect(r.status).toBe('confirm-deletes');
     expect(r.pendingDeletes).toEqual({ count: 24, total: live });
+    expect(server.rowsOf(U).filter((x) => x.deleted)).toHaveLength(0);
+    // Unrelated edits still go up while the deletes wait.
+    await updateProfile(a.db, { bodyweight: 77 }, clock.tick());
+    expect((await a.engine.sync()).status).toBe('confirm-deletes');
+    expect(server.rowsOf(U).find((x) => x.kind === 'profile')!.data).toMatchObject({ bodyweight: 77 });
     expect(server.rowsOf(U).filter((x) => x.deleted)).toHaveLength(0);
     // Still refused on the next automatic sync.
     expect((await a.engine.sync()).status).toBe('confirm-deletes');

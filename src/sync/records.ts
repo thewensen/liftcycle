@@ -183,7 +183,11 @@ export function decodeRow(r: PulledRow): DecodeResult {
   if (idOf(r.kind, data) !== r.id) return bad('id does not match its data');
   if (hasOwnTime(r.kind) && typeof data.updatedAt !== 'string') return bad('no updatedAt');
   if (!hasShape(r.kind, data)) return bad('bad shape');
-  return { ok: true, row: { kind: r.kind, id: r.id, key: keyOf(r.kind, r.id), deleted, data, updatedAt, v: r.v, seq: r.seq, hash: trackHash(r.kind, data) } };
+  // The row's updated_at passed the server's future-time check; a later time inside `data` did not, so it
+  // must not decide newest-wins on other devices.
+  const fixed = hasOwnTime(r.kind) && isoOf(data.updatedAt) !== null && Date.parse(data.updatedAt as string) > Date.parse(updatedAt) + 5 * 60_000
+    ? { ...data, updatedAt } : data;
+  return { ok: true, row: { kind: r.kind, id: r.id, key: keyOf(r.kind, r.id), deleted, data: fixed, updatedAt, v: r.v, seq: r.seq, hash: trackHash(r.kind, fixed) } };
 }
 
 /**

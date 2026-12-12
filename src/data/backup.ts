@@ -226,7 +226,7 @@ export function mergeSnapshots(local: Snapshot, incoming: Snapshot): { result: S
   const summary: MergeSummary = { added: 0, updated: 0, unchanged: 0, archivedPlans: 0 };
   const mesocycles = unionRetired(mergeBy(local.mesocycles, incoming.mesocycles, (m) => m.id, summary), [...local.mesocycles, ...incoming.mesocycles]);
   const logs = mergeBy(local.logs, incoming.logs, (l) => l.id, summary);
-  const lifts = mergeBy(local.lifts, incoming.lifts, (l) => l.exerciseId, summary);
+  const lifts = keepEarliestOrigins(mergeBy(local.lifts, incoming.lifts, (l) => l.exerciseId, summary), [...local.lifts, ...incoming.lifts], logs);
   const reviews = mergeBy(local.reviews, incoming.reviews, (r) => r.id, summary);
   // Runs: union by id, newest wins. They are separate from lifting logs, so replay below never sees them.
   const runs = mergeBy(local.runs ?? [], incoming.runs ?? [], (r) => r.id, summary);
@@ -242,6 +242,31 @@ export function mergeSnapshots(local: Snapshot, incoming: Snapshot): { result: S
   if (incoming.profile && (!profile || incoming.profile.updatedAt > profile.updatedAt)) profile = incoming.profile;
 
   return { result: { profile, mesocycles: fixed, logs, lifts: replayLiftStates(lifts, logs, fixed, profile), reviews, runs, cardioCycles }, summary };
+}
+
+/**
+ * A lift's origin is merged apart from the rest of its state (which replay recomputes anyway). When copies
+ * disagree (two devices first met the exercise offline), keep the earliest origin, so replay includes the
+ * sessions logged since then on every device: the result equals one device doing all the sessions. An earlier
+ * origin with no work sets of the lift before the next one was superseded (e.g. an estimate replaced by "Set my
+ * starting weight" before any set was logged) and gives way to it. Deterministic, so every device agrees.
+ */
+function keepEarliestOrigins(merged: LiftState[], all: LiftState[], logs: LoggedSession[]): LiftState[] {
+  return merged.map((m) => {
+    if (!m.origin) return m;
+    const copies = all.filter((l) => l.exerciseId === m.exerciseId && l.origin);
+    const ats = [...new Set(copies.map((l) => l.origin!.at))].sort();
+    if (ats.length < 2) return m;
+    const worked = (from: string, to: string) => logs.some((l) => l.source !== BACKFILL_SOURCE && l.date >= from && l.date < to
+      && l.sets.some((x) => x.exerciseId === m.exerciseId && !x.warmup));
+    let i = 0;
+    while (i + 1 < ats.length && !worked(ats[i], ats[i + 1])) i++;
+    if (m.origin.at === ats[i]) return m;
+    // Copies with the same start differ only by what later prescriptions added (e.g. the seed): newest wins, as for records.
+    const pick = copies.filter((l) => l.origin!.at === ats[i])
+      .sort((a, b) => (a.updatedAt !== b.updatedAt ? (a.updatedAt > b.updatedAt ? -1 : 1) : JSON.stringify(a.origin) < JSON.stringify(b.origin) ? -1 : 1))[0];
+    return { ...m, origin: pick.origin };
+  });
 }
 
 /** Only one cycle may be active: the most recently created stays active, the others are archived. */
