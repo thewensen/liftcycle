@@ -1,6 +1,6 @@
 # Supabase setup checklist
 
-For a non-expert. Do the steps in order and tick them off. Nothing here needs code changes. The app does not use Supabase yet; this prepares the project so the app work can start.
+For a non-expert. Do the steps in order and tick them off. Nothing here needs code changes. The app (phase 1) uses Supabase for sign-in only: email and password accounts for a closed beta. Nothing is synced or uploaded yet.
 
 Dashboard menus and button names change often. Where a step says **verify in the dashboard**, the name below is from memory or the docs and the layout may differ. If something does not match, look for the nearest equivalent and do not guess.
 
@@ -14,7 +14,7 @@ Dashboard menus and button names change often. Where a step says **verify in the
 | Database password | **Never.** Password manager only. |
 | Google OAuth client secret | **Never.** Pasted only into the Supabase dashboard. |
 
-If a secret leaks: rotate it straight away (see Supabase's "rotate leaked API keys" guide, https://supabase.com/docs/guides/security/rotate-leaked-api-keys). The repo has a check (`node scripts/check-secrets.mjs`, also run by `npm test`) that fails if a service_role key is committed.
+If a secret leaks: rotate it straight away (see Supabase's "rotate leaked API keys" guide, https://supabase.com/docs/guides/security/rotate-leaked-api-keys). The repo has a check (`node scripts/check-secrets.mjs`, also run by `npm test`) that fails if a service_role key is committed. The deploy workflow also runs `node scripts/check-secrets.mjs --dist dist` on the built site.
 
 ## B. Create the project
 
@@ -39,9 +39,9 @@ Find these under Authentication in the dashboard (**verify in the dashboard**; t
 - [ ] 11. Redirect allow-list, exact URLs only, **no wildcards** (never `*` or `**`, and never `https://*.github.io/**`, which would let any GitHub user receive login tokens):
   - `https://thewensen.github.io/liftcycle/`
   - for local testing only, you may also add `http://localhost:5173/liftcycle/` and `http://localhost:4173/liftcycle/`. Remove them on the production project if you do not test against it.
-- [ ] 12. Email provider: enable Email sign-in (passwordless). Turn **off** email-and-password sign-up if the dashboard offers that choice, and keep **anonymous sign-ins off**.
-- [ ] 13. Email templates: edit the "Magic link" and "Confirm sign up" templates so the email contains both the link and the 6-digit code. Add the code with `{{ .Token }}`, for example: `Your LiftCycle code: {{ .Token }}`, leaving the existing `{{ .ConfirmationURL }}` link in place. The code is what the installed app uses; the link is the fallback. Confirm the code length is 6 in the dashboard (**verify in the dashboard**: the setting may be called OTP length).
-- [ ] 14. Google sign-in (optional for the first test, planned for launch):
+- [ ] 12. Email provider: enable the Email provider with **email and password sign-up ON** (the app signs in with a password; there is no one-time code or magic link). Turn **"Confirm email" OFF**, so sign-up returns a signed-in session at once and no verification email is sent (the built-in sender only reaches project team members). Set the minimum password length to **8** (**verify in the dashboard**: Authentication, Sign In / Providers, Email). Keep **anonymous sign-ins off**. Because email is not verified, the app warns people at sign-up to check their address, since a wrong one cannot be recovered.
+- [ ] 13. Email templates: nothing to change for now. No sign-up, code or magic-link email is sent. Only "Reset password" emails are sent, and only to project team members until custom SMTP is set up (step 15). The app says so next to "Forgot password".
+- [ ] 14. Google and Apple sign-in: **later, not in this phase.** Skip this step for the beta. When it is time, Google needs:
   1. In Google Cloud Console, create or choose a project.
   2. Configure the OAuth consent screen: app name, support email, and later the privacy policy link.
   3. Create credentials of type OAuth client ID, application type **Web application**.
@@ -59,12 +59,20 @@ Find these under Authentication in the dashboard (**verify in the dashboard**; t
 ## F. Give the app its two public values
 
 - [ ] 18. In Project settings, API (**verify in the dashboard**), copy the **Project URL** and the **anon public / publishable key**. These two are safe to share.
-- [ ] 19. They will be set as GitHub Actions variables named `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (a later change wires this up). Do not copy the service_role / secret key anywhere, even though it is on the same page.
+- [ ] 19. In the GitHub repo, open Settings, Secrets and variables, Actions, the **Variables** tab (not Secrets), and add `VITE_SUPABASE_URL` (the Project URL) and `VITE_SUPABASE_PUBLISHABLE_KEY` (the publishable / anon key). The deploy workflow passes both into the build. Do not copy the service_role / secret key anywhere, even though it is on the same page.
+- [ ] 19a. Re-run the **Deploy to GitHub Pages** workflow. **If either variable is missing or empty, the Account feature is simply off** and the app stays local-only; nothing breaks. Open Settings in the live app and check for "Account (beta)".
+- [ ] 19b. Add your closed-beta testers' email addresses to the project team if you want password-reset emails to reach them (see step 15).
 
 ## G. Reminders for later (not now)
 
-- [ ] 20. Delete-account uses the `delete_me()` function. Test it on a throwaway user before real users (see H). If Supabase refuses, an Edge Function is the fallback.
-- [ ] 21. Before public launch: privacy policy and consent screen live, Pro plan, custom SMTP, CAPTCHA, run the Security Advisor (**verify in the dashboard**).
+- [ ] 20. Delete-account (marked beta in the app) calls the `delete_me()` function. Test it on a throwaway user before real users (see H): sign up in the app, then Settings, Account (beta), Delete account, and check the user is gone under Authentication, Users. If Supabase refuses, an Edge Function is the fallback.
+- [ ] 21. **Before public launch (the pre-launch list):**
+  - custom SMTP (needed for password-reset emails to reach anyone, and for any verification email);
+  - email verification, or social login (Google, Apple), because with "Confirm email" off anyone can sign up with any address, and a mistyped address cannot be recovered;
+  - CAPTCHA on sign-up and sign-in, to stop sign-up abuse and protect the email quota;
+  - the Pro plan (free projects pause after about a week of low activity);
+  - a lawyer's review of the in-app Privacy page (it is a draft) and the consent text;
+  - run the Security Advisor (**verify in the dashboard**).
 
 ## H. How to check the setup
 
@@ -99,3 +107,10 @@ Run these in the SQL editor.
    ```
 7. Dashboard checks (**verify in the dashboard**): region shows Sydney; Site URL and redirect list match step 10 and 11 exactly; the Security Advisor shows no errors for `records`.
 8. Optional full proof: run the pgTAP tests locally as described in [README.md](README.md).
+
+## I. What the app does with this (phase 1)
+
+- Settings, Account (beta) appears only when both build variables are set. Sign-up and sign-in use email and password. The session is kept in the browser's own storage by the Supabase library, which is loaded only when someone opens Account or already has a stored session. Local-only users never download it and the app makes no calls to Supabase.
+- Sign out only signs out this device. Delete account calls `delete_me()`, then signs out. Neither touches training data on the phone.
+- Nothing is uploaded. Syncing comes later and will need its own consent.
+- If sign-up says it "needs email confirmation", "Confirm email" is still on (step 12).
