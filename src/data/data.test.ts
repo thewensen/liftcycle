@@ -16,7 +16,7 @@ import {
   getSettings, impossibleInActive, nextPlannedSession, pickSession, weekChoices, onboard, prescribeSession, prescribeSwap, saveSettings, swapForCycle,
   updateEquipment,
 } from './app';
-import { ALL_GROUPS, blendParams, canDo, DEFAULT_EQUIPMENT, isMachine, MACHINES, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, HARD_CAP_FACTOR, HOME_DEFAULT, initLiftState, LEGACY_DEFAULT_EQUIPMENT, plateBreakdown, plateInventory, plateStock, barWeightFor, normaliseGoals, PRIORITY_BONUS, substitute, weeklySets, weekVolume } from '../engine';
+import { ALL_GROUPS, takesSmallestStep, blendParams, canDo, DEFAULT_EQUIPMENT, isMachine, MACHINES, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, HARD_CAP_FACTOR, HOME_DEFAULT, initLiftState, LEGACY_DEFAULT_EQUIPMENT, plateBreakdown, plateInventory, plateStock, barWeightFor, normaliseGoals, PRIORITY_BONUS, substitute, weeklySets, weekVolume } from '../engine';
 import type { EquipmentProfile, LoggedSession, LoggedSet, MuscleGroup } from '../engine';
 
 let n = 0;
@@ -1444,3 +1444,53 @@ describe('rep ranges: old plans and replay', () => {
 function sortLifts<T extends { exerciseId: string }>(xs: T[]): T[] {
   return [...xs].sort((x, y) => (x.exerciseId < y.exerciseId ? -1 : 1));
 }
+
+describe('small accessories catching up: replay, merge and backups', () => {
+  /** Train a few sessions with every set at the top of the range and 4+ reps left (easy). */
+  async function trainEasy(db: LiftCycleDB, count: number) {
+    for (let i = 0; i < count; i++) {
+      const meso = (await getActiveMeso(db))!;
+      const session = nextPlannedSession(meso, await getLogs(db, meso.id));
+      if (!session) break;
+      const rx = await prescribeSession(db, session, { now: day(1 + i * 2) });
+      const sets = rx.flatMap((p) => Array.from({ length: p.sets }, () => ({ exerciseId: p.exerciseId, load: p.load, reps: p.repMax, rir: 4 })));
+      await completeSession(db, { id: `easy-${i}`, meso, session, prescriptions: rx, sets, now: day(1 + i * 2) });
+    }
+  }
+  const strip = (xs: Snapshot['lifts']) => sortLifts(xs).map(({ updatedAt: _u, ...l }) => l);
+
+  it('catches up live, replay equals live, and a two-device merge converges', async () => {
+    const db = await setup(24);
+    await trainEasy(db, 6);
+    const snap = await readSnapshot(db);
+    const logged = new Map<string, number[]>();
+    for (const l of [...snap.logs].sort((a, b) => (a.date < b.date ? -1 : 1))) {
+      for (const s of l.sets) if (!s.warmup) logged.set(s.exerciseId, [...(logged.get(s.exerciseId) ?? []).filter((x) => x !== s.load), s.load]);
+    }
+    // Some small accessory rose by more than the 5% cap between two sessions (and within 1.5x).
+    const jumps = [...logged].flatMap(([id, loads]) => loads.slice(1).map((l, k) => ({ id, ratio: l / loads[k] })));
+    expect(jumps.some((j) => j.ratio > 1.05 + 1e-9 && takesSmallestStep(getExercise(j.id)))).toBe(true);
+    expect(jumps.every((j) => j.ratio <= 1.5 + 1e-9)).toBe(true);
+    // Replay equals live.
+    expect(strip(replayLiftStates(snap.lifts, snap.logs, snap.mesocycles, snap.profile))).toEqual(strip(snap.lifts));
+    // Merge with a device that has fewer logs: replay reaches the same states, both ways.
+    const partial = { ...snap, logs: snap.logs.slice(0, 2) };
+    expect(strip(mergeSnapshots(partial, snap).result.lifts)).toEqual(strip(snap.lifts));
+    expect(strip(mergeSnapshots(snap, partial).result.lifts)).toEqual(strip(snap.lifts));
+    // Backup round trip keeps the states (no schema change).
+    const file = parseBackup(JSON.stringify(toBackup(snap, day(30))));
+    const db2 = freshDb();
+    await writeSnapshot(db2, file);
+    expect(sortLifts((await readSnapshot(db2)).lifts)).toEqual(sortLifts(snap.lifts));
+  });
+
+  it('main lifts with a baseline never jump past the cap with easy sets', async () => {
+    const db = await setup(24);
+    await trainEasy(db, 6);
+    const snap = await readSnapshot(db);
+    for (const id of ['squat', 'bench']) {
+      const loads = snap.logs.sort((a, b) => (a.date < b.date ? -1 : 1)).flatMap((l) => l.sets.filter((s) => s.exerciseId === id && !s.warmup).slice(0, 1).map((s) => s.load));
+      for (let k = 1; k < loads.length; k++) expect(loads[k] / loads[k - 1], id).toBeLessThanOrEqual(1 + (id === 'squat' ? 0.075 : 0.05) + 1e-9);
+    }
+  });
+});
