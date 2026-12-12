@@ -53,7 +53,7 @@ export function RunScheduleSheet({ state, onClose, onSaved }: { state: RunPlanSt
           </p>
           <Button variant="ghost" size="sm" icon={<Sparkles size={18} aria-hidden />} onClick={() => setPlan((p) => normaliseRunPlan({ ...p, runDays: suggestRunDays(p.runsPerWeek, lifts) }))}>Suggest the best days</Button>
         </div>
-        <p className="muted small" data-testid="lift-days-note">Lifting days: {list(liftDays)}{plan.liftDays.length ? '' : ' (assumed)'}. Change them in Settings, Training.</p>
+        <p className="muted small" data-testid="lift-days-note">Lifting days: {list(liftDays)}{plan.liftDays.length ? '' : ' (assumed)'}. Change them in Plan settings.</p>
         {nudges.map((n) => <Notice key={n.day} tone="light" title="A gentle suggestion">{nudgeText(n)}</Notice>)}
       </div>
     </Sheet>

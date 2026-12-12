@@ -26,7 +26,7 @@ export function TrimNotice({ sessionId, deps = [] }: { sessionId?: string; deps?
             {trims.map((t) => <li key={`${t.sessionId}-${t.exerciseId}`}><Scissors size={16} aria-hidden /><span className="num">{sessionId ? '' : `Day ${t.day}: `}{t.name} {t.fromSets} → {t.toSets} {t.toSets === 1 ? 'set' : 'sets'}</span></li>)}
           </ul>
         )}
-        <p className="small mt8">Main lifts are kept. Change this in Settings, Goals, days and timers.</p>
+        <p className="small mt8">Main lifts are kept. Change this in Plan settings.</p>
       </Notice>
     </div>
   );
