@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   autoregulate, CALIBRATION_LOAD_CAP, repRange, checkOverride, initLiftState, isCalibrating, isStalled, MAX_EXTRA_REPS, OUTGROWN_REASON, prescribe, progressedLoad, shouldGraduate, takesSmallestStep, accessoryStep, accessoryStepLimit,
-  shouldReactiveDeload, updateLiftState,
+  shouldReactiveDeload, updateLiftState, canCatchUp, catchUpLimit, catchUpRir, CATCH_UP_REASON,
 } from './progression';
-import { barWeightFor, DEFAULT_EQUIPMENT, dumbbellLoads, HOME_DEFAULT, plateBreakdown, plateInventory, plateStock, platesFor } from './equipment';
-import { getExercise } from './exercises';
+import { barWeightFor, DEFAULT_EQUIPMENT, dumbbellLoads, HOME_DEFAULT, loadableLoads, plateBreakdown, plateInventory, plateStock, platesFor } from './equipment';
+import { EXERCISES, getExercise } from './exercises';
+import { estimateFromRelated } from './related';
 import type { EquipmentProfile, LiftState, LoggedSet, PlannedExercise, Prescription } from './types';
 
 const NOW = '2027-01-01';
@@ -786,5 +787,188 @@ describe('rep ranges and double progression', () => {
     const s: LiftState = { ...settled('curl', 15, 25), lastSets: { load: 12.5, reps: [11, 11, 11] } };
     expect(prescribe(dpPlan, s).startReps).toBe(10);
     expect(prescribe(dpPlan, { ...s, lastSets: { load: 15, reps: [14, 14, 14] } }).startReps).toBe(10); // above the range
+  });
+});
+
+describe('small accessories catch up from an estimated start when the first sets are easy', () => {
+  const EPS = 1e-6;
+  const known = [{ exerciseId: 'bench', e1rm: 90 }, { exerciseId: 'squat', e1rm: 130 }, { exerciseId: 'deadlift', e1rm: 160 }, { exerciseId: 'ohp', e1rm: 55 }, { exerciseId: 'row', e1rm: 80 }, { exerciseId: 'pulldown', e1rm: 75 }];
+  const seeded = (id: string, eq: EquipmentProfile = DEFAULT_EQUIPMENT) => initLiftState(id, 'main', null, NOW, eq, { seed: estimateFromRelated(id, known) });
+  const accPlan = (id: string, targetRir = 1, repMin = 10, repMax = 15): PlannedExercise => ({ exerciseId: id, scheme: 'dp', sets: 3, repMin, repMax, targetRir, reasons: [] });
+  /** Every set at the top of the range with `rir` reps left. */
+  const top = (rx: Prescription, rir: number) => sets(rx.exerciseId, rx.load, Array(rx.sets).fill(rx.repMax), rir);
+  /** A lifter with a true e1RM `e1rm` doing what an honest user logs: the top with reps left (shown up to 4+), else what they can at the target. */
+  const honest = (rx: Prescription, e1rm: number): LoggedSet[] => {
+    const max = Math.floor(30 * (e1rm / rx.load - 1) + EPS);
+    if (max - rx.repMax >= rx.targetRir) return top(rx, Math.min(4, max - rx.repMax));
+    return sets(rx.exerciseId, rx.load, Array(rx.sets).fill(Math.max(1, Math.min(rx.repMax, max - rx.targetRir))), rx.targetRir);
+  };
+  /** The same state with a baseline: the strict rules apply. */
+  const withBaseline = (s: LiftState, userSet = true): LiftState => ({ ...s, origin: { ...s.origin!, baseline: { load: s.workingLoad, reps: 10 }, ...(userSet ? { userSet: true } : {}) } });
+
+  it('only small accessories from an estimate with no baseline, until 3 sessions or e1RM points', () => {
+    expect(canCatchUp(seeded('curl'))).toBe(true);
+    expect(canCatchUp(initLiftState('lateral_raise', 'main', null, NOW))).toBe(true); // conservative no-history start
+    for (const id of ['bench', 'squat', 'db_bench', 'db_row', 'cable_row', 'pulldown', 'goblet_squat', 'incline_bench', 'band_curl']) expect(canCatchUp(seeded(id)), id).toBe(false);
+    expect(canCatchUp(withBaseline(seeded('curl')))).toBe(false);
+    expect(canCatchUp(withBaseline(seeded('curl'), false))).toBe(false); // entered or imported baseline too
+    expect(canCatchUp(initLiftState('curl', 'main', { load: 10, reps: 12 }, NOW))).toBe(false);
+    const { origin: _o, ...legacy } = seeded('curl');
+    expect(canCatchUp(legacy as LiftState)).toBe(false); // older states without an origin stay strict
+    expect(canCatchUp({ ...seeded('curl'), outcomes: ['progress', 'progress', 'repeat'] })).toBe(false);
+    expect(canCatchUp({ ...seeded('curl'), e1rmHistory: [1, 2, 3].map((v) => ({ date: NOW, value: v })) })).toBe(false);
+  });
+
+  it('the easy threshold is target RIR + 2, or 4+ (the most the logger records)', () => {
+    expect([0, 1, 2, 3, 4].map(catchUpRir)).toEqual([2, 3, 4, 4, 4]);
+    expect(catchUpLimit(4)).toBeCloseTo(6); // 1.5x binds under 5 kg
+    expect(catchUpLimit(8)).toBeCloseTo(10.5); // +2.5 kg
+    expect(catchUpLimit(20)).toBeCloseTo(25); // +25%
+  });
+
+  it('an estimated curl with easy sets catches up in 1-2 sessions; strict rules need 5+', () => {
+    const plan = accPlan('curl');
+    const start = seeded('curl');
+    const first = prescribe(plan, start).load;
+    const strong = first * 1.25 * (1 + 16 / 30); // the right working load is about 25% above the estimate
+    const goal = (l: number) => l >= first * 1.2 - EPS;
+    const run = (s0: LiftState) => {
+      let s = s0;
+      for (let i = 1; i <= 12; i++) {
+        const rx = prescribe(plan, s);
+        s = updateLiftState(s, rx, honest(rx, strong), ctx);
+        if (goal(prescribe(plan, s).load)) return i;
+      }
+      return Infinity;
+    };
+    expect(run(start)).toBeLessThanOrEqual(2);
+    expect(run(withBaseline({ ...start, workingLoad: first }))).toBeGreaterThanOrEqual(5);
+    // The first catch-up is shown as the why line.
+    const rx = prescribe(plan, start);
+    const s1 = updateLiftState(start, rx, top(rx, 4), ctx);
+    expect(s1.catchUp).toBe(true);
+    expect(s1.extraReps).toBe(0);
+    const rx1 = prescribe(plan, s1);
+    expect(rx1.reasons).toContain(CATCH_UP_REASON);
+    expect(rx1.reps).toBe(plan.repMin); // back to the bottom of the range
+    expect(rx1.load).toBeGreaterThan(rx.load);
+  });
+
+  it('a big gap still climbs at most 1.5x and the accessory step limit per session, then calibration ends', () => {
+    const plan = accPlan('lateral_raise', 1, 10, 12);
+    let s = initLiftState('lateral_raise', 'main', null, NOW); // conservative start, the lifter is far stronger
+    const loads: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      const rx = prescribe(plan, s);
+      loads.push(rx.load);
+      s = updateLiftState(s, rx, top(rx, 4), ctx);
+    }
+    for (let i = 1; i < loads.length; i++) {
+      expect(loads[i], `session ${i}`).toBeLessThanOrEqual(catchUpLimit(loads[i - 1]) + EPS);
+      expect(loads[i]).toBeLessThanOrEqual(loads[i - 1] * 1.5 + EPS);
+    }
+    expect(loads[3]).toBeGreaterThan(loads[0]); // it did catch up
+    // Calibration ended after 3 sessions: from then on the strict rules (5% cap, reps first) apply.
+    for (let i = 4; i < loads.length; i++) expect(loads[i]).toBeLessThanOrEqual(Math.max(loads[i - 1] * 1.05, accessoryStep(getExercise('lateral_raise'), DEFAULT_EQUIPMENT, loads[i - 1]) ?? 0) + EPS);
+    expect(s.catchUp).toBeUndefined();
+  });
+
+  it('hard, unreported or below-top sets do not trigger it', () => {
+    const plan = accPlan('curl', 1);
+    const s0 = seeded('curl');
+    const rx = prescribe(plan, s0);
+    const strictNext = updateLiftState(withBaseline(s0), rx, top(rx, 3), ctx).workingLoad;
+    for (const logged of [
+      top(rx, 2), // only target + 1
+      sets('curl', rx.load, Array(rx.sets).fill(rx.repMax)), // no RIR reported
+      sets('curl', rx.load, [rx.repMax, rx.repMax, rx.repMax - 1], 4), // one set below the top
+      [...top(rx, 4).slice(0, 2), { ...top(rx, 4)[2], rir: 1 }], // one set harder
+      top(rx, 4).slice(0, 2), // fewer sets than planned
+    ]) {
+      const s1 = updateLiftState(s0, rx, logged, ctx);
+      expect(s1.catchUp).toBeUndefined();
+      expect(s1.workingLoad).toBeLessThanOrEqual(Math.max(rx.load, strictNext) + EPS);
+    }
+    // Pain and deloads still block any jump.
+    expect(updateLiftState(s0, rx, sets('curl', rx.load, Array(rx.sets).fill(rx.repMax), 4, { pain: true }), ctx).workingLoad).toBe(rx.load);
+    expect(updateLiftState(s0, rx, top(rx, 4), { ...ctx, deload: true }).workingLoad).toBe(s0.workingLoad);
+    // A flagged state never shows the catch-up line, nor does a deload.
+    const s1 = updateLiftState(s0, rx, top(rx, 4), ctx);
+    expect(prescribe(plan, { ...s1, painFlag: true }).reasons).not.toContain(CATCH_UP_REASON);
+    expect(prescribe(plan, s1, { deload: true }).reasons).not.toContain(CATCH_UP_REASON);
+    expect(prescribe(plan, s1, { deload: true }).load).toBeLessThan(s1.workingLoad);
+    // The next session clears the flag.
+    expect(updateLiftState(s1, prescribe(plan, s1), top(prescribe(plan, s1), 1), ctx).catchUp).toBeUndefined();
+  });
+
+  it('a user-set baseline stays strict (5% cap, reps first)', () => {
+    const plan = accPlan('curl', 1);
+    const s0 = initLiftState('curl', 'main', { load: 12, reps: 12 }, NOW, DEFAULT_EQUIPMENT, { userSet: true });
+    const rx = prescribe(plan, s0);
+    const s1 = updateLiftState(s0, rx, top(rx, 4), ctx);
+    expect(s1.catchUp).toBeUndefined();
+    expect(s1.workingLoad).toBeLessThanOrEqual(rx.load * 1.05 + EPS);
+    expect(s1.extraReps).toBe(1); // held and added a rep
+  });
+
+  it('main and compound lifts are unchanged by easy sets', () => {
+    for (const id of ['db_bench', 'db_row', 'cable_row', 'pulldown', 'goblet_squat', 'leg_press', 'db_ohp']) {
+      const plan = accPlan(id, 1, 8, 12);
+      const s0 = seeded(id);
+      const rx = prescribe(plan, s0);
+      const s1 = updateLiftState(s0, rx, top(rx, 4), ctx);
+      const lower = getExercise(id).lower;
+      expect(s1.workingLoad, id).toBeLessThanOrEqual(rx.load * (1 + (lower ? 0.075 : 0.05)) + EPS);
+      expect(s1.catchUp).toBeUndefined();
+    }
+    // An e1RM-driven main lift with no baseline keeps its own calibration limit (1.5x), nothing more.
+    const b0 = seeded('bench');
+    const brx = prescribe(dupPlan, b0);
+    const b1 = updateLiftState(b0, brx, sets('bench', brx.load, [8, 8, 8], 4), ctx);
+    expect(b1.catchUp).toBeUndefined();
+    expect(prescribe(dupPlan, b1).load).toBeLessThanOrEqual(b1.workingLoad * CALIBRATION_LOAD_CAP + EPS);
+  });
+
+  it('sweep: every small accessory on varied equipment stays capped, on the kit and finite', () => {
+    const kits: EquipmentProfile[] = [
+      DEFAULT_EQUIPMENT, HOME_DEFAULT,
+      { ...DEFAULT_EQUIPMENT, stackStep: 5 }, { ...DEFAULT_EQUIPMENT, stackStep: 10 },
+      { ...DEFAULT_EQUIPMENT, dumbbells: { step: 2.5, max: 30, custom: [] } },
+      { ...DEFAULT_EQUIPMENT, dumbbells: { step: 5, max: 20, custom: [5, 10, 20] } },
+    ];
+    const accessories = EXERCISES.filter((e) => takesSmallestStep(e));
+    expect(accessories.length).toBeGreaterThan(10);
+    let caught = 0;
+    for (const ex of accessories) {
+      for (const eq of kits) {
+        for (const [targetRir, rir] of [[1, 4], [2, 4], [3, 4], [0, 2]]) {
+          for (const start of [seeded(ex.id, eq), initLiftState(ex.id, 'main', null, NOW, eq)]) {
+            const plan = accPlan(ex.id, targetRir);
+            const kit = loadableLoads(ex, eq);
+            let s = start;
+            let prev: number | null = null;
+            for (let i = 0; i < 6; i++) {
+              const rx = prescribe(plan, s, {}, eq);
+              const label = `${ex.id} ${JSON.stringify(eq.dumbbells)} stack ${eq.stackStep} rir ${targetRir}/${rir} #${i}`;
+              expect(Number.isFinite(rx.load), label).toBe(true);
+              expect(kit.some((k) => Math.abs(k - rx.load) < EPS), label).toBe(true);
+              if (prev !== null) {
+                expect(rx.load, label).toBeLessThanOrEqual(Math.max(catchUpLimit(prev), prev + accessoryStepLimit(prev)) + EPS);
+                expect(rx.load, label).toBeLessThanOrEqual(prev * CALIBRATION_LOAD_CAP + EPS);
+              }
+              const next = updateLiftState(s, rx, top(rx, rir), ctx, eq);
+              if (next.catchUp) {
+                caught++;
+                expect(next.workingLoad - rx.load, label).toBeLessThanOrEqual(Math.min(rx.load * 0.5, accessoryStepLimit(rx.load)) + EPS);
+              }
+              for (const v of [next.workingLoad, next.e1rm ?? 0, next.planE1rm ?? 0]) expect(Number.isFinite(v), label).toBe(true);
+              prev = rx.load;
+              s = next;
+            }
+          }
+        }
+      }
+    }
+    expect(caught).toBeGreaterThan(accessories.length); // it does fire broadly
   });
 });

@@ -61,6 +61,58 @@ export function accessoryStep(ex: Exercise, eq: EquipmentProfile, load: number):
   return up > load + EPS && up - load <= accessoryStepLimit(load) + EPS ? up : null;
 }
 
+/** Sessions (e1RM points or logged sessions) a small accessory may catch up for, from an estimated start. */
+export const CATCH_UP_SESSIONS = 3;
+/** Sets count as easy for catching up when every one makes the top of the range with this many reps left over the target. */
+export const CATCH_UP_RIR_MARGIN = 2;
+/** Most reps left the logger can record ("4+"). */
+export const RIR_REPORT_MAX = 4;
+
+/** Reps left every set needs for a catch-up: target + 2, or "4+" when that is above what the logger records. */
+export function catchUpRir(targetRir: number): number {
+  return Math.min(targetRir + CATCH_UP_RIR_MARGIN, RIR_REPORT_MAX);
+}
+
+/** Reason on a small accessory whose load rose faster because its first sets were easy. */
+export const CATCH_UP_REASON = 'Catching up: your first sets were easy';
+
+/**
+ * A small accessory that may catch up faster (user decision): `takesSmallestStep`, started from an
+ * estimate (related-lift seed or the conservative default) with no baseline at all (a baseline the user
+ * set, entered or imported keeps the strict rules), and still calibrating: fewer than 3 e1RM points and
+ * fewer than 3 logged sessions (high-rep easy sets give no e1RM, so logged sessions end it too).
+ * Older states without an origin stay strict.
+ */
+export function canCatchUp(state: LiftState): boolean {
+  const ex = getExercise(state.exerciseId);
+  return takesSmallestStep(ex) && !!state.origin && !state.origin.baseline
+    && state.e1rmHistory.length < CATCH_UP_SESSIONS && state.outcomes.length < CATCH_UP_SESSIONS;
+}
+
+/** Most a catch-up may raise the load in one session: the calibration limit (1.5x) and the accessory step limit. */
+export function catchUpLimit(load: number): number {
+  return Math.min(load * CALIBRATION_LOAD_CAP, load + accessoryStepLimit(load));
+}
+
+/**
+ * Load a small accessory catches up to after easy sets (every set at the top of the range with at least
+ * `catchUpRir` reps left reported), or null to use the normal rules. The target is the load for the bottom
+ * of the range at the target RIR, from the most conservative set (Epley on reps + reps left), floored to a
+ * load the equipment offers, and at least the smallest available step; never over `catchUpLimit`. Null
+ * when nothing heavier fits the limit.
+ */
+export function catchUpLoad(ex: Exercise, eq: EquipmentProfile, load: number, work: LoggedSet[], bottom: number, rir: number): number | null {
+  if (!isLoadable(ex) || load <= 0 || !work.length) return null;
+  const capacity = Math.min(...work.map((s) => s.load * (1 + (s.reps + Math.max(0, s.rir ?? 0)) / 30)));
+  const limit = catchUpLimit(load);
+  const want = Math.min(limit, capacity * pctOf1RM(bottom, rir));
+  if (!Number.isFinite(want)) return null;
+  let up = snapLoad(ex, eq, want, 'floor');
+  // Clearly easy sets earn at least the smallest available step (as the accessory exception does once reps max out).
+  if (up <= load + EPS) up = nextLoad(ex, eq, load, 1);
+  return up > load + EPS && up <= limit + EPS ? up : null;
+}
+
 /** Reason (and UI hint trigger) when a lift is held at the cap with its reps maxed out. */
 export const OUTGROWN_REASON = 'Held: reps maxed and the next jump is over the safety cap';
 
@@ -232,6 +284,8 @@ export function prescribe(
     if (extra >= MAX_EXTRA_REPS && isLoadable(ex) && accessoryStep(ex, eq, load) === null) reasons.push(OUTGROWN_REASON);
   }
 
+  if (state.catchUp && !state.painFlag && !opts.deload) reasons.push(CATCH_UP_REASON);
+
   if (state.origin?.userSet && state.origin.baseline && state.outcomes.length === 0) {
     const b = state.origin.baseline;
     reasons.push(`Starting weight you set: ${Number(b.load.toFixed(2))} kg x ${b.reps}`);
@@ -341,6 +395,7 @@ export function updateLiftState(
   const work = sets.filter((s) => !s.warmup);
   const next: LiftState = { ...state, outcomes: [...state.outcomes], e1rmHistory: [...state.e1rmHistory], updatedAt: ctx.date };
   if (work.length === 0) return next; // skipped: no change
+  delete next.catchUp; // set again below only when this session's easy sets earn a catch-up
 
   const pain = work.some((s) => s.pain);
   next.painFlag = pain;
@@ -382,7 +437,18 @@ export function updateLiftState(
 
   if (plan.scheme === 'lp' || plan.scheme === 'dp') {
     const lp = plan.scheme === 'lp';
-    if (topHit) {
+    // Small accessory from an estimated start with clearly easy sets: catch up faster (user decision),
+    // within the calibration limit and the accessory step limit. Pain and deload sessions returned above.
+    const easy = !lp && topHit && canCatchUp(state) && work.every((s) => s.rir !== undefined && s.rir >= catchUpRir(plan.targetRir));
+    const caught = easy ? catchUpLoad(ex, eq, plan.load, work, bottom, plan.targetRir) : null;
+    const normal = caught === null ? null : progressedLoad(ex, eq, plan.load, ex.increment);
+    if (caught !== null && (normal === null || caught > normal + EPS)) {
+      next.workingLoad = caught;
+      next.extraReps = 0;
+      next.catchUp = true;
+      next.missStreak = 0;
+      next.outcomes = pushOutcome(next.outcomes, 'progress');
+    } else if (topHit) {
       // Top of the range on every set: more load (within the caps), reps back to the bottom.
       progressOrAddReps(next, ex, eq, plan.load, lp ? noviceStep(ex.lower, state.resets) : ex.increment);
       next.missStreak = 0;
