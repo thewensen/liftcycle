@@ -27,6 +27,8 @@ export class FakeServer {
   private rows = new Map<string, StoredRow>();
   private seq = 0;
   maxRowsPerUser = 50000;
+  /** The kinds the `records.kind` check allows (drop one to play a server where 0002 has not been run). */
+  kinds: string[] = [...SERVER_KINDS];
   faults: Fault[] = [];
   calls = { push: 0, pull: 0 };
 
@@ -90,7 +92,7 @@ export class FakeServer {
     const key = (r: { kind: string; id: string }) => `${user}|${r.kind}|${r.id}`;
     // Table constraints: a violation aborts the whole statement (nothing written).
     for (const r of incoming.values()) {
-      if (!SERVER_KINDS.includes(r.kind)) throw new TransportError('rejected', 'records_kind_check');
+      if (!this.kinds.includes(r.kind)) throw new TransportError('rejected', 'records_kind_check');
       if (typeof r.id !== 'string' || r.id.length < 1 || r.id.length > 200) throw new TransportError('rejected', 'records_id_check');
       if (!Number.isInteger(r.v)) throw new TransportError('rejected', 'v not null');
       if (!r.deleted && (r.data === null || r.data === undefined)) throw new TransportError('rejected', 'records_check');

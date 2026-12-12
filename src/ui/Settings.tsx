@@ -11,14 +11,17 @@ import type { IronLedgerImport } from '../data/importers/ironLedger';
 import { IronLedgerPreview } from './IronLedgerPreview';
 import { PriorityPicker } from './PriorityPicker';
 import { RebuildSheet, StalePlanNotice } from './RebuildSheet';
-import { BackupError, getEquipment, logsToCsv, mergeSnapshots, parseBackup, runsToCsv, toBackup } from '../data/backup';
+import { BackupError, getEquipment, logsToCsv, mergeSnapshots, parseBackup, runsToCsv } from '../data/backup';
 import type { BackupFile, MergeSummary, StoredProfile } from '../data/backup';
 import type { Settings as AppSettings } from '../data/db';
-import { getMeta, readSnapshot, setMeta, writeSnapshot } from '../data/db';
+import { getMeta, readSnapshot, writeSnapshot } from '../data/db';
 import { db } from '../data/instance';
 import { useAccount } from '../account/client';
 import { accountEnabled } from '../account/config';
+import { useSyncUi } from '../sync/controller';
+import { needsAttention } from '../sync/copy';
 import { AccountPanel } from './account/AccountPanel';
+import { exportBackupFile } from './account/exportBackup';
 import { A2hsSheet } from './a2hs/A2hsSheet';
 import { currentPlatform } from './a2hs/platform';
 import { Button, Card, Lockup, Notice, Segmented, Sheet, useToast } from './components';
@@ -102,6 +105,7 @@ export function Settings({ settings, onChanged, onReview }: { settings: AppSetti
   const back = () => setPage('root');
   const accounts = accountEnabled();
   const acct = useAccount();
+  const syncUi = useSyncUi();
   if (!profile) return <main className="app" />;
 
   if (page === 'equipment') return <EquipmentPage profile={profile} onBack={back} />;
@@ -112,7 +116,7 @@ export function Settings({ settings, onChanged, onReview }: { settings: AppSetti
       <Sub title="About and legal" onBack={back}>
         <Card className="stack"><h3>Disclaimer</h3>{DISCLAIMER.map((d) => <p key={d} className="muted">{d}</p>)}</Card>
         <Card className="stack mt12"><h3>Privacy</h3>{accounts
-          ? <p className="muted">Your training stays on this phone. An optional account (beta) only holds your email and password so far, and nothing from your training is uploaded. See Settings, Account (beta), then Privacy.</p>
+          ? <p className="muted">Your training stays on this phone unless you sign in to the optional account (beta). If you do, your training data is uploaded to your account on a Supabase server in Sydney, and this phone keeps a copy. See Settings, Account (beta), then Privacy.</p>
           : <p className="muted">Nothing leaves this phone. There are no accounts and no servers; your backup file is yours.</p>}</Card>
         <Card className="stack mt12"><h3>Glossary</h3>{GLOSSARY.map(([t, d]) => <p key={t}><b>{t}</b><br /><span className="muted">{d}</span></p>)}</Card>
         <div className="about-brand mt16"><Lockup className="lockup lockup-sm" /><p className="muted">Version {VERSION}</p></div>
@@ -186,7 +190,7 @@ export function Settings({ settings, onChanged, onReview }: { settings: AppSetti
       <p className="eyebrow group-title">Your data</p>
       <Card flush><ul className="list">
         <Row label="Backup and data" value={<span className={backupOld ? 'warn-text' : undefined}>{lastBackup ? `Last ${fmtDate(lastBackup)}` : 'Never backed up'}</span>} onClick={() => setPage('backup')} />
-        {accounts && <Row label="Account (beta)" value={acct.status === 'signed-in' ? 'Signed in' : 'Local-only'} onClick={() => setPage('account')} />}
+        {accounts && <Row label="Account (beta)" value={acct.status !== 'signed-in' ? 'Local-only' : needsAttention(syncUi) ? 'Needs a look' : 'Signed in'} onClick={() => setPage('account')} />}
         <Row label="How to add to Home Screen" onClick={() => setA2hs(true)} />
         <Row label="About and legal" onClick={() => setPage('about')} />
       </ul></Card>
@@ -248,10 +252,8 @@ function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () =
   }, []);
 
   async function exportJson() {
-    const now = new Date().toISOString();
-    await shareOrDownload(`liftcycle-backup-${now.slice(0, 10)}.json`, JSON.stringify(toBackup(await readSnapshot(db), now)), 'application/json');
-    await setMeta(db, 'lastBackupAt', now);
-    setLastBackup(now);
+    await exportBackupFile();
+    setLastBackup(await getMeta<string>(db, 'lastBackupAt'));
     toast({ message: 'Backup saved' });
   }
   async function pick(f: File | undefined) {

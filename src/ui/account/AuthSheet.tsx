@@ -70,7 +70,7 @@ export function AuthSheet({ mode, onMode, draft, onDraft, onClose, onDone, onPri
         )}
         {mode === 'signup' && (
           <div>
-            <p className="muted">Nothing is uploaded in this version. When syncing is added later, it will upload your training data to a Supabase server in Sydney, Australia.{' '}
+            <p className="muted">If you create an account, your training data is uploaded to your account on a Supabase server in Sydney, Australia, and this phone keeps its own copy.{' '}
               <button type="button" className="link inline" onClick={onPrivacy}>Read the privacy page</button></p>
             <label className="check"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} aria-invalid={touched && !!cErr} /><span>I understand this, and that this is a beta.</span></label>
             {touched && cErr && <p className="field-error">{cErr}</p>}

@@ -13,6 +13,7 @@ import { PriorityPicker } from '../PriorityPicker';
 import { db } from '../../data/instance';
 import { Button, Card, Chip, Lockup, Notice, OptionGroup, Segmented, Stepper } from '../components';
 import { DISCLAIMER, MODEL_PLAIN, SAFETY_NOTICE, goalBlend } from '../copy';
+import { WelcomeSignIn } from '../account/WelcomeSignIn';
 import { uid } from '../util';
 import { EquipmentEditor, equipmentError } from './EquipmentEditor';
 
@@ -122,6 +123,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           <h1><Lockup className="lockup" /></h1>
           <p style={{ fontSize: 20, lineHeight: '27px' }}>A training plan that adjusts to you, week by week.</p>
           <p className="muted mt24 row"><Smartphone size={18} aria-hidden />Your data stays on this phone.</p>
+          <WelcomeSignIn />
         </section>
       )}
 
