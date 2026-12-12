@@ -42,7 +42,6 @@ export function AuthSheet({ mode, onMode, draft, onDraft, onClose, onDone, onPri
   return (
     <Sheet title={title} onClose={onClose} hideCancel={false} cancelLabel="Close">
       <form onSubmit={submit} noValidate className="stack">
-        {mode === 'signup' && <Notice tone="warn" title="Check your email address.">We don't verify it, so we can't recover your account if it's wrong.</Notice>}
         {mode === 'reset' && (
           <Notice tone="info" title="Heads up for the beta">The built-in email sender only delivers to project team members during the beta, so a reset email may not arrive.</Notice>
         )}
@@ -70,7 +69,7 @@ export function AuthSheet({ mode, onMode, draft, onDraft, onClose, onDone, onPri
         )}
         {mode === 'signup' && (
           <div>
-            <p className="muted">If you create an account, your training data is uploaded to your account on a Supabase server in Sydney, Australia, and this phone keeps its own copy.{' '}
+            <p className="muted">Your training is saved to your account, so it's safe if you change phones. This phone keeps a copy so the app works offline.{' '}
               <button type="button" className="link inline" onClick={onPrivacy}>Read the privacy page</button></p>
             <label className="check"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} aria-invalid={touched && !!cErr} /><span>I understand this, and that this is a beta.</span></label>
             {touched && cErr && <p className="field-error">{cErr}</p>}

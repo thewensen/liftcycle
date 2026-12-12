@@ -7,7 +7,7 @@ export function PrivacyContent({ accounts }: { accounts: boolean }) {
       <Card className="stack">
         <h3>The short version</h3>
         <p className="muted">LiftCycle is local-only by default. {accounts
-          ? 'An account is optional. If you sign in, your training data is uploaded to your account on a Supabase server in Sydney, Australia, and this phone keeps its own copy so the app works offline. If you never sign in, nothing leaves this phone.'
+          ? 'An account is optional. If you sign in, your training is saved to your account, and this phone keeps a copy so the app works offline. If you never sign in, nothing leaves this phone.'
           : 'This version has no accounts and no servers. Your training stays on this phone.'}</p>
       </Card>
       <Card className="stack mt12">

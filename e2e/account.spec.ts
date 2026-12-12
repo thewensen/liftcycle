@@ -55,9 +55,9 @@ for (const theme of ['light', 'dark'] as const) {
     // Sign up: warning, consent, inline validation.
     await btn(page, 'Create account').click();
     const dialog = page.getByRole('dialog', { name: 'Create account' });
-    await expect(dialog).toContainText("Check your email address.");
-    await expect(dialog).toContainText("We don't verify it, so we can't recover your account if it's wrong.");
-    await expect(dialog).toContainText('your training data is uploaded to your account on a Supabase server in Sydney');
+    await expect(dialog).not.toContainText("Check your email address.");
+    await expect(dialog).not.toContainText("We don't verify it");
+    await expect(dialog).toContainText("Your training is saved to your account");
     await btn(dialog, 'Create account').click();
     await expect(dialog.getByText('Enter your email address.')).toBeVisible();
     await expect(dialog.getByText('Enter a password.')).toBeVisible();
@@ -81,7 +81,7 @@ for (const theme of ['light', 'dark'] as const) {
     const privacy = page.getByRole('dialog', { name: 'Privacy' });
     await expect(privacy).toContainText('What is stored, and where');
     await expect(privacy).toContainText('A lawyer needs to review it before public launch');
-    await expect(privacy).toContainText('Sydney');
+    await expect(privacy).toContainText('saved to your account');
     await axeClean(page);
     await page.screenshot({ path: `${OUT}/account-privacy-${theme}.png` });
     await btn(privacy, 'Close').click();

@@ -116,7 +116,7 @@ export function Settings({ settings, onChanged, onReview }: { settings: AppSetti
       <Sub title="About and legal" onBack={back}>
         <Card className="stack"><h3>Disclaimer</h3>{DISCLAIMER.map((d) => <p key={d} className="muted">{d}</p>)}</Card>
         <Card className="stack mt12"><h3>Privacy</h3>{accounts
-          ? <p className="muted">Your training stays on this phone unless you sign in to the optional account (beta). If you do, your training data is uploaded to your account on a Supabase server in Sydney, and this phone keeps a copy. See Settings, Account (beta), then Privacy.</p>
+          ? <p className="muted">Sign in to save your training to your account and use it on any phone. Without an account, it stays on this phone.</p>
           : <p className="muted">Nothing leaves this phone. There are no accounts and no servers; your backup file is yours.</p>}</Card>
         <Card className="stack mt12"><h3>Glossary</h3>{GLOSSARY.map(([t, d]) => <p key={t}><b>{t}</b><br /><span className="muted">{d}</span></p>)}</Card>
         <div className="about-brand mt16"><Lockup className="lockup lockup-sm" /><p className="muted">Version {VERSION}</p></div>
