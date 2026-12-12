@@ -4,6 +4,7 @@ import { defineConfig } from '@playwright/test';
 // Uses an installed Chrome (CHROME_PATH or /usr/bin/google-chrome) or Playwright's own Chromium.
 // E2E_PORT lets several checkouts (git worktrees) run the suite at once without reusing each other's server.
 const PORT = Number(process.env.E2E_PORT ?? 4173);
+const ACCOUNT_ENV = 'VITE_SUPABASE_URL=https://e2eproject.supabase.co VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_e2eonlyfakekey000000';
 
 export default defineConfig({
   testDir: 'e2e',
@@ -17,5 +18,6 @@ export default defineConfig({
     serviceWorkers: 'block',
     launchOptions: process.env.CHROME_PATH !== '' ? { executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome' } : {},
   },
-  webServer: { command: `npm run build && npx vite preview --port ${PORT} --strictPort`, url: `http://localhost:${PORT}/liftcycle/`, reuseExistingServer: true, timeout: 120_000 },
+  // The build gets fake public Account values so the Account UI is on; account.spec.ts answers that origin with mocks.
+  webServer: { command: `${ACCOUNT_ENV} npm run build && npx vite preview --port ${PORT} --strictPort`, url: `http://localhost:${PORT}/liftcycle/`, reuseExistingServer: true, timeout: 120_000 },
 });

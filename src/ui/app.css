@@ -431,3 +431,11 @@ textarea.text-input { min-height: 88px; padding: 12px 14px; resize: vertical; }
 .load-track i { display: block; height: 100%; border-radius: var(--r-pill); }
 .load-track i.lift { background: var(--accent); }
 .load-track i.cardio { background: var(--light); }
+
+/* Account (beta) */
+.pw-wrap { position: relative; }
+.pw-wrap .text-input { padding-right: 56px; }
+.pw-toggle { position: absolute; right: 4px; top: 4px; min-height: 44px; min-width: 44px; background: none; border: 0; color: var(--text-2); }
+.link.inline { display: inline; min-height: 44px; padding: 0; white-space: normal; text-decoration: underline; }
+.plain-list { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+.break { overflow-wrap: anywhere; }

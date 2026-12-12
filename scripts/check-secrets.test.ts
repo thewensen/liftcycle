@@ -46,4 +46,14 @@ describe('secret check', () => {
   it('allows a publishable key and project URL', () => {
     expect(scan('url=https://abcdefghijklmnop.supabase.co key=' + 'sb_publishable_' + 'abcdefghijklmnopqrstuvwx').status).toBe(0)
   })
+  it('scans a built site folder with --dist: catches a secret, allows the publishable key', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dist-'))
+    mkdirSync(join(dir, 'assets'))
+    writeFileSync(join(dir, 'assets', 'a.js'), 'const k="' + 'sb_publishable_' + 'abcdefghijklmnopqrstuvwx' + '"')
+    expect(spawnSync('node', [SCRIPT, '--dist', dir], { encoding: 'utf8' }).status).toBe(0)
+    writeFileSync(join(dir, 'assets', 'b.js'), `const k="${jwt('service_role')}"`)
+    const r = spawnSync('node', [SCRIPT, '--dist', dir], { encoding: 'utf8' })
+    expect(r.status).toBe(1)
+    expect(r.stderr).toContain('b.js')
+  })
 })

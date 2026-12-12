@@ -1,5 +1,6 @@
 import { LucideProvider } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { initAccount, useAccount } from './account/client';
 import { getProfile, getRunDraft, getSettings } from './data/app';
 import type { RunDraft } from './data/app';
 import { DEFAULT_SETTINGS, DRAFT_KEY, getMeta } from './data/db';
@@ -69,6 +70,14 @@ export function App() {
   }, []);
 
   useEffect(() => { refresh(); }, [refresh]);
+  // Accounts (beta) are off unless configured. This only loads the SDK for a stored session or an email link.
+  const acct = useAccount();
+  useEffect(() => { initAccount(); }, []);
+  useEffect(() => {
+    if (!acct.recovery) return;
+    try { sessionStorage.setItem('settingsPage', 'account'); } catch { /* private mode */ }
+    location.hash = '#/settings';
+  }, [acct.recovery]);
   useEffect(() => {
     const on = () => { setTab(tabFromHash()); setView((v) => (v.kind === 'tab' ? v : v.kind === 'session' || v.kind === 'review' || v.kind === 'run' ? v : { kind: 'tab' })); };
     addEventListener('hashchange', on);

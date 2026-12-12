@@ -16,6 +16,9 @@ import type { BackupFile, MergeSummary, StoredProfile } from '../data/backup';
 import type { Settings as AppSettings } from '../data/db';
 import { getMeta, readSnapshot, setMeta, writeSnapshot } from '../data/db';
 import { db } from '../data/instance';
+import { useAccount } from '../account/client';
+import { accountEnabled } from '../account/config';
+import { AccountPanel } from './account/AccountPanel';
 import { A2hsSheet } from './a2hs/A2hsSheet';
 import { currentPlatform } from './a2hs/platform';
 import { Button, Card, Lockup, Notice, Segmented, Sheet, useToast } from './components';
@@ -23,7 +26,7 @@ import { DISCLAIMER, GLOSSARY, goalBlend } from './copy';
 import { EquipmentEditor, equipmentError } from './onboarding/EquipmentEditor';
 import { fmtDate, shareOrDownload } from './util';
 
-type Page = 'root' | 'equipment' | 'training' | 'backup' | 'about';
+type Page = 'root' | 'equipment' | 'training' | 'backup' | 'about' | 'account';
 
 /** Open Settings on Equipment, scrolled to the plates (the "Can't load this?" action). */
 export function openPlateSettings() {
@@ -97,15 +100,20 @@ export function Settings({ settings, onChanged, onReview }: { settings: AppSetti
   useEffect(() => { getProfile(db).then(setProfile); getMeta<string>(db, 'lastBackupAt').then(setLastBackup); }, [page]);
   const save = async (patch: Partial<AppSettings>) => { await saveSettings(db, patch); onChanged(); };
   const back = () => setPage('root');
+  const accounts = accountEnabled();
+  const acct = useAccount();
   if (!profile) return <main className="app" />;
 
   if (page === 'equipment') return <EquipmentPage profile={profile} onBack={back} />;
   if (page === 'backup') return <BackupPage onBack={back} onChanged={onChanged} />;
+  if (page === 'account' && accounts) return <Sub title="Account (beta)" onBack={back}><AccountPanel /></Sub>;
   if (page === 'about') {
     return (
       <Sub title="About and legal" onBack={back}>
         <Card className="stack"><h3>Disclaimer</h3>{DISCLAIMER.map((d) => <p key={d} className="muted">{d}</p>)}</Card>
-        <Card className="stack mt12"><h3>Privacy</h3><p className="muted">Nothing leaves this phone. There are no accounts and no servers; your backup file is yours.</p></Card>
+        <Card className="stack mt12"><h3>Privacy</h3>{accounts
+          ? <p className="muted">Your training stays on this phone. An optional account (beta) only holds your email and password so far, and nothing from your training is uploaded. See Settings, Account (beta), then Privacy.</p>
+          : <p className="muted">Nothing leaves this phone. There are no accounts and no servers; your backup file is yours.</p>}</Card>
         <Card className="stack mt12"><h3>Glossary</h3>{GLOSSARY.map(([t, d]) => <p key={t}><b>{t}</b><br /><span className="muted">{d}</span></p>)}</Card>
         <div className="about-brand mt16"><Lockup className="lockup lockup-sm" /><p className="muted">Version {VERSION}</p></div>
       </Sub>
@@ -178,6 +186,7 @@ export function Settings({ settings, onChanged, onReview }: { settings: AppSetti
       <p className="eyebrow group-title">Your data</p>
       <Card flush><ul className="list">
         <Row label="Backup and data" value={<span className={backupOld ? 'warn-text' : undefined}>{lastBackup ? `Last ${fmtDate(lastBackup)}` : 'Never backed up'}</span>} onClick={() => setPage('backup')} />
+        {accounts && <Row label="Account (beta)" value={acct.status === 'signed-in' ? 'Signed in' : 'Local-only'} onClick={() => setPage('account')} />}
         <Row label="How to add to Home Screen" onClick={() => setA2hs(true)} />
         <Row label="About and legal" onClick={() => setPage('about')} />
       </ul></Card>
