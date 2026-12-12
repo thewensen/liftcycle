@@ -81,7 +81,16 @@ export function App() {
     return () => syncController.stop();
   }, [acct.status]);
   const syncUi = useSyncUi();
-  useEffect(() => { if (syncUi.dataVersion > 0) refresh(); }, [syncUi.dataVersion, refresh]);
+  // Reload screens after sync changed data, but not while someone is typing in a field (a reload would clear it):
+  // then it waits until the field loses focus.
+  useEffect(() => {
+    if (syncUi.dataVersion === 0) return;
+    const typing = () => { const a = document.activeElement; return a instanceof HTMLInputElement && !['checkbox', 'radio', 'button'].includes(a.type) || a instanceof HTMLTextAreaElement; };
+    if (!typing()) { refresh(); return; }
+    const later = () => { refresh(); document.removeEventListener('focusout', later); };
+    document.addEventListener('focusout', later);
+    return () => document.removeEventListener('focusout', later);
+  }, [syncUi.dataVersion, refresh]);
   useEffect(() => {
     if (!acct.recovery) return;
     try { sessionStorage.setItem('settingsPage', 'account'); } catch { /* private mode */ }

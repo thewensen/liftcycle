@@ -22,6 +22,7 @@ function world(opts: { online?: boolean } = {}) {
     inSession: false,
     problem: null as 'migration' | 'setup' | null,
     sync: vi.fn(async () => rt.results.shift() ?? rep('synced')),
+    forgetState: vi.fn(async () => {}),
     pending: vi.fn(async () => 0),
     previewFirstSync: vi.fn(async () => preview('upload')),
     applyFirstSync: vi.fn(async () => rep('synced')),
@@ -283,6 +284,21 @@ describe('sync controller', () => {
     await w.c.start();
     expect(w.c.getState().active).toBe(false);
     expect(w.rt.sync).not.toHaveBeenCalled();
+  });
+
+  it('account mismatch: "use this account" forgets the old state and starts the first-sync preview', async () => {
+    const w = world();
+    w.rt.results.push(rep('account-mismatch'));
+    await w.c.start();
+    expect(w.c.getState().status).toBe('account-mismatch');
+    expect(w.rt.previewFirstSync).not.toHaveBeenCalled();
+    w.rt.results.push(rep('needs-first-sync'));
+    await w.c.useThisAccount();
+    expect(w.rt.forgetState).toHaveBeenCalledTimes(1);
+    expect(w.rt.previewFirstSync).toHaveBeenCalledTimes(1);
+    expect(w.c.getState().preview).not.toBeNull();
+    expect(w.c.getState().firstSyncOpen).toBe(true);
+    expect(w.rt.applyFirstSync).not.toHaveBeenCalled(); // nothing is merged until the user confirms the preview
   });
 
   it('forget stops and clears the saved state through the dependency', async () => {

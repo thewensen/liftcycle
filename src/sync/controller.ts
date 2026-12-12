@@ -14,6 +14,8 @@ export interface Runtime {
   applyFirstSync(p: FirstSyncPreview): Promise<SyncReport>;
   restoreDeleted(): Promise<SyncReport>;
   sessionInProgress(): Promise<boolean>;
+  /** Forget the saved sync state for this account on this phone (data is kept); the next sync starts with a first-sync preview. */
+  forgetState(): Promise<void>;
   lastSyncAt(): Promise<string | null>;
   /** Records waiting to be deleted in the cloud, counted by kind. */
   deleteSummary(): Promise<Record<string, number>>;
@@ -326,6 +328,16 @@ export function createSyncController(deps: ControllerDeps) {
     async confirmFirstSync(): Promise<void> {
       if (!rt || !ui.preview) return;
       await finishFirstSync(ui.preview);
+    },
+
+    /** Account mismatch: use this account on this phone. Forgets the old sync state, then shows the first-sync preview. */
+    async useThisAccount(): Promise<void> {
+      const r = rt;
+      if (!r) return;
+      await r.forgetState();
+      blocked = false;
+      set({ status: null, issues: [], preview: null });
+      await run('manual');
     },
 
     openDeletes() { set({ deletesOpen: true }); },

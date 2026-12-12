@@ -4,8 +4,12 @@ import { Cloud, CloudOff } from 'lucide-react';
 import { syncController } from '../../sync/controller';
 import type { SyncUi } from '../../sync/controller';
 import { agoText, issueText, OUT_OF_DATE, SETUP_MISSING, statusLine } from '../../sync/copy';
-import { Button, Card, Notice } from '../components';
+import { Button, Card, Notice, Sheet } from '../components';
 import { exportBackupFile } from './exportBackup';
+
+/** True only once a real sync has finished for this account on this phone. */
+export const storedInAccount = (ui: SyncUi): boolean =>
+  ui.lastSyncAt !== null && ui.status !== null && !['account-mismatch', 'needs-first-sync', 'auth'].includes(ui.status);
 
 /** Settings, Account (beta): sync status and the actions that go with each state. */
 export function SyncPanel({ ui }: { ui: SyncUi }) {
@@ -24,7 +28,7 @@ export function SyncPanel({ ui }: { ui: SyncUi }) {
         <p className="row" role="status"><Icon size={20} aria-hidden /><b>{line.text}</b></p>
         <p className="muted">Pending changes: {ui.pending ?? 'unknown'}<br />Last sync: {ui.lastSyncAt ? `${agoText(ui.lastSyncAt, now)}` : 'not yet'}</p>
         <Button block loading={busy} disabled={busy} onClick={() => syncController.syncNow()}>Sync now</Button>
-        <p className="muted">Your training is stored in your account, and this phone keeps its own copy so LiftCycle works offline.</p>
+        {storedInAccount(ui) && <p className="muted">Your training is stored in your account, and this phone keeps its own copy so LiftCycle works offline.</p>}
       </Card>
       <div className="stack mt12">
         <Alerts ui={ui} />
@@ -35,6 +39,7 @@ export function SyncPanel({ ui }: { ui: SyncUi }) {
 
 function Alerts({ ui }: { ui: SyncUi }) {
   const [err, setErr] = useState<string | null>(null);
+  const [useAcct, setUseAcct] = useState(false);
   async function backup() {
     setErr(null);
     try { await exportBackupFile(); } catch { setErr("Couldn't save a backup. Try again."); }
@@ -48,8 +53,8 @@ function Alerts({ ui }: { ui: SyncUi }) {
   if (ui.status === 'error') out.push(<Notice key="err" tone="info" title="Trying again soon">We couldn't reach your account. Your changes are saved on this phone and will upload when it works.</Notice>);
   if (ui.status === 'account-mismatch') {
     out.push(
-      <Notice key="mis" tone="warn" title="This phone's data belongs to another account" action={<Button block onClick={backup}>Export a backup</Button>}>
-        This phone was last synced with a different account, so we haven't synced it with this one. That keeps the two accounts' data apart. To carry on, sign in with the original account, or export a backup first if you want to keep this data.
+      <Notice key="mis" tone="warn" title="This phone's data belongs to another account" action={<div className="stack"><Button block onClick={backup}>Export a backup</Button><Button block onClick={() => setUseAcct(true)}>Use this account on this phone</Button></div>}>
+        This phone was last synced with a different account, so we haven't synced it with this one. That keeps the two accounts' data apart. You can sign in with the original account, or choose to use this account on this phone.
       </Notice>,
     );
   }
@@ -66,6 +71,25 @@ function Alerts({ ui }: { ui: SyncUi }) {
   }
   for (const i of ui.issues) out.push(<Notice key={i.kind} tone="warn" title="Needs a look">{issueText(i)}</Notice>);
   if (err) out.push(<Notice key="be" tone="warn" role="alert" title="Backup not saved">{err}</Notice>);
-  return <>{out}</>;
+  return <>{out}{useAcct && <UseAccountSheet onClose={() => setUseAcct(false)} />}</>;
+}
+
+function UseAccountSheet({ onClose }: { onClose: () => void }) {
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  async function backup() {
+    setErr(null);
+    try { await exportBackupFile(); setSaved(true); } catch { setErr("Couldn't save a backup. You can try again."); }
+  }
+  async function go() { setBusy(true); await syncController.useThisAccount(); setBusy(false); onClose(); }
+  return (
+    <Sheet title="Use this account on this phone?" onClose={onClose} actions={<Button variant="primary" block loading={busy} onClick={go}>Continue to the preview</Button>}>
+      <p className="muted">The training data on this phone came from a different account. If you continue, it will be merged into this account and uploaded to it. Nothing is deleted on this phone or in either account, and you'll see a preview of what will be copied before anything happens.</p>
+      <p className="muted mt8">We recommend saving a backup first.</p>
+      <div className="mt12"><Button block onClick={backup}>{saved ? 'Backup saved. Save another' : 'Download a backup first'}</Button></div>
+      {err && <div className="mt12"><Notice tone="warn" role="alert" title="Backup not saved">{err}</Notice></div>}
+    </Sheet>
+  );
 }
 

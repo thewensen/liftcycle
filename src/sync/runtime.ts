@@ -11,13 +11,14 @@ import { parseState } from './state';
 import { dexieStore } from './store';
 import { createSupabaseTransport } from './supabaseTransport';
 import { diffLocal } from './tracker';
+import { browserLocks, guardedSync, LOCK_NAME } from './guard';
 
 const TABLES = ['mesocycles', 'logs', 'lifts', 'reviews', 'runs', 'cardioCycles'] as const;
 const SYNCED_KV = new Set(['profile', SETTINGS_KEY]);
 
 /** Forget the sync state on this device. Local data is kept. */
 export async function forgetLocal(): Promise<void> {
-  await forgetSyncState(dexieStore(db));
+  await browserLocks().request(LOCK_NAME, () => forgetSyncState(dexieStore(db)));
 }
 
 /** Null when there is no session. */
@@ -29,13 +30,15 @@ export async function openRuntime(): Promise<Runtime | null> {
   const store = dexieStore(db);
   const transport = createSupabaseTransport(getClient, userId);
   const engine = new SyncEngine({ store, transport, userId, now: () => new Date().toISOString() });
+  const g = guardedSync(engine, store, userId);
   return {
     userId,
-    sync: (o) => engine.sync(o),
+    forgetState: () => g.forget(),
+    sync: (o) => g.sync(o),
     async pending() { const p = await engine.pending(); return p.upserts + p.tombstones; },
     previewFirstSync: () => engine.previewFirstSync(),
-    applyFirstSync: (p) => engine.applyFirstSync(p),
-    restoreDeleted: () => engine.restoreDeleted(),
+    applyFirstSync: (p) => g.applyFirstSync(p),
+    restoreDeleted: () => g.restoreDeleted(),
     sessionInProgress: () => store.sessionInProgress(),
     async lastSyncAt() {
       const r = parseState(await store.loadState());

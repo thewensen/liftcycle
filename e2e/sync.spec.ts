@@ -298,6 +298,15 @@ test('sync: quota and a different account are explained plainly', async ({ brows
   const [dl] = await Promise.all([page.waitForEvent('download'), btn(page, 'Export a backup').click()]);
   expect(dl.suggestedFilename()).toMatch(/\.json$/);
   await bothThemes(page, async (t) => { await axeClean(page); await page.screenshot({ path: `${OUT}/sync-mismatch-${t}.png` }); });
+  // Use this account here: confirm, then the usual first-sync preview (a merge); nothing is deleted.
+  await btn(page, 'Use this account on this phone').click();
+  const use = page.getByRole('dialog', { name: 'Use this account on this phone?' });
+  await expect(use).toContainText('merged into this account');
+  await expect(btn(use, 'Download a backup first')).toBeVisible();
+  await axeClean(page);
+  await btn(use, 'Continue to the preview').click();
+  await finishFirstSync(page, 'Merge this phone with your account', 'Merge my data');
+  await expect(syncStatus(page)).toContainText('Synced');
   await ctx.close();
 });
 
