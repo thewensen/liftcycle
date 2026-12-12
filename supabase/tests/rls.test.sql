@@ -3,7 +3,7 @@
 -- one transaction that is rolled back, so no data is left behind.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(63);
+select plan(72);
 
 -- Users A and B, and one row each, created as the table owner.
 insert into auth.users (id, email) values
@@ -174,6 +174,37 @@ select throws_ok($$insert into public.records (kind, id, data, updated_at, v)
   values ('bogus','c3','{}','2026-01-01T00:00:00Z',5)$$, '23514', null, 'unknown kind is refused');
 select throws_ok($$select * from public.push_records((select jsonb_agg(jsonb_build_object('kind','log','id','b'||g,'data','{}'::jsonb,'updated_at','2026-01-01T00:00:00Z','v',5))
   from generate_series(1, 501) g))$$, '54000', null, 'more than 500 rows per call is refused');
+
+
+-- Quota: updates at the cap still work; new rows over the cap are refused and reported.
+select set_config('app.max_rows_per_user', (select count(*)::text from public.records), true);
+select is((select count(*)::int from public.push_records(
+  '[{"kind":"log","id":"s1","data":{"rev":"cap-update"},"updated_at":"2026-07-01T00:00:00Z","v":6}]')),
+  0, 'at the cap, updating an existing row still works');
+select is((select data->>'rev' from public.records where id = 's1'), 'cap-update', 'the update at the cap was applied');
+select lives_ok($$update public.records set data = '{"rev":"direct-cap"}', updated_at = '2026-07-02T00:00:00Z' where id = 's1'$$,
+  'at the cap, a direct update works');
+select results_eq($$select kind, id, reason from public.push_records(
+  '[{"kind":"log","id":"s1","data":{"rev":"mix"},"updated_at":"2026-08-01T00:00:00Z","v":6},
+    {"kind":"log","id":"new1","data":{},"updated_at":"2026-08-01T00:00:00Z","v":6},
+    {"kind":"log","id":"new2","data":{},"updated_at":"2026-08-02T00:00:00Z","v":6}]') order by id$$,
+  $$values ('log'::text, 'new1'::text, 'quota'::text), ('log', 'new2', 'quota')$$,
+  'a mixed batch reports only the over-cap new rows');
+select is((select data->>'rev' from public.records where id = 's1'), 'mix', 'the update in the mixed batch was applied');
+select is((select count(*)::int from public.records where id in ('new1','new2')), 0, 'over-cap rows were not written');
+select set_config('app.max_rows_per_user', (select (count(*) + 1)::text from public.records), true);
+select results_eq($$select id, reason from public.push_records(
+  '[{"kind":"log","id":"n1","data":{},"updated_at":"2026-08-01T00:00:00Z","v":6},
+    {"kind":"log","id":"n2","data":{},"updated_at":"2026-08-02T00:00:00Z","v":6}]')$$,
+  $$values ('n2'::text, 'quota'::text)$$, 'with room for one, the older new row is kept and the other reported');
+select set_config('app.max_rows_per_user', '', true);
+
+-- A row with no updated_at is reported and does not mask a valid duplicate.
+select results_eq($$select id, reason from public.push_records(
+  '[{"kind":"log","id":"nu1","data":{"rev":"null"},"v":6},
+    {"kind":"log","id":"nu1","data":{"rev":"valid"},"updated_at":"2026-01-01T00:00:00Z","v":6}]')$$,
+  $$values ('nu1'::text, 'invalid'::text)$$, 'a row with null updated_at is reported as invalid');
+select is((select data->>'rev' from public.records where id = 'nu1'), 'valid', 'the valid duplicate was still written');
 
 -- Quota: lower the limit to the current row count + 1.
 select set_config('app.max_rows_per_user', (select (count(*) + 1)::text from public.records), true);

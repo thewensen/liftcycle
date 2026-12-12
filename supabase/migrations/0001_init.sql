@@ -106,6 +106,12 @@ language plpgsql security invoker set search_path = '' as $$
 declare
   max_rows bigint := coalesce(nullif(current_setting('app.max_rows_per_user', true), '')::bigint, 50000);
 begin
+  -- The BEFORE INSERT trigger also fires for the ON CONFLICT DO UPDATE path of an upsert.
+  -- An existing row is an update, not growth, so it never counts against the quota.
+  if exists (select 1 from public.records
+             where user_id = new.user_id and kind = new.kind and id = new.id) then
+    return new;
+  end if;
   if (select count(*) from public.records where user_id = new.user_id) >= max_rows then
     raise exception 'record limit reached (% rows)', max_rows using errcode = 'P0001';
   end if;
@@ -126,6 +132,9 @@ revoke all on function public.records_quota() from public, anon, authenticated;
 --   'stale'         incoming updated_at is not strictly newer than the stored one
 --   'older_version' incoming v is lower than the stored v
 --   'future'        updated_at is more than 10 minutes ahead of the server clock
+--   'invalid'       updated_at is missing
+--   'quota'         a NEW record would exceed the per-user row limit (updates still succeed;
+--                   when only some new rows fit, the oldest by updated_at are kept)
 -- The client pulls those ids. SECURITY INVOKER, so RLS still applies to every row.
 -- PLAN FIX: the v check is in the upsert WHERE, so one old-version row is skipped and
 -- reported instead of aborting the whole batch through the trigger's exception.
@@ -136,10 +145,13 @@ language plpgsql security invoker set search_path = '' as $$
 #variable_conflict use_column
 declare
   uid uuid := (select auth.uid());
+  max_rows bigint := coalesce(nullif(current_setting('app.max_rows_per_user', true), '')::bigint, 50000);
+  room bigint;
 begin
   if uid is null then
     raise exception 'not authenticated' using errcode = '28000';
   end if;
+  room := max_rows - (select count(*) from public.records where user_id = uid);
   if jsonb_typeof(rows) is distinct from 'array' then
     raise exception 'rows must be a json array' using errcode = '22023';
   end if;
@@ -148,18 +160,35 @@ begin
   end if;
 
   return query
-  with incoming as (
-    select distinct on (r.kind, r.id)
-           r.kind, r.id,
+  with raw as (
+    select r.kind, r.id,
            case when coalesce(r.deleted, false) then null else r.data end as data,
            coalesce(r.deleted, false) as deleted,
            r.updated_at, r.v
     from jsonb_to_recordset(rows)
          as r(kind text, id text, data jsonb, deleted boolean, updated_at timestamptz, v smallint)
-    order by r.kind, r.id, r.updated_at desc
+  ),
+  incoming as (
+    select distinct on (kind, id) * from raw where updated_at is not null
+    order by kind, id, updated_at desc nulls last
+  ),
+  future as (
+    select * from incoming where updated_at > now() + interval '10 minutes'
+  ),
+  ok_time as (
+    select i.*, exists (select 1 from public.records e
+                        where e.user_id = uid and e.kind = i.kind and e.id = i.id) as existing
+    from incoming i where i.updated_at <= now() + interval '10 minutes'
+  ),
+  ranked as (
+    select o.*, row_number() over (partition by o.existing order by o.updated_at, o.kind, o.id) as rn
+    from ok_time o
   ),
   candidates as (
-    select * from incoming where updated_at <= now() + interval '10 minutes'
+    select * from ranked where existing or rn <= greatest(room, 0)
+  ),
+  over_quota as (
+    select * from ranked where not existing and rn > greatest(room, 0)
   ),
   written as (
     insert into public.records as t (user_id, kind, id, data, deleted, updated_at, v)
@@ -175,8 +204,9 @@ begin
   from candidates c
   left join public.records e on e.user_id = uid and e.kind = c.kind and e.id = c.id
   where not exists (select 1 from written w where w.kind = c.kind and w.id = c.id)
-  union all
-  select i.kind, i.id, 'future' from incoming i where i.updated_at > now() + interval '10 minutes';
+  union all select f.kind, f.id, 'future' from future f
+  union all select q.kind, q.id, 'quota' from over_quota q
+  union all select r.kind, r.id, 'invalid' from raw r where r.updated_at is null;
 end $$;
 
 revoke all on function public.push_records(jsonb) from public, anon;

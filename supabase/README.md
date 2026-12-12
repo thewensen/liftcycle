@@ -15,7 +15,7 @@ supabase test db      # applies supabase/migrations and runs supabase/tests/*.sq
 supabase stop
 ```
 
-Expected end of output: `Result: PASS` and `Files=1, Tests=63`. `supabase start` creates `supabase/config.toml` the first time (run `supabase init` first if it asks). Commit config changes only if you meant to make them.
+Expected end of output: `Result: PASS` and `Files=1, Tests=72`. `supabase start` creates `supabase/config.toml` the first time (run `supabase init` first if it asks). Commit config changes only if you meant to make them.
 
 The tests run inside a transaction that is rolled back, so they leave no data behind.
 
@@ -25,4 +25,4 @@ Add a new numbered file (`0002_...sql`) instead of editing `0001`. Apply to a te
 
 ## Design notes (differences from the plan)
 
-See the `PLAN FIX` comments in `0001_init.sql`: no column default on `seq` (clients cannot use the sequence), the trigger is `security definer`, the stale-write guard also runs on direct table writes, `push_records` skips an old-version row instead of failing the batch, and tombstones must have `data = null`.
+See the `PLAN FIX` comments in `0001_init.sql`: no column default on `seq` (clients cannot use the sequence), the trigger is `security definer`, the stale-write guard also runs on direct table writes, `push_records` reports quota-refused new rows (updates at the cap still work), and skips an old-version row instead of failing the batch, and tombstones must have `data = null`.

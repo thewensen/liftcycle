@@ -5,6 +5,7 @@
 // Optional pre-commit hook: printf '#!/bin/sh\nnode scripts/check-secrets.mjs\n' > .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
 import { execFileSync } from 'node:child_process'
 import { readFileSync, statSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 
 const SKIP = /(^|\/)(package-lock\.json|node_modules|dist|test-results|playwright-report|coverage)(\/|$)|\.(png|jpe?g|gif|webp|ico|woff2?|ttf|pdf|zip)$/i
 const JWT = /eyJ[A-Za-z0-9_-]{10,}\.(eyJ[A-Za-z0-9_-]{10,})\.[A-Za-z0-9_-]{10,}/g
@@ -39,7 +40,7 @@ export function scanFiles(files) {
   return found
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2)
   const files = args.length
     ? args

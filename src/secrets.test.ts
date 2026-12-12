@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const SCRIPT = 'scripts/check-secrets.mjs'
@@ -23,6 +23,16 @@ describe('secret check', () => {
     const r = scan(`const key = "${jwt('service_role')}"`)
     expect(r.status).toBe(1)
     expect(r.stderr).toContain('service_role')
+  })
+  it('still scans when the script path has spaces or special characters', () => {
+    const dir = join(mkdtempSync(join(tmpdir(), 'secrets-')), 'dir with space & (parens)')
+    mkdirSync(join(dir, 'scripts'), { recursive: true })
+    const copy = join(dir, 'scripts', 'check-secrets.mjs')
+    writeFileSync(copy, readFileSync(resolve(SCRIPT)))
+    const sample = join(dir, 'sample.txt')
+    writeFileSync(sample, jwt('service_role'))
+    const r = spawnSync('node', [copy, sample], { encoding: 'utf8', cwd: dir })
+    expect(r.status).toBe(1)
   })
   it('allows the public anon JWT', () => {
     expect(scan(`VITE_SUPABASE_ANON_KEY=${jwt('anon')}`).status).toBe(0)
