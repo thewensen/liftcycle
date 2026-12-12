@@ -120,6 +120,11 @@ p { margin: 0; }
 .opt b { display: block; font-size: 17px; line-height: 22px; }
 .opt span.d { display: block; font-size: 14px; line-height: 19px; color: var(--text-2); }
 
+/* Text and select fields (swap sheet filters) */
+.field { width: 100%; min-height: 44px; padding: 0 12px; border-radius: var(--r-sm); border: 1.5px solid var(--line-strong); background: var(--surface); color: var(--text); font-size: 16px; }
+.filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.filters .wide { grid-column: 1 / -1; }
+
 /* Toggle grid */
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .tog { min-height: 56px; justify-content: flex-start; border-radius: var(--r-sm); width: 100%; font-size: 15px; text-align: left; padding: 0 12px; border: 1.5px solid transparent; }

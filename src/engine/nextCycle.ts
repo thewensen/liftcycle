@@ -34,7 +34,7 @@ const MIN_PRIORITY = 0.05;
 const MAX_VOLUME_CHANGE = 0.2;
 
 function cloneAdj(a: Adjustments): Adjustments {
-  return { swaps: { ...a.swaps }, added: [...a.added], extraSets: {}, repShift: [...a.repShift] };
+  return { swaps: { ...a.swaps }, added: [...a.added], extraSets: {}, repShift: [...a.repShift], ...(a.keep?.length ? { keep: [...a.keep] } : {}) };
 }
 
 function liftTracks(states: LiftState[]): Record<string, Track> {

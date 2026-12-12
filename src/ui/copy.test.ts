@@ -107,3 +107,12 @@ describe('rep ranges in the UI copy', () => {
     expect(goUpHint(prescribe(plan, s))).toBe('Hit 15 on every set to go up');
   });
 });
+
+describe('volumeNote', () => {
+  it('is one line for the biggest change, or null when nothing moved', async () => {
+    const { volumeNote } = await import('./copy');
+    expect(volumeNote([])).toBeNull();
+    expect(volumeNote([{ group: 'chest', before: 12, after: 9 }, { group: 'quads', before: 8, after: 10 }])).toBe('Chest volume this week: 12 → 9 sets');
+    expect(volumeNote([{ group: 'biceps', before: 8.5, after: 6 }])).toBe('Biceps volume this week: 8.5 → 6 sets');
+  });
+});

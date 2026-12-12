@@ -292,4 +292,6 @@ export interface Adjustments {
   added: string[]; // exercise ids added to the template
   extraSets: Record<string, number>; // exercise id -> extra sets per session
   repShift: string[]; // main lifts whose heavy/moderate zones are swapped
+  /** Swap targets the user chose although their equipment profile lacks something ("Use anyway"): planning keeps them. Absent = none. */
+  keep?: string[];
 }
