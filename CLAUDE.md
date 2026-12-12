@@ -45,3 +45,11 @@ Run `npm test` and `npm run build` before every commit.
 - TypeScript strict; no unused locals. Small functions, named exports.
 - Tests live next to code as `*.test.ts`.
 - Branches: `claude/<topic>`; PRs into `main`; never push directly to `main` after the initial scaffold.
+
+## Workflow (standing rules for every agent)
+- Work in your own git worktree: `git fetch origin +refs/heads/main:refs/remotes/origin/main`, `git worktree add ../liftcycle-<topic> -b claude/<topic> origin/main`, then `npm ci`. Never switch branches in the shared checkout.
+- Commit trailers: `Co-Authored-By: Claude <model> <noreply@anthropic.com>` and `Claude-Session: https://claude.ai/code/session_0167PMRPTj8bMiy69xVKteSo`. PR bodies end with `🤖 Generated with [Claude Code](https://claude.com/claude-code)` and the session link. Open PRs with `gh api repos/thewensen/liftcycle/pulls` (GraphQL is blocked). Don't merge unless told to.
+- Verify with `npm test`, `npm run build` and, for UI changes only, `npm run e2e` (set `E2E_PORT=<free port>` if 4173 is taken). Screenshots go to `test-results/screens` (gitignored); use `SHOTS_DIR=design/screens-v3 npm run e2e` only when asked to refresh the committed set.
+- Ship with `scripts/ship.sh <pr-number>` from the PR's worktree (merges main, tests, builds, pushes, merges, waits for the deploy; `--no-merge` stops after the push).
+- Reports are 3–5 lines: PR number, what changed, real test output, anything skipped.
+- Model guide: Sonnet for UI, copy, assets and glue. Opus only for engine/progression logic and data migrations. Reviewer only for engine or saved-data changes; UI-only PRs rely on tests. Bundle small requests into one PR.

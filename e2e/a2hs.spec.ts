@@ -3,8 +3,8 @@ import type { Locator, Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import path from 'node:path';
 
-// "Add to Home Screen" sheet with emulated user agents. Screenshots go to design/screens-v3.
-const OUT = path.resolve('design/screens-v3');
+// "Add to Home Screen" sheet with emulated user agents. Screenshots go to $SHOTS_DIR (default test-results/screens, gitignored).
+const OUT = path.resolve(process.env.SHOTS_DIR ?? 'test-results/screens');
 const UA = {
   ios: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
   android: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',

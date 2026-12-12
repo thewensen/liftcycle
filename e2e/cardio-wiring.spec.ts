@@ -7,7 +7,7 @@ import path from 'node:path';
 // logged sees Week 1 · Run 3; then sets up a cycling base block, moves a session on the shared calendar, starts it
 // on the timer, previews a rebuild, sets a weekly time budget (accessories trimmed) and goes back to Couch-to-5K
 // at the same run.
-const OUT = path.resolve('design/screens-v3');
+const OUT = path.resolve(process.env.SHOTS_DIR ?? 'test-results/screens');
 const violations: string[] = [];
 
 async function shot(page: Page, name: string, theme: string, fullPage = true) {
