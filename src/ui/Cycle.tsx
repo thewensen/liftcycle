@@ -11,10 +11,9 @@ import { db } from '../data/instance';
 import { Badge, Button, Card, CadenceRing, cycleRing, Load, EmptyState, ExerciseInfoButton, Notice, openEquipmentSettings, Sheet, Skeleton, useToast } from './components';
 import { EQUIPMENT_LABEL, LOAD_TYPE_LABEL, MODEL_PLAIN, goalBlend, phaseName, extraRepsNote, setsReps, whyLine } from './copy';
 import { SwapSheet } from './session/SwapSheet';
-import { RunScheduleSheet } from './runs/RunSchedule';
-import { useRunPlan } from './runs/useRunPlan';
 import { useCardioWeek, WeekCalendarCard } from './runs/WeekCalendar';
 import { TrimNotice } from './TrimNotice';
+import { dayNames, sessionName } from './dayName';
 import { fmtShort, localDay, useUnits } from './util';
 
 /** Cycle overview (spec 3.4, mockup cycle-overview.html). */
@@ -38,8 +37,6 @@ export function Cycle({ onReview }: { onReview: () => void }) {
   const [stale, setStale] = useState(false);
   const [backfill, setBackfill] = useState(false);
   const offer = useBackfillOffer([logs]);
-  const { state: runPlan, reload: reloadRunPlan } = useRunPlan();
-  const [scheduling, setScheduling] = useState(false);
   const { state: calWeek, reload: reloadCal } = useCardioWeek();
 
   async function load() {
@@ -85,6 +82,7 @@ export function Cycle({ onReview }: { onReview: () => void }) {
   const peakWeek = meso.model === 'dup' ? (deloadWeek ? deloadWeek - 1 : meso.weeks) : null;
   const weeks = Array.from({ length: meso.weeks }, (_, i) => i + 1);
   const detailLift = detail ? lifts[detail] : undefined;
+  const detailRx = detail ? weekSessions.flatMap((s) => rx[s.id] ?? []).find((p) => p.exerciseId === detail) : undefined;
   const recent = detail ? logs.filter((l) => l.sets.some((s) => s.exerciseId === detail && !s.warmup)).slice(-3).reverse() : [];
 
   return (
@@ -115,6 +113,22 @@ export function Cycle({ onReview }: { onReview: () => void }) {
         </div>
       </Card>
 
+      <Card className="mt12" aria-label="Cycle review" data-testid="cycle-review">
+        {next ? (
+          <div className="row between">
+            <div className="grow"><h3>Cycle review</h3><p className="muted small">Covers your lifting and cardio. Ready when the cycle ends.</p></div>
+            <button type="button" className="link" onClick={() => setEndEarly(true)}>End early</button>
+          </div>
+        ) : (
+          <>
+            <p className="eyebrow">Review ready</p>
+            <h3>Cycle {meso.index} complete</h3>
+            <p className="muted">Your review covers lifting and cardio, and builds a better next cycle.</p>
+            <Button variant="primary" block className="mt12" onClick={onReview}>See your review</Button>
+          </>
+        )}
+      </Card>
+
       {eqSwaps.filter((s) => s.missing.length > 0).map((s) => (
         <div className="mt12" key={s.from} data-testid="equipment-swap">
           <Notice tone="info" title={`${getExercise(s.from).name} swapped for ${getExercise(s.to).name}`}
@@ -140,9 +154,8 @@ export function Cycle({ onReview }: { onReview: () => void }) {
       {backfill && <BackfillSheet onClose={() => setBackfill(false)} onDone={() => { setBackfill(false); load(); }} />}
       {rebuild && <RebuildSheet onClose={() => setRebuild(false)} onDone={() => { setRebuild(false); load(); }} />}
 
-      <div className="mt12"><WeeklyVolume meso={meso} /></div>
+      <div className="mt12"><WeeklyVolume meso={meso} current={nowWeek} /></div>
 
-      {!next && <div className="mt12"><Notice tone="go" title={`Cycle ${meso.index} complete`} action={<Button variant="primary" onClick={onReview}>See your review</Button>}>Your review builds a better next cycle.</Notice></div>}
       {deloadWeek && next && (
         <div className="mt12"><Notice tone="light" title={`Deload in week ${deloadWeek}`}>Fewer sets and lighter weights for a week so you recover and come back stronger. Then your end-of-cycle review.</Notice></div>
       )}
@@ -152,9 +165,8 @@ export function Cycle({ onReview }: { onReview: () => void }) {
         <p className="muted small mt12">Swapped for your equipment: {Object.entries(meso.substitutions).map(([a, b]) => `${getExercise(a).name} → ${getExercise(b).name}`).join(', ')}.</p>
       )}
 
-      {calWeek && <WeekCalendarCard w={calWeek} onChanged={reloadCal} onEditSchedule={runPlan ? () => setScheduling(true) : undefined} />}
+      {calWeek && <WeekCalendarCard w={calWeek} onChanged={reloadCal} names={dayNames(meso.sessions.filter((s) => s.week === nowWeek))} />}
       <TrimNotice deps={[calWeek]} />
-      {scheduling && runPlan && <RunScheduleSheet state={runPlan} onClose={() => setScheduling(false)} onSaved={() => { setScheduling(false); reloadRunPlan(); reloadCal(); }} />}
 
       <div className="row between" style={{ margin: '20px 0 8px' }}>
         <h3>Week {w} plan</h3>
@@ -172,7 +184,7 @@ export function Cycle({ onReview }: { onReview: () => void }) {
               <summary>
                 <span className={`dot${isDone ? ' ok' : isNext ? ' next' : ''}`} aria-hidden>{isDone ? '✓' : s.day}</span>
                 <div className="grow">
-                  <b>Day {s.day}</b>
+                  <b>Day {s.day} · {sessionName(s)}</b>
                   <div className="muted">{isDone ? 'Done' : isNext ? 'Next up' : 'Upcoming'} · {s.exercises.length} exercises</div>
                 </div>
               </summary>
@@ -181,7 +193,7 @@ export function Cycle({ onReview }: { onReview: () => void }) {
                 const diff = prev !== undefined && p.load > 0 ? Math.round((p.load - prev) * 100) / 100 : null;
                 return (
                   <div key={p.exerciseId} className="exw"><button type="button" className="ex" onClick={() => setDetail(p.exerciseId)} aria-label={`${getExercise(p.exerciseId).name}: details`}>
-                    <div><b>{getExercise(p.exerciseId).name}</b><p className="why">{whyLine(p)}{extraRepsNote(p) ? ` (${extraRepsNote(p)})` : ''}</p></div>
+                    <div><b>{getExercise(p.exerciseId).name}</b></div>
                     <div className="num">
                       <b>{setsReps(p)}</b><br />
                       {p.load > 0 ? <>{future && <span className="muted small">about </span>}<Load text={u.fmt(p.load)} size="s" /></> : <span className="muted">bodyweight</span>}<br />
@@ -204,8 +216,6 @@ export function Cycle({ onReview }: { onReview: () => void }) {
         </section>
       )}
 
-      {next && <button type="button" className="link mt16" onClick={() => setEndEarly(true)}>End this cycle early and review</button>}
-
       {endEarly && (
         <Sheet title="End this cycle early?" onClose={() => setEndEarly(false)} actions={<Button variant="primary" block onClick={onReview}>Review now</Button>}>
           <p className="muted">Your review looks at the sessions you've done so far and builds the next cycle. Nothing changes until you confirm.</p>
@@ -215,6 +225,12 @@ export function Cycle({ onReview }: { onReview: () => void }) {
         <Sheet title={getExercise(detail).name} onClose={() => setDetail(null)} actions={next && eq ? <Button block onClick={() => setSwap(detail)}>Swap for the rest of this cycle</Button> : undefined}>
           <p className="muted"><Info size={16} aria-hidden style={{ verticalAlign: 'middle' }} /> {LOAD_TYPE_LABEL[getExercise(detail).loadType]}</p>
           {detailLift?.e1rm && <p className="mt8">Estimated max: <b className="num">{u.fmt(Math.round(detailLift.e1rm * 2) / 2)}</b></p>}
+          {detailRx && whyLine(detailRx) && (
+            <>
+              <h3 className="mt16">Why this weight</h3>
+              <p className="muted" data-testid="why-this-weight">{whyLine(detailRx)}{extraRepsNote(detailRx) ? ` (${extraRepsNote(detailRx)})` : ''}</p>
+            </>
+          )}
           <h3 className="mt16">Last sessions</h3>
           {recent.length === 0 ? <p className="muted">Not trained yet this cycle.</p> : (
             <ul className="list">{recent.map((l) => (

@@ -371,8 +371,11 @@ details.day > summary::-webkit-details-marker { display: none; }
 .card.flat { box-shadow: none; background: var(--surface-2); border-color: transparent; }
 .faces.rpe button { min-height: 52px; }
 textarea.text-input { min-height: 88px; padding: 12px 14px; resize: vertical; }
-.run-card .run-ic { width: 44px; height: 44px; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex: none; }
+.session-card .run-ic, .run-card .run-ic { width: 44px; height: 44px; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex: none; }
+.session-card .run-ic.cardio { background: var(--light-soft); color: var(--light); }
+.session-card h2 { margin: 2px 0; }
 .run-card h3 { margin: 2px 0; }
+.session-card.done { background: var(--surface-2); box-shadow: none; }
 .run-row .r { text-align: right; flex: none; white-space: nowrap; }
 .lockup { height: 44px; width: auto; color: var(--text); display: block; }
 .lockup .lk-ink-s { stroke: currentColor; } .lockup .lk-dim { stroke: currentColor; stroke-opacity: .4; } .lockup .lk-word { fill: currentColor; }

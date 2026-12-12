@@ -9,6 +9,7 @@ import {
 import { ImportError } from '../data/importers/ironLedger';
 import type { IronLedgerImport } from '../data/importers/ironLedger';
 import { IronLedgerPreview } from './IronLedgerPreview';
+import { LiftDays } from './LiftDays';
 import { PriorityPicker } from './PriorityPicker';
 import { RebuildSheet, StalePlanNotice } from './RebuildSheet';
 import { BackupError, getEquipment, logsToCsv, mergeSnapshots, parseBackup, runsToCsv } from '../data/backup';
@@ -22,6 +23,7 @@ import { useSyncUi } from '../sync/controller';
 import { needsAttention } from '../sync/copy';
 import { AccountPanel } from './account/AccountPanel';
 import { exportBackupFile } from './account/exportBackup';
+import { useStoredInAccount } from './account/storedIn';
 import { A2hsSheet } from './a2hs/A2hsSheet';
 import { currentPlatform } from './a2hs/platform';
 import { Button, Card, Lockup, Notice, Segmented, Sheet, useToast } from './components';
@@ -110,7 +112,7 @@ export function Settings({ settings, onChanged, onReview }: { settings: AppSetti
 
   if (page === 'equipment') return <EquipmentPage profile={profile} onBack={back} />;
   if (page === 'backup') return <BackupPage onBack={back} onChanged={onChanged} />;
-  if (page === 'account' && accounts) return <Sub title="Account (beta)" onBack={back}><AccountPanel /></Sub>;
+  if (page === 'account' && accounts) return <Sub title="Account" onBack={back}><AccountPanel /></Sub>;
   if (page === 'about') {
     return (
       <Sub title="About and legal" onBack={back}>
@@ -142,6 +144,7 @@ export function Settings({ settings, onChanged, onReview }: { settings: AppSetti
           <h3 className="mt16">Training days</h3>
           <Segmented label="Training days per week" value={profile.daysPerWeek} options={[2, 3, 4, 5, 6].map((d) => ({ value: d, label: String(d) }))}
             onChange={async (d) => { setProfile(await updateProfile(db, { daysPerWeek: d }, new Date().toISOString())); toast({ message: 'Training days change from your next cycle' }); }} />
+          <LiftDays />
           <h3 className="mt16">Session length</h3>
           <Segmented label="Session length" value={settings.sessionMinutes} options={[45, 60, 75, 90].map((d) => ({ value: d, label: `${d} min` }))} onChange={(m) => save({ sessionMinutes: m })} />
           <TimeBudget profile={profile} onSaved={setProfile} />
@@ -190,7 +193,7 @@ export function Settings({ settings, onChanged, onReview }: { settings: AppSetti
       <p className="eyebrow group-title">Your data</p>
       <Card flush><ul className="list">
         <Row label="Backup and data" value={<span className={backupOld ? 'warn-text' : undefined}>{lastBackup ? `Last ${fmtDate(lastBackup)}` : 'Never backed up'}</span>} onClick={() => setPage('backup')} />
-        {accounts && <Row label="Account (beta)" value={acct.status !== 'signed-in' ? 'Local-only' : needsAttention(syncUi) ? 'Needs a look' : 'Signed in'} onClick={() => setPage('account')} />}
+        {accounts && <Row label="Account" value={acct.status !== 'signed-in' ? 'Local-only' : needsAttention(syncUi) ? 'Needs a look' : 'Signed in'} onClick={() => setPage('account')} />}
         <Row label="How to add to Home Screen" onClick={() => setA2hs(true)} />
         <Row label="About and legal" onClick={() => setPage('about')} />
       </ul></Card>
@@ -237,6 +240,7 @@ function EquipmentPage({ profile, onBack }: { profile: StoredProfile; onBack: ()
 
 function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () => void }) {
   const toast = useToast();
+  const inAccount = useStoredInAccount();
   const [lastBackup, setLastBackup] = useState<string | undefined>();
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [pending, setPending] = useState<{ file: BackupFile; summary: MergeSummary } | null>(null);
@@ -301,7 +305,7 @@ function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () =
     <Sub title="Backup and data" onBack={onBack}>
       <Card className="stack">
         <p>Last backup: <b className={old ? 'warn-text' : undefined}>{lastBackup ? fmtDate(lastBackup) : 'never'}</b></p>
-        <p className="muted">All data stays on this phone. Clearing browser data or losing your phone deletes it, so back up regularly.</p>
+        <p className="muted">{inAccount ? 'Your training is also saved to your account. A backup file is your own copy, kept on your device.' : 'Your training is stored on this phone. Clearing browser data or losing your phone deletes it, so back up regularly.'}</p>
         <Button variant="primary" block onClick={exportJson}>Export backup</Button>
         <Button block onClick={async () => shareOrDownload(`liftcycle-sets-${new Date().toISOString().slice(0, 10)}.csv`, logsToCsv((await readSnapshot(db)).logs), 'text/csv')}>Export sets (CSV)</Button>
         <Button block onClick={async () => shareOrDownload(`liftcycle-cardio-${new Date().toISOString().slice(0, 10)}.csv`, runsToCsv((await readSnapshot(db)).runs ?? []), 'text/csv')}>Export cardio (CSV)</Button>

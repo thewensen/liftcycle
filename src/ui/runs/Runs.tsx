@@ -10,7 +10,7 @@ import type { RingState } from '../components';
 import { fmtClock, fmtDate, fmtDay, uid } from '../util';
 import { isC25k, programName, recoverName, rxLabel, segmentsText, sessionTitle, targetText, workName } from './cardioCopy';
 import { CardioSetupSheet, setupOf } from './CardioSetup';
-import { useCardioWeek, WeekCalendarCard } from './WeekCalendar';
+import { useCardioWeek } from './WeekCalendar';
 import { MODALITY_LABEL, minsText, PastRunForm, parseIncline, parseKm, programLabel, structureText, toRunLog, unverifiedNote } from './RunForms';
 import { LinkRunSheet, LinkSuggestion, ProgramRunRow } from './RunLink';
 import { nudgeText, RunScheduleSheet } from './RunSchedule';
@@ -34,7 +34,7 @@ export function useRuns(deps: unknown[] = []) {
 }
 
 /** When the next session is placed on the week calendar: "Today", "Tomorrow" or "Thu 17 Dec". */
-function whenText(w: CardioWeek): string | null {
+export function whenText(w: CardioWeek): string | null {
   const rx = w.now.rx;
   if (!rx) return null;
   const day = w.days.find((d) => d.planned.some((p) => p.session.id === rx.sessionId));
@@ -47,8 +47,11 @@ function whenText(w: CardioWeek): string | null {
 /** One line for a prescription: "38 min · 4 × (5' run + 2' walk)". */
 export const rxSummary = (rx: CardioPrescription) => `${minsText(rx.totalSecs)} · ${rx.structure ? describeBlocks(rx.structure) : segmentsText(rx.segments, rx.modality, rx.type)}`;
 
-/** Today card: the next prescribed cardio session ("Next run: Week 1 · Run 3"), or resume one in progress. */
-export function NextRunCard({ onOpen }: { onOpen: (d: RunDraft) => void }) {
+/**
+ * Today card: the next prescribed cardio session ("Next run: Week 1 · Run 3"), or resume one in progress. Same shape as
+ * the lifting card beside it. `compact` (after today's work is done) keeps it as an optional "Start early".
+ */
+export function NextRunCard({ onOpen, compact }: { onOpen: (d: RunDraft) => void; compact?: boolean }) {
   const { state } = useRuns();
   const { state: w } = useCardioWeek();
   if (!state || !w) return null;
@@ -58,27 +61,27 @@ export function NextRunCard({ onOpen }: { onOpen: (d: RunDraft) => void }) {
   const c25k = isC25k(cycle);
   const when = whenText(w);
   return (
-    <Card className="mt12 run-card" aria-label={c25k ? 'Next run' : 'Next cardio session'} data-testid="next-run-card">
+    <Card className="mt12 session-card run-card" aria-label={c25k ? 'Next run' : 'Next cardio session'} data-testid="next-run-card">
       <div className="row">
-        <span className="run-ic" aria-hidden><Footprints size={22} /></span>
+        <span className="run-ic cardio" aria-hidden><Footprints size={22} /></span>
         <div className="grow">
           {draft ? (
             <>
-              <p className="eyebrow">{draft.clock ? 'Session in progress' : 'Session ready'}</p>
-              <h3 className="num">{draft.planned ? programLabel(draft.planned) : draftTitle(draft)}</h3>
+              <p className="eyebrow">{draft.clock ? 'Cardio · in progress' : 'Cardio · ready'}</p>
+              <h2 className="num">{draft.planned ? programLabel(draft.planned) : draftTitle(draft)}</h2>
             </>
           ) : rx && (
             <>
               <p className="eyebrow" data-testid="next-run-when">{c25k ? 'Next run' : 'Next cardio'}{when ? ` · ${when}` : ''}</p>
-              <h3 className="num">{rxLabel(cycle, rx)}</h3>
+              <h2 className="num">{rxLabel(cycle, rx)}</h2>
               <p className="muted small num">{rxSummary(rx)}</p>
               {c25k && unverifiedNote(rx.week) && <p className="muted small">{unverifiedNote(rx.week)}</p>}
             </>
           )}
         </div>
-        <Button size="sm" variant="primary" icon={<Play size={18} aria-hidden />} disabled={!draft && !!rx?.rest}
-          onClick={() => onOpen(draft ?? draftFromPrescription(cycle, rx!, uid()))}>{draft ? 'Resume' : 'Start'}</Button>
       </div>
+      <Button size="lg" variant={compact && !draft ? 'secondary' : 'primary'} block className="mt12" icon={<Play aria-hidden />} disabled={!draft && !!rx?.rest}
+        onClick={() => onOpen(draft ?? draftFromPrescription(cycle, rx!, uid()))}>{draft ? 'Resume' : compact ? 'Start early' : 'Start'}</Button>
     </Card>
   );
 }
@@ -102,7 +105,7 @@ const fromLog = (r: RunLog): RunFormValue => ({
 });
 
 /** History row title: the program run, "Free run", "Incline walk" or "Cycling". */
-const logTitle = (r: RunLog) => (r.planned && modalityOf(r) === 'run' ? programLabel(r.planned)
+export const logTitle = (r: RunLog) => (r.planned && modalityOf(r) === 'run' ? programLabel(r.planned)
   : r.cycleId && r.sessionType && r.sessionType !== 'runwalk' ? sessionTitle(r.sessionType, modalityOf(r))
     : modalityOf(r) === 'run' ? 'Free run' : MODALITY_LABEL[modalityOf(r)]);
 /** History row detail after the date: intervals for a run, the incline for a walk. */
@@ -266,9 +269,8 @@ export function Runs({ onOpen }: { onOpen: (d: RunDraft) => void }) {
       )}
       {c25k && <LinkSuggestion runs={runs} onChanged={refresh} />}
       <Button block className="mt12" icon={<Plus aria-hidden />} onClick={() => { setError(null); setSheet({ id: uid(), value: blankPast(next), source: 'manual' }); }}>Log a cardio session</Button>
-      <WeekCalendarCard w={w} onChanged={refresh} onEditSchedule={() => setScheduling(true)} />
       <ProgramCard w={w} onChange={() => setSetup('change')} onRebuild={() => setSetup('rebuild')} />
-      {c25k && ps && <ScheduleCard ps={ps} onEdit={() => setScheduling(true)} onChanged={refresh} />}
+      {ps && <ScheduleCard ps={ps} c25k={c25k} onEdit={() => setScheduling(true)} onChanged={refresh} />}
 
       <h2 className="group-title">History</h2>
       {week.length > 0 && <p className="muted num" data-testid="runs-week">This week: {week.length} session{week.length > 1 ? 's' : ''} · {minsText(week.reduce((a, r) => a + r.durationSecs, 0))}{km > 0 ? ` · ${km.toLocaleString('en-AU', { maximumFractionDigits: 1 })} km` : ''}</p>}
@@ -294,7 +296,6 @@ export function Runs({ onOpen }: { onOpen: (d: RunDraft) => void }) {
           </ul>
         </Card>
       )}
-      <p className="muted small mt16">Cardio progresses on its own track. It only changes your lifting if you set a weekly time budget and turn on accessory trimming in Settings.</p>
 
       {scheduling && ps && <RunScheduleSheet state={ps} onClose={() => setScheduling(false)} onSaved={() => { setScheduling(false); refresh(); }} />}
       {setup && (
@@ -317,7 +318,7 @@ export function Runs({ onOpen }: { onOpen: (d: RunDraft) => void }) {
 }
 
 /** Schedule, next day and the program controls: skip a run, repeat a week. */
-function ScheduleCard({ ps, onEdit, onChanged }: { ps: RunPlanState; onEdit: () => void; onChanged: () => void }) {
+function ScheduleCard({ ps, c25k, onEdit, onChanged }: { ps: RunPlanState; c25k: boolean; onEdit: () => void; onChanged: () => void }) {
   const toast = useToast();
   const when = nextRunDay({ today: ps.today, runDays: ps.runDays, runsPerWeek: ps.plan.runsPerWeek, runDates: ps.runDates });
   const repeatTo = repeatWeekRef(ps.next).week;
@@ -328,19 +329,23 @@ function ScheduleCard({ ps, onEdit, onChanged }: { ps: RunPlanState; onEdit: () 
     toast({ message: done(ref), undo: async () => { await saveRunPlan(db, before, new Date().toISOString()); onChanged(); } });
   };
   return (
-    <Card className="mt12" aria-label="Run schedule" data-testid="run-schedule">
+    <Card className="mt12" aria-label="Cardio schedule" data-testid="run-schedule">
       <div className="row between">
-        <h3>Schedule</h3>
-        <button type="button" className="link" onClick={onEdit}><CalendarClock size={18} aria-hidden />Edit schedule</button>
+        <h3>Cardio schedule</h3>
+        <button type="button" className="link" onClick={onEdit} aria-label="Edit cardio schedule"><CalendarClock size={18} aria-hidden />Edit</button>
       </div>
       <p className="num mt8" data-testid="schedule-summary">{ps.plan.runsPerWeek} run{ps.plan.runsPerWeek > 1 ? 's' : ''} a week · {[...ps.runDays].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => WEEKDAY_SHORT[d]).join(', ')}</p>
       {when && <p className="muted small num">Next planned: {when.daysAway === 0 ? 'today' : fmtDay(when.date)}</p>}
       {ps.nudges.map((n) => <p key={n.day} className="muted small mt8" data-testid="run-nudge">{nudgeText(n)}</p>)}
-      <div className="row mt12" style={{ gap: 8, flexWrap: 'wrap' }}>
-        <Button size="sm" icon={<FastForward size={18} aria-hidden />} onClick={() => act(skipRun, (r) => `Skipped. Next is ${programLabel(r)}.`)}>Skip this run</Button>
-        <Button size="sm" icon={<Repeat size={18} aria-hidden />} onClick={() => act(repeatRunWeek, (r) => `Repeating week ${r.week}. Next is ${programLabel(r)}.`)}>Repeat week {repeatTo}</Button>
-      </div>
-      <p className="muted small mt8">Runs move you on by themselves as you log them. Skip or repeat only changes where you are in the program.</p>
+      {c25k && (
+        <>
+          <div className="row mt12" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <Button size="sm" icon={<FastForward size={18} aria-hidden />} onClick={() => act(skipRun, (r) => `Skipped. Next is ${programLabel(r)}.`)}>Skip this run</Button>
+            <Button size="sm" icon={<Repeat size={18} aria-hidden />} onClick={() => act(repeatRunWeek, (r) => `Repeating week ${r.week}. Next is ${programLabel(r)}.`)}>Repeat week {repeatTo}</Button>
+          </div>
+          <p className="muted small mt8">Skip or repeat only changes where you are in the program.</p>
+        </>
+      )}
     </Card>
   );
 }

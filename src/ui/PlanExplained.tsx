@@ -8,17 +8,17 @@ import { goalBlend, MODEL_PLAIN } from './copy';
 const FOCUS: Record<DayFocus, string> = { full: 'Full body', upper: 'Upper body', lower: 'Lower body' };
 
 /** "Weekly volume per muscle": planned sets vs the target band, and why some muscles differ. */
-export function WeeklyVolume({ meso, title = 'Weekly volume per muscle' }: { meso: Mesocycle; title?: string }) {
+export function WeeklyVolume({ meso, title = 'Weekly volume per muscle', current = 1 }: { meso: Mesocycle; title?: string; current?: number }) {
   const peak = peakWeek(meso);
-  const [week, setWeek] = useState(1);
+  const [week, setWeek] = useState(current);
+  const options = [...new Set([1, current, peak])].filter((w) => w >= 1 && w <= meso.weeks).sort((a, b) => a - b)
+    .map((w) => ({ value: w, label: w === peak && peak > 1 ? `Peak (week ${w})` : w === current && w > 1 ? `This week (${w})` : `Week ${w}` }));
   const r = planRationale(meso, week);
   const marks = Object.fromEntries((meso.priorities ?? []).map((g) => [g, 'Priority']));
   return (
     <Card className="stack" data-testid="weekly-volume">
       <h3>{title}</h3>
-      {peak > 1 && (
-        <Segmented label="Show week" value={week} onChange={setWeek} options={[{ value: 1, label: 'Week 1' }, { value: peak, label: `Peak (week ${peak})` }]} />
-      )}
+      {options.length > 1 && <Segmented label="Show week" value={week} onChange={setWeek} options={options} />}
       <p className="muted small">Hard sets planned in week {week}. Green band: {r.band[0]}–{r.band[1]} sets a week for your goals. ½ set = muscle worked secondarily.</p>
       <VolumeBars data={r.volume} target={r.band} marks={marks} />
       {r.emphasis.length > 0 && (

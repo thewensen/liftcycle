@@ -11,7 +11,7 @@ import { exportBackupFile } from './exportBackup';
 export const storedInAccount = (ui: SyncUi): boolean =>
   ui.lastSyncAt !== null && ui.status !== null && !['account-mismatch', 'needs-first-sync', 'auth'].includes(ui.status);
 
-/** Settings, Account (beta): sync status and the actions that go with each state. */
+/** Settings, Account: sync status and the actions that go with each state. */
 export function SyncPanel({ ui }: { ui: SyncUi }) {
   const [tick, setTick] = useState(0);
   useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), 30_000); return () => clearInterval(t); }, []);
@@ -45,8 +45,8 @@ function Alerts({ ui }: { ui: SyncUi }) {
     try { await exportBackupFile(); } catch { setErr("Couldn't save a backup. Try again."); }
   }
   const out: ReactElement[] = [];
-  if (ui.problem === 'migration') out.push(<Notice key="mig" tone="warn" role="alert" title={OUT_OF_DATE}>The cloud database needs one more step before everything can sync. Your training is safe on this phone. Whoever runs the beta needs to run the 0002 setup SQL (see supabase/SETUP.md), then you can tap Sync now.</Notice>);
-  if (ui.problem === 'setup') out.push(<Notice key="setup" tone="warn" role="alert" title={SETUP_MISSING}>The cloud database hasn't been set up for syncing yet. Your training is safe on this phone. Once the setup SQL has been run, tap Sync now.</Notice>);
+  if (ui.problem === 'migration') out.push(<Notice key="mig" tone="warn" role="alert" title={OUT_OF_DATE}>Syncing needs a server update that hasn't been applied yet. Your training is safe on this phone. Try Sync now again later.</Notice>);
+  if (ui.problem === 'setup') out.push(<Notice key="setup" tone="warn" role="alert" title={SETUP_MISSING}>Syncing isn't switched on for your account yet. Your training is safe on this phone. Try Sync now again later.</Notice>);
   if (ui.status === 'paused-update') out.push(<Notice key="upd" tone="warn" title="Update LiftCycle to keep syncing">Your account holds data from a newer version of the app. Close and reopen LiftCycle to get the latest version. Nothing has been changed or lost.</Notice>);
   if (ui.status === 'quota') out.push(<Notice key="quota" tone="warn" title="Cloud space full">Your account has reached its storage limit, so new changes can't be saved there. Everything is still on this phone. Export a backup to be safe.</Notice>);
   if (ui.status === 'auth') out.push(<Notice key="auth" tone="warn" title="Sign in again">Your sign-in has expired, so syncing is paused. Sign out and sign in again. Your data stays on this phone.</Notice>);
