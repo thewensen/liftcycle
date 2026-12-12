@@ -2,18 +2,13 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import path from 'node:path';
+import { mockSupabase } from './cloud';
+import type { Cloud } from './cloud';
 
 // Account (beta) UI. The real SDK runs in the page; the Supabase origin the build was given is answered by mocks here.
 // Screenshots go to $SHOTS_DIR (default test-results/screens, gitignored).
 const OUT = path.resolve(process.env.SHOTS_DIR ?? 'test-results/screens');
-const ORIGIN = 'https://e2eproject.supabase.co';
 const btn = (page: Page | Locator, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
-const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
-const session = (email: string) => ({
-  access_token: `x.${b64({ sub: 'u1', aud: 'authenticated', exp: 9999999999 })}.y`, token_type: 'bearer', expires_in: 3600, expires_at: 9999999999, refresh_token: 'r1',
-  user: { id: 'u1', aud: 'authenticated', email, app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' },
-});
-const json = (status: number, body: unknown) => ({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
 
 async function onboard(page: Page) {
   await btn(page, 'Get started').click();
@@ -36,32 +31,6 @@ async function axeClean(page: Page) {
   expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
 }
 
-interface Mock { calls: string[]; deleteFails: boolean }
-async function mockSupabase(page: Page): Promise<Mock> {
-  const m: Mock = { calls: [], deleteFails: false };
-  await page.route(`${ORIGIN}/**`, async (route) => {
-    const req = route.request();
-    const u = new URL(req.url());
-    m.calls.push(`${req.method()} ${u.pathname}`);
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } });
-    const body = req.postDataJSON?.() ?? {};
-    if (u.pathname === '/auth/v1/signup') {
-      if (body.email === 'taken@example.com') return route.fulfill(json(422, { code: 422, error_code: 'user_already_exists', msg: 'User already registered' }));
-      return route.fulfill(json(200, session(body.email)));
-    }
-    if (u.pathname === '/auth/v1/token') {
-      if (body.password === 'wrongpassword') return route.fulfill(json(400, { code: 400, error_code: 'invalid_credentials', msg: 'Invalid login credentials' }));
-      return route.fulfill(json(200, session(body.email)));
-    }
-    if (u.pathname === '/auth/v1/logout') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
-    if (u.pathname === '/auth/v1/recover') return route.fulfill(json(200, {}));
-    if (u.pathname === '/auth/v1/user') return route.fulfill(json(200, session('lifter@example.com').user));
-    if (u.pathname === '/rest/v1/rpc/delete_me') return route.fulfill(m.deleteFails ? json(500, { code: 'XX000', message: 'boom', details: null, hint: null }) : { status: 204, headers: { 'access-control-allow-origin': '*' } });
-    return route.fulfill(json(404, {}));
-  });
-  return m;
-}
-
 for (const theme of ['light', 'dark'] as const) {
   test(`account: sign up, sign in, sign out, delete, ${theme}`, async ({ browser }) => {
     const ctx = await browser.newContext({ colorScheme: theme, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, serviceWorkers: 'block' });
@@ -75,7 +44,7 @@ for (const theme of ['light', 'dark'] as const) {
     const row = btn(page, /Account \(beta\)/);
     await expect(row).toContainText('Local-only');
     await page.waitForTimeout(300);
-    expect(mock.calls).toEqual([]);
+    expect(mock.supabaseCalls).toEqual([]);
 
     await row.click();
     await expect(page.getByRole('heading', { name: 'Account (beta)' })).toBeVisible();
@@ -88,8 +57,7 @@ for (const theme of ['light', 'dark'] as const) {
     const dialog = page.getByRole('dialog', { name: 'Create account' });
     await expect(dialog).toContainText("Check your email address.");
     await expect(dialog).toContainText("We don't verify it, so we can't recover your account if it's wrong.");
-    await expect(dialog).toContainText('upload your training data to a Supabase server in Sydney');
-    await expect(dialog).toContainText('Nothing is uploaded in this version');
+    await expect(dialog).toContainText('your training data is uploaded to your account on a Supabase server in Sydney');
     await btn(dialog, 'Create account').click();
     await expect(dialog.getByText('Enter your email address.')).toBeVisible();
     await expect(dialog.getByText('Enter a password.')).toBeVisible();
@@ -118,7 +86,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.screenshot({ path: `${OUT}/account-privacy-${theme}.png` });
     await btn(privacy, 'Close').click();
     await expect(page.getByRole('dialog', { name: 'Create account' }).getByLabel('Email')).toHaveValue('lifter@example.com');
-    expect(mock.calls).toEqual([]); // still no network use while signed out
+    expect(mock.supabaseCalls).toEqual([]); // still no network use while signed out
     // Existing account.
     const d2 = page.getByRole('dialog', { name: 'Create account' });
     await d2.getByLabel('Email').fill('taken@example.com');
@@ -129,13 +97,18 @@ for (const theme of ['light', 'dark'] as const) {
     // Success.
     await d2.getByLabel('Email').fill('lifter@example.com');
     await btn(d2, 'Create account').click();
+    // Signing in starts the first sync: the account is empty, so the choice is to upload this phone's data.
+    const first = page.getByRole('dialog', { name: 'Upload your data to your account' });
+    await expect(first).toBeVisible();
+    await btn(first, 'Upload my data').click();
+    await btn(page.getByRole('dialog', { name: "You're all synced up" }), 'Done').click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Signed in' }).first()).toBeVisible();
     await expect(page.getByText('lifter@example.com')).toBeVisible();
-    await expect(page.getByText('Nothing is synced yet')).toBeVisible();
+    await expect(page.getByText('this phone keeps its own copy').first()).toBeVisible();
     await axeClean(page);
     await page.screenshot({ path: `${OUT}/account-signed-in-${theme}.png` });
-    expect(mock.calls.filter((c) => c.includes('/auth/v1/signup'))).toHaveLength(2);
+    expect(mock.supabaseCalls.filter((c) => c.includes('/auth/v1/signup'))).toHaveLength(2);
 
     // The session survives a reload (SDK default storage) and the Account row says so.
     await page.reload();
@@ -166,7 +139,7 @@ for (const theme of ['light', 'dark'] as const) {
     mock.deleteFails = true;
     await btn(page, 'Delete account (beta)').click();
     const del = page.getByRole('dialog', { name: /Delete your account/ });
-    await expect(del).toContainText('Your training data on this phone is not deleted.');
+    await expect(del).toContainText('Your training data on this phone is kept.');
     await axeClean(page);
     await page.screenshot({ path: `${OUT}/account-delete-${theme}.png` });
     await btn(del, 'Delete my account').click();
@@ -175,7 +148,7 @@ for (const theme of ['light', 'dark'] as const) {
     await btn(del, 'Delete my account').click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Local-only' }).first()).toBeVisible();
-    expect(mock.calls).toContain('POST /rest/v1/rpc/delete_me');
+    expect(mock.supabaseCalls).toContain('POST /rest/v1/rpc/delete_me');
     // Local data is untouched.
     await page.getByRole('link', { name: /Today/ }).click();
     await expect(page.getByRole('heading', { name: /Today|Week/ }).first()).toBeVisible();
@@ -217,6 +190,6 @@ test('account: offline shows a calm message and the app keeps working', async ({
   await page.keyboard.press('Escape');
   await page.getByRole('link', { name: /Today/ }).click();
   await expect(page.getByRole('heading', { name: /Today|Week/ }).first()).toBeVisible();
-  expect(mock.calls).toEqual([]);
+  expect(mock.supabaseCalls).toEqual([]);
   await ctx.close();
 });

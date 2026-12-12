@@ -1,6 +1,8 @@
 import { LucideProvider } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { initAccount, useAccount } from './account/client';
+import { syncController, useSyncUi } from './sync/controller';
+import { SyncSheets } from './ui/account/SyncSheets';
 import { getProfile, getRunDraft, getSettings } from './data/app';
 import type { RunDraft } from './data/app';
 import { DEFAULT_SETTINGS, DRAFT_KEY, getMeta } from './data/db';
@@ -73,6 +75,22 @@ export function App() {
   // Accounts (beta) are off unless configured. This only loads the SDK for a stored session or an email link.
   const acct = useAccount();
   useEffect(() => { initAccount(); }, []);
+  // Cloud sync only ever runs for a signed-in user; signed-out and local-only users never load or run it.
+  useEffect(() => {
+    if (acct.status === 'signed-in') void syncController.start(); else syncController.stop();
+    return () => syncController.stop();
+  }, [acct.status]);
+  const syncUi = useSyncUi();
+  // Reload screens after sync changed data, but not while someone is typing in a field (a reload would clear it):
+  // then it waits until the field loses focus.
+  useEffect(() => {
+    if (syncUi.dataVersion === 0) return;
+    const typing = () => { const a = document.activeElement; return a instanceof HTMLInputElement && !['checkbox', 'radio', 'button'].includes(a.type) || a instanceof HTMLTextAreaElement; };
+    if (!typing()) { refresh(); return; }
+    const later = () => { refresh(); document.removeEventListener('focusout', later); };
+    document.addEventListener('focusout', later);
+    return () => document.removeEventListener('focusout', later);
+  }, [syncUi.dataVersion, refresh]);
   useEffect(() => {
     if (!acct.recovery) return;
     try { sessionStorage.setItem('settingsPage', 'account'); } catch { /* private mode */ }
@@ -122,7 +140,7 @@ export function App() {
   return (
     <LucideProvider strokeWidth={1.75}>
       <UnitsContext.Provider value={units}>
-        <ToastProvider>{body}<A2hsPrompt onMainScreen={view.kind === 'tab'} busy={!!draft || runLive || view.kind === 'session' || view.kind === 'run'} onboarded={onboarded} /></ToastProvider>
+        <ToastProvider>{body}{view.kind !== 'session' && view.kind !== 'run' && <SyncSheets ui={syncUi} />}<A2hsPrompt onMainScreen={view.kind === 'tab'} busy={!!draft || runLive || view.kind === 'session' || view.kind === 'run'} onboarded={onboarded} /></ToastProvider>
       </UnitsContext.Provider>
     </LucideProvider>
   );
