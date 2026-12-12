@@ -20,7 +20,7 @@ import { PlateMath } from './PlateMath';
 import { RestTimer } from './RestTimer';
 import { SetRow } from './SetRow';
 import { SwapSheet } from './SwapSheet';
-import type { SwapScope } from './SwapSheet';
+import type { SwapChoice } from './SwapSheet';
 import type { SummaryData } from './Summary';
 
 type Note = { kind: 'down'; exerciseId: string; load: number; undo: Draft['entries'] } | { kind: 'up'; exerciseId: string; load: number } | null;
@@ -174,14 +174,14 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
     toast({ message: 'Set removed', undo: () => setDraft(before) });
   }
 
-  async function swap(toId: string, scope: SwapScope) {
+  async function swap(toId: string, { scope, anyway }: SwapChoice) {
     setSheet(null);
     const fromId = p.exerciseId;
     const planned = draft.session.exercises.find((x) => x.exerciseId === fromId) ?? { ...p, reasons: [] };
     const now = new Date().toISOString();
     const next = await prescribeSwap(db, planned, toId, { deload: draft.session.deload, lightDay: draft.lightDay, now });
     // Future sessions hold fromId (after a cycle swap) or the root (after a today-only swap); both become toId.
-    if (scope === 'cycle') await swapForCycle(db, fromId, toId, now, rootOf(draft, fromId));
+    if (scope === 'cycle') await swapForCycle(db, fromId, toId, now, rootOf(draft, fromId), { anyway });
     update((d) => ({
       ...d,
       session: { ...d.session, exercises: d.session.exercises.map((x) => (x.exerciseId === fromId ? swapPlanned(x, toId) : x)) },
@@ -448,8 +448,9 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
         </Sheet>
       )}
       {sheet?.kind === 'swap' && eq && (
-        <SwapSheet planned={draft.session.exercises.find((x) => x.exerciseId === p.exerciseId) ?? { ...p, reasons: [] }} eq={eq}
-          exclude={exclude} opts={{ deload: draft.session.deload, lightDay: draft.lightDay }} onPick={swap} onClose={() => setSheet(null)} />
+        <SwapSheet planned={draft.session.exercises.find((x) => x.exerciseId === p.exerciseId) ?? { ...p, reasons: [] }} eq={eq} session={draft.session}
+          root={rootOf(draft, p.exerciseId)} exclude={exclude} opts={{ deload: draft.session.deload, lightDay: draft.lightDay }}
+          onPick={swap} onEquipment={setEq} onClose={() => setSheet(null)} />
       )}
       {sheet?.kind === 'finish' && (
         <Sheet title={`${sheet.missing} set${sheet.missing > 1 ? 's' : ''} not logged. Finish anyway?`} onClose={() => setSheet(null)} cancelLabel="Keep training"

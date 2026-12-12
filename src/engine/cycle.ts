@@ -87,6 +87,8 @@ export function planDays(daysPerWeek: number, adj: Adjustments, eq: EquipmentPro
     for (const id of d) {
       const swapped = adj.swaps[id] ?? id;
       if (out.includes(swapped)) continue;
+      // A swap the user chose despite missing equipment stays as chosen (rebuilds, next cycles).
+      if (adj.swaps[id] && adj.keep?.includes(swapped)) { out.push(swapped); continue; }
       const used = place(swapped, out);
       if (used !== null && !out.includes(used)) out.push(used);
     }

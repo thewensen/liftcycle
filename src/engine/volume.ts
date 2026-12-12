@@ -29,6 +29,28 @@ export function weekVolume(meso: Pick<Mesocycle, 'sessions'>, week = 1): Record<
   return v;
 }
 
+/** A muscle whose planned weekly sets move by at least this many sets is worth a note after a swap. */
+export const VOLUME_NOTE_MIN = 2;
+
+export interface VolumeChange { group: MuscleGroup; before: number; after: number }
+
+/**
+ * Weekly hard sets per muscle before and after replacing exercises in one week (each by its own
+ * muscles). Only muscles that move by `VOLUME_NOTE_MIN` sets or more, biggest change first.
+ */
+export function weekVolumeChange(
+  meso: Pick<Mesocycle, 'sessions'>, week: number, swaps: { sessionId: string; from: string; to: string }[],
+): VolumeChange[] {
+  const sessions = meso.sessions.map((s) => ({
+    ...s, exercises: s.exercises.map((e) => (swaps.some((w) => w.sessionId === s.id && w.from === e.exerciseId) ? { ...e, exerciseId: swaps.find((w) => w.sessionId === s.id && w.from === e.exerciseId)!.to } : e)),
+  }));
+  const before = weekVolume(meso, week);
+  const after = weekVolume({ sessions }, week);
+  return ALL_GROUPS.map((group) => ({ group, before: before[group], after: after[group] }))
+    .filter((c) => Math.abs(c.after - c.before) >= VOLUME_NOTE_MIN)
+    .sort((a, b) => Math.abs(b.after - b.before) - Math.abs(a.after - a.before));
+}
+
 /** Week-1 weekly-set target per muscle: floor + 2 for priorities, the floor for growth goals, else 0. */
 export function volumeTargets(goals: Goals, priorities: MuscleGroup[]): Record<MuscleGroup, number> {
   const g = normaliseGoals(goals);

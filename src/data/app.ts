@@ -2,13 +2,13 @@
 import {
   ALL_GROUPS, BACKFILL_SOURCE, backfillCandidates, backfillMarker, blendParams, canDo, currentWeek, gapSessions, matchBackfill, weekStartIso, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
   checkStartingWeight, estimateFromRelated, hasOwnData, isLoadable, knownLifts, loadableLoads, seedLiftState,
-  missingFor, suggestedPriorities, weekVolume, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, substitute, swapPlanned, updateLiftState,
+  missingFor, suggestedPriorities, weekVolume, weekVolumeChange, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, substitute, swapPlanned, updateLiftState,
   advanceRun, nextProgramRun, planLink, suggestLink, normaliseRunPlan, repeatWeekRef, structureError,
   buildC25kCycle, CARDIO_MODALITIES, continuousStructure, LEGACY_C25K_CYCLE_ID, linkToCycle,
 } from '../engine';
 import type {
   CycleChange, Equipment, EquipmentProfile, Goals, LiftState, MuscleGroup, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
-  BackfillMatch, CardioCycle, CardioModality, CardioSessionType, Segment, RunClock, RunLog, RunPlan, RunProgramRef, RunStructure, Track, Weakness,
+  BackfillMatch, VolumeChange, CardioCycle, CardioModality, CardioSessionType, Segment, RunClock, RunLog, RunPlan, RunProgramRef, RunStructure, Track, Weakness,
 } from '../engine';
 import { getEquipment, mergeSnapshots, replayLiftStates } from './backup';
 import type { MergeSummary, Review, StoredProfile } from './backup';
@@ -330,7 +330,8 @@ export async function impossibleInActive(db: LiftCycleDB, eq: EquipmentProfile):
   if (!meso) return [];
   const done = new Set((await getLogs(db, meso.id)).map((l) => l.plannedSessionId));
   const ids = meso.sessions.filter((s) => !done.has(s.id)).flatMap((s) => s.exercises.map((e) => e.exerciseId));
-  return [...new Set(ids)].filter((id) => !canDo(id, eq));
+  const keep = new Set(meso.adjustments.keep ?? []);
+  return [...new Set(ids)].filter((id) => !canDo(id, eq) && !keep.has(id));
 }
 
 /**
@@ -340,7 +341,9 @@ export async function impossibleInActive(db: LiftCycleDB, eq: EquipmentProfile):
  * root A). Future sessions are rewritten from whatever they hold now: B after an earlier A -> B cycle
  * swap, or still A after a today-only A -> B. `adjustments.swaps` keeps one entry keyed on the root.
  */
-export async function swapForCycle(db: LiftCycleDB, fromId: string, toId: string, now: string, root: string = fromId): Promise<void> {
+export async function swapForCycle(
+  db: LiftCycleDB, fromId: string, toId: string, now: string, root: string = fromId, opts: { anyway?: boolean } = {},
+): Promise<void> {
   const meso = await getActiveMeso(db);
   if (!meso) return;
   const done = new Set((await getLogs(db, meso.id)).map((l) => l.plannedSessionId));
@@ -357,7 +360,42 @@ export async function swapForCycle(db: LiftCycleDB, fromId: string, toId: string
   if (fromId !== root) delete swaps[fromId];
   if (toId === root) delete swaps[root];
   else swaps[root] = toId;
-  await db.mesocycles.put({ ...meso, sessions, adjustments: { ...meso.adjustments, swaps }, updatedAt: now });
+  // "Use anyway" targets stay in the plan through rebuilds and next cycles; a target no swap points at any more is forgotten.
+  const targets = new Set(Object.values(swaps));
+  const keep = [...new Set([...(meso.adjustments.keep ?? []), ...(opts.anyway ? [toId] : [])])].filter((id) => targets.has(id));
+  const { keep: _old, ...rest } = meso.adjustments;
+  await db.mesocycles.put({ ...meso, sessions, adjustments: { ...rest, swaps, ...(keep.length ? { keep } : {}) }, updatedAt: now });
+}
+
+/**
+ * "I have this": add what `exerciseId` needs to the equipment profile (nothing changes when it is already possible).
+ * Returns the saved profile. Marks the plan stale like any equipment edit, so the user can rebuild.
+ */
+export async function addMissingEquipment(db: LiftCycleDB, exerciseId: string, now: string): Promise<EquipmentProfile> {
+  const eq = await loadEquipment(db);
+  const missing = missingFor(exerciseId, eq);
+  if (!missing.length) return eq;
+  const next = normaliseEquipment({ ...eq, available: [...new Set([...eq.available, ...missing])] });
+  await updateEquipment(db, next, { now, swapActive: false });
+  return next;
+}
+
+/**
+ * Weekly sets per muscle for this session's week before and after a swap, by each exercise's own muscles.
+ * `session` is the session on screen (it may already hold today's earlier swaps). A cycle swap also changes this
+ * week's other unlogged sessions that hold `fromId` or its plan root. Only material changes (2+ sets) come back.
+ */
+export async function swapVolumeChanges(
+  db: LiftCycleDB, session: PlannedSession, fromId: string, toId: string, scope: 'today' | 'cycle', root: string = fromId,
+): Promise<VolumeChange[]> {
+  const meso = await getActiveMeso(db);
+  if (!meso || fromId === toId) return [];
+  const done = new Set((await getLogs(db, meso.id)).map((l) => l.plannedSessionId));
+  const sessions = meso.sessions.map((s) => (s.id === session.id ? session : s));
+  const swaps = sessions.filter((s) => s.week === session.week && (s.id === session.id || (scope === 'cycle' && !done.has(s.id))))
+    .flatMap((s) => [fromId, root].filter((id) => s.exercises.some((e) => e.exerciseId === id) && !s.exercises.some((e) => e.exerciseId === toId))
+      .map((from) => ({ sessionId: s.id, from, to: toId })));
+  return weekVolumeChange({ sessions }, session.week, swaps);
 }
 
 /**
