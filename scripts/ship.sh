@@ -16,7 +16,8 @@ npm test --silent 2>&1 | grep -E "Test Files|Tests |FAIL" || true
 npm test --silent >/dev/null 2>&1 || { step "TESTS FAILED"; exit 3; }
 npm run build --silent >/dev/null 2>&1 || { step "BUILD FAILED"; exit 4; }
 step "tests + build ok"
-git -c push.negotiate=true push -q origin HEAD 2>&1 | grep -v '^remote:\s*$' || true
+BR=$(git branch --show-current); [ -n "$BR" ] || { step "DETACHED HEAD: check out the PR branch first"; exit 6; }
+git -c push.negotiate=true push -q origin "$BR" >/dev/null 2>&1 || { step "PUSH FAILED"; exit 7; }
 [ "$NOMERGE" = "--no-merge" ] && { step "pushed (not merged)"; exit 0; }
 sleep 3
 SHA=$(gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f merge_method=squash --jq '.sha[0:7]') || { step "MERGE REFUSED"; exit 5; }
