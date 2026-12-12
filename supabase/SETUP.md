@@ -27,7 +27,7 @@ If a secret leaks: rotate it straight away (see Supabase's "rotate leaked API ke
 ## C. Run the SQL
 
 - [ ] 6. Open the SQL editor (**verify in the dashboard**). Create a new query.
-- [ ] 7. Paste the whole of `supabase/migrations/0001_init.sql` and run it. It is safe to run again if unsure.
+- [ ] 7. Paste the whole of `supabase/migrations/0001_init.sql` and run it. Then do the same with `0002_cardio_cycle_kind.sql` (lets cardio cycles sync). Both are safe to run again if unsure.
 - [ ] 8. Expect "Success. No rows returned". If there is an error, stop and copy the error text (not any keys) to whoever is helping.
 - [ ] 9. (Optional) run the checks in section H.
 

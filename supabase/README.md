@@ -3,6 +3,7 @@
 Database setup for optional LiftCycle accounts and sync. The app does not use any of this yet (Supabase is optional and behind a feature flag). To set up a real project, follow [SETUP.md](SETUP.md).
 
 - `migrations/0001_init.sql`: the `records` table, row level security, stale-write guard, tombstone support, quota, `push_records()` and `delete_me()`. Idempotent, so it is safe to run twice.
+- `migrations/0002_cardio_cycle_kind.sql`: adds `cardio_cycle` to the allowed `kind` values (schema v6 cardio cycles). Idempotent.
 - `tests/rls.test.sql`: pgTAP tests proving the security rules (own rows only, anon blocked, stale writes rejected, tombstones sync, delete account).
 
 ## Run the tests locally (optional)
