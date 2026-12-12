@@ -1,6 +1,6 @@
 # Supabase setup checklist
 
-For a non-expert. Do the steps in order and tick them off. Nothing here needs code changes. The app (phase 1) uses Supabase for sign-in only: email and password accounts for a closed beta. Nothing is synced or uploaded yet.
+For a non-expert. Do the steps in order and tick them off. Nothing here needs code changes. The app uses Supabase for email and password sign-in (closed beta) and, once signed in, to store each person's training data in their account.
 
 Dashboard menus and button names change often. Where a step says **verify in the dashboard**, the name below is from memory or the docs and the layout may differ. If something does not match, look for the nearest equivalent and do not guess.
 
@@ -27,7 +27,7 @@ If a secret leaks: rotate it straight away (see Supabase's "rotate leaked API ke
 ## C. Run the SQL
 
 - [ ] 6. Open the SQL editor (**verify in the dashboard**). Create a new query.
-- [ ] 7. Paste the whole of `supabase/migrations/0001_init.sql` and run it. Then do the same with `0002_cardio_cycle_kind.sql` (lets cardio cycles sync). Both are safe to run again if unsure.
+- [ ] 7. Paste the whole of `supabase/migrations/0001_init.sql` and run it. Then do the same with `0002_cardio_cycle_kind.sql` (lets cardio cycles sync). Both are safe to run again if unsure. Section J explains how to check them.
 - [ ] 8. Expect "Success. No rows returned". If there is an error, stop and copy the error text (not any keys) to whoever is helping.
 - [ ] 9. (Optional) run the checks in section H.
 
@@ -108,9 +108,33 @@ Run these in the SQL editor.
 7. Dashboard checks (**verify in the dashboard**): region shows Sydney; Site URL and redirect list match step 10 and 11 exactly; the Security Advisor shows no errors for `records`.
 8. Optional full proof: run the pgTAP tests locally as described in [README.md](README.md).
 
-## I. What the app does with this (phase 1)
+## I. What the app does with this
 
-- Settings, Account (beta) appears only when both build variables are set. Sign-up and sign-in use email and password. The session is kept in the browser's own storage by the Supabase library, which is loaded only when someone opens Account or already has a stored session. Local-only users never download it and the app makes no calls to Supabase.
-- Sign out only signs out this device. Delete account calls `delete_me()`, then signs out. Neither touches training data on the phone.
-- Nothing is uploaded. Syncing comes later and will need its own consent.
+- Settings, Account (beta) appears only when both build variables are set. Sign-up and sign-in use email and password. The Supabase library is loaded only when someone opens Account or already has a stored session. Local-only users never download it and the app makes no calls to Supabase.
+- Once signed in, training data syncs to the `records` table (see section J). The first time, the app shows what will be uploaded or downloaded and never deletes either side. The phone keeps its own copy for offline use.
+- Sign out only signs out this device (local data and the sync bookmark stay). Delete account calls `delete_me()`, which removes the sign-in and the synced rows, then forgets the sync bookmark. Neither touches training data on the phone.
 - If sign-up says it "needs email confirmation", "Confirm email" is still on (step 12).
+
+## J. Running the migrations, and checking your data landed
+
+### Run the migrations (SQL editor)
+1. Open the SQL editor, New query. Paste all of `supabase/migrations/0001_init.sql`, run it, expect "Success. No rows returned".
+2. New query again. Paste all of `supabase/migrations/0002_cardio_cycle_kind.sql` and run it. **Sync needs 0002**: without it the app shows "Your cloud setup is out of date (a migration is needed)" and holds back cardio plans (everything else still syncs). After running it, open Settings, Account (beta) and tap **Sync now**.
+3. Both are safe to run twice. Check 0002 took effect (expect the list to include `cardio_cycle`):
+   ```sql
+   select pg_get_constraintdef(oid) from pg_constraint where conname = 'records_kind_check';
+   ```
+   And that 0001 is in place (expect `true, true`):
+   ```sql
+   select to_regclass('public.records') is not null, to_regprocedure('public.push_records(jsonb)') is not null;
+   ```
+
+### Check your data landed
+1. Sign in on the phone, accept the first-sync sheet, and wait for "Synced just now".
+2. Dashboard, Table Editor, `records`. Filter `user_id` equals your user (Authentication, Users shows the id).
+3. Expected rows per `kind` (not deleted): `profile` 1, `settings` 1, `mesocycle` one per plan you have had, `log` one per logged workout, `lift` one per exercise you have lifted, `review` one per review, `run` one per cardio session, `cardio_cycle` one per cardio plan. Or in SQL:
+   ```sql
+   select kind, count(*) filter (where not deleted) as live, count(*) filter (where deleted) as deleted
+   from public.records where user_id = '<your user id>' group by kind order by kind;
+   ```
+4. Theme, sound and run cue settings are per device and are not in the `settings` row.

@@ -57,7 +57,6 @@ for (const theme of ['light', 'dark'] as const) {
     const dialog = page.getByRole('dialog', { name: 'Create account' });
     await expect(dialog).toContainText("Check your email address.");
     await expect(dialog).toContainText("We don't verify it, so we can't recover your account if it's wrong.");
-    await expect(dialog).toContainText('upload your training data to a Supabase server in Sydney');
     await expect(dialog).toContainText('your training data is uploaded to your account on a Supabase server in Sydney');
     await btn(dialog, 'Create account').click();
     await expect(dialog.getByText('Enter your email address.')).toBeVisible();

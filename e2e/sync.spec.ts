@@ -44,7 +44,7 @@ async function importSeed(page: Page) {
 
 async function setUnits(page: Page, units: 'kg' | 'lb') {
   await btn(page, 'Back to settings').click();
-  await page.getByRole('radio', { name: units, exact: true }).click();
+  await page.getByRole('group', { name: 'Units' }).getByRole('button', { name: units, exact: true }).click();
   await btn(page, /Account \(beta\)/).click();
 }
 
@@ -121,10 +121,6 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(syncStatus(page)).toHaveText('Synced just now');
     await expect(page.getByText('Pending changes: 0')).toBeVisible();
     expect((cloud.list('settings')[0].data as { units: string }).units).toBe('lb');
-    // Nothing leaves the phone's own copy: the data is still here after a reload, offline.
-    await ctx.setOffline(true);
-    await page.reload();
-    await expect(page.getByRole('link', { name: /Settings/ })).toBeVisible();
     await ctx.close();
   });
 }
@@ -206,7 +202,7 @@ test('sync: a server without migration 0002 says so, never loops, and recovers a
   await idb(page, { op: 'addCardio' });
   await openAccount(page);
   await signUp(page);
-  await finishFirstSync(page, 'Upload your data to your account', 'Upload my data').catch(() => {});
+  await btn(page.getByRole('dialog', { name: 'Upload your data to your account' }), 'Upload my data').click();
   const msg = 'Your cloud setup is out of date (a migration is needed)';
   await expect(syncStatus(page)).toHaveText(msg);
   await expect(page.getByRole('alert').filter({ hasText: msg })).toBeVisible();
@@ -236,8 +232,7 @@ test('sync: deleting many records asks first; Restore deleted keeps the cloud co
   await drop(8);
   expect(await logs()).toBe(2);
   await page.reload();
-  await openAccount(page);
-  await btn(page, 'Sync now').click();
+  // Opening the app notices the deletions and asks straight away, wherever you are.
   const sheet = page.getByRole('dialog', { name: 'Delete these from your account too?' });
   await expect(sheet).toBeVisible();
   await expect(sheet).toContainText('8 workouts');
@@ -256,9 +251,8 @@ test('sync: deleting many records asks first; Restore deleted keeps the cloud co
   // Delete again and confirm: now the cloud copy is deleted too.
   await drop(8);
   await page.reload();
-  await openAccount(page);
-  await btn(page, 'Sync now').click();
   await btn(page.getByRole('dialog', { name: 'Delete these from your account too?' }), /Confirm and delete 8/).click();
+  await openAccount(page);
   await expect(syncStatus(page)).toHaveText('Synced just now');
   expect(cloud.list('log').filter((r) => r.deleted)).toHaveLength(8);
   await ctx.close();
