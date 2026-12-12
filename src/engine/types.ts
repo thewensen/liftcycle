@@ -187,10 +187,40 @@ export interface Mesocycle {
 
 export type Outcome = 'progress' | 'repeat' | 'reset';
 
+export type SeedConfidence = 'medium' | 'low';
+
+/** A lift the user has real data for: e1RM from their own sets, an entered baseline or imported history. */
+export interface KnownLift { exerciseId: string; e1rm: number }
+
+/**
+ * Starting estimate for an exercise with no history, from the user's related lifts (`estimateFromRelated`).
+ * Not a baseline: the lift still calibrates from the user's own sets (no-baseline calibration limit).
+ */
+export interface LiftSeed {
+  /** Predicted e1RM of this exercise in kg, before the start discount. */
+  e1rm: number;
+  /** Fraction of the predicted working load the first session uses (0.7-0.8). */
+  discount: number;
+  confidence: SeedConfidence;
+  /** The user's lifts it came from, with their e1RM at the time. */
+  from: KnownLift[];
+}
+
 export interface LiftState {
   exerciseId: string;
   /** Starting point, so merged logs can be replayed. Absent on states created before it existed. */
-  origin?: { track: Track; baseline: { load: number; reps: number; rir?: number } | null; at: string };
+  origin?: {
+    track: Track;
+    baseline: { load: number; reps: number; rir?: number } | null;
+    at: string;
+    /**
+     * Estimated start from related lifts (no baseline). null = estimates were looked for and none was
+     * possible (start light). Absent on states made before estimates existed: replay never adds one.
+     */
+    seed?: LiftSeed | null;
+    /** The baseline is a starting weight the user set on the first encounter ("Set my starting weight"). */
+    userSet?: boolean;
+  };
   track: Track;
   /** Load used for lp/dp schemes, and last load for main lifts. */
   workingLoad: number;

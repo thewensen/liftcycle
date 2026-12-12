@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, Feather, Flag, Info, Repeat } from 'lucide-react';
-import { autoregulate, checkOverride, getExercise, initialTrack, isLoadable, isNewExercise, rampSets, swapPlanned } from '../../engine';
+import { ArrowLeft, Check, Feather, Flag, Info, Repeat, Scale } from 'lucide-react';
+import { autoregulate, checkOverride, getExercise, initialTrack, isLoadable, isNewExercise, MAX_REPS_FOR_E1RM, nextLoad, rampSets, swapPlanned } from '../../engine';
 import type { EquipmentProfile, LoggedSet, Prescription } from '../../engine';
 import {
-  DRAFT_KEY, findPRs, finishDraft, getAllLogs, getProfile, loadEquipment, prescribeSwap, swapForCycle, weeksSince,
+  DRAFT_KEY, findPRs, finishDraft, getAllLogs, getProfile, loadEquipment, prescribeExercise, prescribeSwap, setStartingWeight, swapForCycle, weeksSince,
 } from '../../data/app';
 import type { Settings } from '../../data/db';
 import { setMeta } from '../../data/db';
 import { db } from '../../data/instance';
-import { Badge, Button, Card, ExerciseInfoButton, ExerciseInfoSheet, Notice, OutgrownHint, Sheet, useToast } from '../components';
+import { Badge, Button, Card, ExerciseInfoButton, ExerciseInfoSheet, Notice, OutgrownHint, Sheet, Stepper, useToast } from '../components';
 import { explain, extraRepsNote, goUpHint, repsText, setsReps } from '../copy';
 import { uid, useUnits } from '../util';
 import { Dock } from './Dock';
@@ -27,7 +27,7 @@ type Note = { kind: 'down'; exerciseId: string; load: number; undo: Draft['entri
 type SheetState =
   | { kind: 'over'; idx: number; pct: number; pain: boolean }
   | { kind: 'blocked'; idx: number; message: string }
-  | { kind: 'pain' } | { kind: 'swap' } | { kind: 'info' } | { kind: 'finish'; missing: number } | { kind: 'stale'; message: string } | null;
+  | { kind: 'pain' } | { kind: 'swap' } | { kind: 'info' } | { kind: 'start'; load: number; reps: number } | { kind: 'finish'; missing: number } | { kind: 'stale'; message: string } | null;
 
 const restFor = (id: string, s: Settings) => (getExercise(id).main ? s.restDefaults.main : s.restDefaults.accessory);
 const restText = (id: string) => (getExercise(id).main ? 'rest 2–3 min' : 'rest 60–90 s');
@@ -193,6 +193,23 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
     toast({ message: `Swapped to ${getExercise(toId).name}${scope === 'cycle' ? ' for the rest of this cycle' : ' for today'}` });
   }
 
+  /** "Set my starting weight": the user's own set becomes this lift's baseline; re-prescribe it for today. */
+  async function saveStart(load: number, reps: number) {
+    setSheet(null);
+    const now = new Date().toISOString();
+    const res = await setStartingWeight(db, p.exerciseId, { load, reps }, now);
+    if (!res.ok) { toast({ message: res.message }); return; }
+    const id = p.exerciseId;
+    const planned = draft.session.exercises.find((x) => x.exerciseId === id) ?? { ...p, reasons: [] };
+    const next = await prescribeExercise(db, planned, { deload: draft.session.deload, lightDay: draft.lightDay, now });
+    update((d) => ({
+      ...d,
+      prescriptions: d.prescriptions.map((x) => (x.exerciseId === id ? next : x)),
+      entries: d.entries.flatMap((x, j) => (x.exerciseId !== id ? [x] : d.entries.findIndex((y) => y.exerciseId === id) === j ? entriesFor(next) : [])),
+    }));
+    toast({ message: `Starting weight saved: today's target is ${u.fmt(next.load)}` });
+  }
+
   function stopExercise() {
     setSheet(null);
     update((d) => {
@@ -316,6 +333,12 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
               <Info size={20} aria-hidden /><span>New exercise. <u>See how</u></span>
             </button>
           )}
+          {/* First encounter only: before any set of it is logged, here or in history. */}
+          {isNewExercise(p.exerciseId, loggedIds) && !bodyweight && !idxs.some((i) => draft.entries[i].done) && (
+            <button type="button" className="newex mt8" onClick={() => setSheet({ kind: 'start', load: p.load, reps: p.reps })}>
+              <Scale size={20} aria-hidden /><span>Know your weight? <u>Set my starting weight</u></span>
+            </button>
+          )}
           <div className="target num">
             {!bodyweight && <div><small>Target</small><b>{u.fmt(draft.entries[active ?? idxs[0]]?.target ?? p.load)}</b></div>}
             <div><small>Reps</small><b>{repsLabel}</b></div>
@@ -401,6 +424,20 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
         </Sheet>
       )}
       {sheet?.kind === 'info' && <ExerciseInfoSheet exerciseId={p.exerciseId} onClose={() => setSheet(null)} />}
+      {sheet?.kind === 'start' && eq && (
+        <Sheet title={`Set my starting weight: ${ex.name}`} onClose={() => setSheet(null)}
+          actions={<Button variant="primary" block onClick={() => saveStart(sheet.load, sheet.reps)}>Use this starting weight</Button>}>
+          <p className="muted">A weight you can lift for these reps with good form, close to your limit. We plan from it instead of the estimate.</p>
+          <div className="mt12">
+            <Stepper label="Starting weight" unit="kg" value={sheet.load} step={(v, d) => nextLoad(p.exerciseId, eq, v, d)}
+              onChange={(load) => setSheet({ ...sheet, load })} describe={(v) => `Weight ${v} kg`} />
+          </div>
+          <div className="mt12">
+            <Stepper label="Reps" unit="reps" value={sheet.reps} min={1} step={(v, d) => Math.min(MAX_REPS_FOR_E1RM, Math.max(1, v + d))}
+              onChange={(reps) => setSheet({ ...sheet, reps })} describe={(v) => `${v} reps`} />
+          </div>
+        </Sheet>
+      )}
       {sheet?.kind === 'swap' && eq && (
         <SwapSheet planned={draft.session.exercises.find((x) => x.exerciseId === p.exerciseId) ?? { ...p, reasons: [] }} eq={eq}
           exclude={exclude} opts={{ deload: draft.session.deload, lightDay: draft.lightDay }} onPick={swap} onClose={() => setSheet(null)} />

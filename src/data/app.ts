@@ -1,6 +1,7 @@
 // Application services: glue between the pure engine and IndexedDB.
 import {
   ALL_GROUPS, BACKFILL_SOURCE, backfillCandidates, backfillMarker, blendParams, canDo, currentWeek, gapSessions, matchBackfill, weekStartIso, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
+  estimateFromRelated, hasOwnData, isLoadable, knownLifts, MAX_REPS_FOR_E1RM, seedLiftState,
   missingFor, suggestedPriorities, weekVolume, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, substitute, swapPlanned, updateLiftState,
   advanceRun, nextProgramRun, planLink, suggestLink, normaliseRunPlan, repeatWeekRef, structureError,
   buildC25kCycle, CARDIO_MODALITIES, continuousStructure, LEGACY_C25K_CYCLE_ID, linkToCycle,
@@ -126,12 +127,23 @@ export function pickSession(meso: Mesocycle, logs: LoggedSession[], chosenId: st
   return chosen ? chosen.session : nextPlannedSession(meso, logs);
 }
 
-/** Lift state for an exercise, creating a default one for exercises new to the program. */
+/**
+ * Lift state for each exercise. An exercise new to the program gets a default state; while a lift has
+ * no data of its own (no baseline, no logged session) its first load is estimated from the user's
+ * related lifts as they are now (`estimateFromRelated`), else it starts light as before. The estimate is
+ * kept on `origin.seed` once the lift is saved, so merge replay reproduces it.
+ */
 export async function liftStatesFor(db: LiftCycleDB, ids: string[], now: string, eq?: EquipmentProfile): Promise<Map<string, LiftState>> {
-  const found = await db.lifts.bulkGet(ids);
-  const equipment = eq ?? await loadEquipment(db);
+  const [all, profile] = await Promise.all([db.lifts.toArray(), getProfile(db)]);
+  const equipment = eq ?? getEquipment(profile);
+  const byId = new Map(all.map((l) => [l.exerciseId, l]));
+  const known = knownLifts(all, { bodyweight: profile?.bodyweight });
   const map = new Map<string, LiftState>();
-  ids.forEach((id, i) => map.set(id, found[i] ?? initLiftState(id, 'main', null, now, equipment)));
+  for (const id of ids) {
+    const found = byId.get(id);
+    const seed = !found || !hasOwnData(found) ? estimateFromRelated(id, known) : null;
+    map.set(id, found ? seedLiftState(found, seed, equipment) : initLiftState(id, 'main', null, now, equipment, { seed }));
+  }
   return map;
 }
 
@@ -147,6 +159,38 @@ export async function prescribeSession(
   const states = await liftStatesFor(db, session.exercises.map((e) => e.exerciseId), opts.now, eq);
   const rx = session.exercises.map((e) => prescribe(e, states.get(e.exerciseId)!, { deload: session.deload, lightDay: opts.lightDay }, eq));
   return applyTrims(session.id, rx, await accessoryTrimPlan(db, opts.today ?? opts.now.slice(0, 10)));
+}
+
+/** Today's prescription for one planned exercise (after its lift state changed mid-session, e.g. a starting weight was set). */
+export async function prescribeExercise(
+  db: LiftCycleDB, planned: PlannedExercise, opts: { deload?: boolean; lightDay?: boolean; now: string },
+): Promise<Prescription> {
+  const eq = await loadEquipment(db);
+  const state = (await liftStatesFor(db, [planned.exerciseId], opts.now, eq)).get(planned.exerciseId)!;
+  return prescribe(planned, state, { deload: opts.deload, lightDay: opts.lightDay }, eq);
+}
+
+export type StartingWeightResult = { ok: true; state: LiftState } | { ok: false; message: string };
+
+/**
+ * "Set my starting weight" on the first encounter with an exercise: the user's own set (weight x reps)
+ * becomes the lift's baseline, like a set entered at onboarding (flagged `origin.userSet`). It replaces
+ * any estimate, seeds the e1RM, and from then on the strict caps apply (the lift has a baseline).
+ * Refused once the exercise has logged working sets: from then on its history decides.
+ */
+export async function setStartingWeight(db: LiftCycleDB, exerciseId: string, set: { load: number; reps: number }, now: string): Promise<StartingWeightResult> {
+  if (!isLoadable(exerciseId)) return { ok: false, message: 'This exercise has no added weight to set.' };
+  if (!(set.load > 0) || !Number.isFinite(set.load) || !Number.isInteger(set.reps) || set.reps < 1 || set.reps > MAX_REPS_FOR_E1RM) {
+    return { ok: false, message: `Enter a weight and 1 to ${MAX_REPS_FOR_E1RM} reps.` };
+  }
+  const logged = (await db.logs.toArray()).some((l) => l.sets.some((x) => x.exerciseId === exerciseId && !x.warmup));
+  if (logged) return { ok: false, message: 'This exercise already has logged sets, so its history sets the weight.' };
+  const eq = await loadEquipment(db);
+  const prev = await db.lifts.get(exerciseId);
+  const track = prev?.origin?.track ?? prev?.track ?? 'main';
+  const state = initLiftState(exerciseId, track, { load: set.load, reps: set.reps }, now, eq, { userSet: true });
+  await db.lifts.put(state);
+  return { ok: true, state };
 }
 
 /** Prescription for a swapped exercise, from the planned exercise it replaces and this session's options. */

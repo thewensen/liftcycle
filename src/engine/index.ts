@@ -17,3 +17,4 @@ export * from './runs';
 export * from './runSchedule';
 export * from './runStats';
 export * from './cardio';
+export * from './related';
