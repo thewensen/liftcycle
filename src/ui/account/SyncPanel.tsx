@@ -9,7 +9,7 @@ import { exportBackupFile } from './exportBackup';
 
 /** True only once a real sync has finished for this account on this phone. */
 export const storedInAccount = (ui: SyncUi): boolean =>
-  ui.lastSyncAt !== null && ui.status !== null && !['account-mismatch', 'needs-first-sync', 'auth'].includes(ui.status);
+  ui.lastSyncAt !== null && ui.status === 'synced' && ui.problem === null && ui.issues.length === 0 && !ui.pending;
 
 /** Settings, Account: sync status and the actions that go with each state. */
 export function SyncPanel({ ui }: { ui: SyncUi }) {
