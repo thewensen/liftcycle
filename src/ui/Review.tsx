@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Check } from 'lucide-react';
-import { getExercise } from '../engine';
-import type { CycleChange, Goals, LiftState, LoggedSession, MuscleGroup, Weakness } from '../engine';
-import { acceptReview, draftReview, getLogs, getProfile, setsTarget, weeklySetsByMuscle } from '../data/app';
+import { getExercise, runStats } from '../engine';
+import type { CycleChange, Goals, LiftState, LoggedSession, MuscleGroup, RunLog, Weakness } from '../engine';
+import { acceptReview, draftReview, getLogs, getProfile, listRuns, setsTarget, weeklySetsByMuscle } from '../data/app';
 import type { ReviewDraft } from '../data/app';
 import { db } from '../data/instance';
 import { VolumeBars, muscleName } from './charts/VolumeBars';
 import { Badge, Button, Card, Notice } from './components';
 import { MODEL_PLAIN, goalBlend } from './copy';
-import { uid, useUnits } from './util';
+import { minsText } from './runs/RunForms';
+import { localDay, uid, useUnits } from './util';
 
 const TITLE: Record<Weakness['type'], (t: string) => string> = {
   volume: (t) => `${muscleName(t as MuscleGroup)} got less work than your goals need`,
@@ -37,10 +38,11 @@ export function Review({ onDone, onCancel }: { onDone: () => void; onCancel: () 
   const [draft, setDraft] = useState<ReviewDraft | null>(null);
   const [logs, setLogs] = useState<LoggedSession[]>([]);
   const [lifts, setLifts] = useState<LiftState[]>([]);
+  const [runs, setRuns] = useState<RunLog[]>([]);
   const [nextId] = useState(uid);
   const [state, setState] = useState<'loading' | 'ready' | 'error' | 'saving' | 'done'>('loading');
 
-  useEffect(() => { getProfile(db).then((p) => { if (p) { setGoals(p.goals); setOrigGoals(p.goals); } }); db.lifts.toArray().then(setLifts); }, []);
+  useEffect(() => { getProfile(db).then((p) => { if (p) { setGoals(p.goals); setOrigGoals(p.goals); } }); db.lifts.toArray().then(setLifts); listRuns(db).then(setRuns).catch(() => setRuns([])); }, []);
   useEffect(() => {
     if (!goals) return;
     draftReview(db, { goals, now: new Date().toISOString(), nextId, skip })
@@ -78,6 +80,8 @@ export function Review({ onDone, onCancel }: { onDone: () => void; onCancel: () 
   const mainLifts = lifts.filter((l) => getExercise(l.exerciseId).main && l.e1rm);
   const toggleable = (c: CycleChange) => draft.weaknesses.some((w) => w.evidence === c.reason);
   const skippedChanges = skip.map((ev) => draft.weaknesses.find((w) => w.evidence === ev)).filter(Boolean) as Weakness[];
+  const cardio = runs.filter((r) => r.date >= from);
+  const cs = runStats(cardio, localDay, localDay(new Date()), 1);
   const goalsChanged = origGoals && goalBlend(origGoals) !== goalBlend(goals);
 
   return (
@@ -109,6 +113,18 @@ export function Review({ onDone, onCancel }: { onDone: () => void; onCancel: () 
                   </div>
                 );
               })}
+            </Card>
+          )}
+          {cardio.length > 0 && (
+            <Card className="stack" data-testid="review-cardio">
+              <h3>Cardio</h3>
+              <ul className="list num">
+                <li className="row between" style={{ minHeight: 40 }}><span>Sessions</span><b>{cs.totalSessions}</b></li>
+                <li className="row between" style={{ minHeight: 40 }}><span>Time</span><b>{minsText(cs.totalSecs)}</b></li>
+                {cs.longest && <li className="row between" style={{ minHeight: 40 }}><span>Longest continuous run</span><b>{minsText(cs.longest.secs)}</b></li>}
+                {cs.totalKm > 0 && <li className="row between" style={{ minHeight: 40 }}><span>Distance</span><b>{cs.totalKm.toLocaleString('en-AU', { maximumFractionDigits: 1 })} km</b></li>}
+              </ul>
+              <p className="muted small">Cardio follows its own program, so it doesn't change your lifting plan.</p>
             </Card>
           )}
           <Card className="stack"><h3>Sets per muscle each week</h3><VolumeBars data={vol} target={setsTarget(goals)} /></Card>

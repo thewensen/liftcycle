@@ -15,7 +15,7 @@ export function nudgeText(n: { day: number; heavyDay: number; moveTo: number | n
   return `${WEEKDAY_LONG[n.day]}'s run is the day before ${WEEKDAY_LONG[n.heavyDay]}'s heavy leg session.${n.moveTo !== null ? ` ${WEEKDAY_LONG[n.moveTo]} might suit it better.` : ''} Your call.`;
 }
 
-/** Edit runs per week and the weekdays for running and lifting. Saved on the profile. */
+/** Edit sessions per week and the cardio weekdays. Lifting days are not edited here (they are a plan setting). */
 export function RunScheduleSheet({ state, onClose, onSaved }: { state: RunPlanState; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
   const [plan, setPlan] = useState<RunPlan>(state.plan);
@@ -31,21 +31,21 @@ export function RunScheduleSheet({ state, onClose, onSaved }: { state: RunPlanSt
 
   async function save() {
     await saveRunPlan(db, plan, new Date().toISOString());
-    toast({ message: 'Run schedule saved' });
+    toast({ message: 'Cardio schedule saved' });
     onSaved();
   }
 
   return (
-    <Sheet title="Run schedule" onClose={onClose} actions={<Button variant="primary" block onClick={save}>Save schedule</Button>}>
+    <Sheet title="Cardio schedule" onClose={onClose} actions={<Button variant="primary" block onClick={save}>Save schedule</Button>}>
       <div className="stack">
         <div>
-          <p className="lbl">Runs a week</p>
-          <Segmented label="Runs a week" value={plan.runsPerWeek} onChange={(n) => setPlan((p) => normaliseRunPlan({ ...p, runsPerWeek: n }))}
-            options={Array.from({ length: MAX_RUNS_PER_WEEK }, (_, i) => ({ value: i + 1, label: String(i + 1), aria: `${i + 1} run${i ? 's' : ''} a week` }))} />
+          <p className="lbl">Sessions a week</p>
+          <Segmented label="Sessions a week" value={plan.runsPerWeek} onChange={(n) => setPlan((p) => normaliseRunPlan({ ...p, runsPerWeek: n }))}
+            options={Array.from({ length: MAX_RUNS_PER_WEEK }, (_, i) => ({ value: i + 1, label: String(i + 1), aria: `${i + 1} session${i ? 's' : ''} a week` }))} />
         </div>
         <div>
-          <p className="lbl">Run days</p>
-          <div className="pill-row" role="group" aria-label="Run days">
+          <p className="lbl">Cardio days</p>
+          <div className="pill-row" role="group" aria-label="Cardio days">
             {ORDER.map((d) => <Chip key={d} pressed={plan.runDays.includes(d)} disabled={full && !plan.runDays.includes(d)} onClick={() => toggle('runDays', d)}>{WEEKDAY_SHORT[d]}</Chip>)}
           </div>
           <p className="muted small mt8" data-testid="run-days-summary">
@@ -53,17 +53,10 @@ export function RunScheduleSheet({ state, onClose, onSaved }: { state: RunPlanSt
           </p>
           <Button variant="ghost" size="sm" icon={<Sparkles size={18} aria-hidden />} onClick={() => setPlan((p) => normaliseRunPlan({ ...p, runDays: suggestRunDays(p.runsPerWeek, lifts) }))}>Suggest the best days</Button>
         </div>
-        <div>
-          <p className="lbl">Lifting days</p>
-          <div className="pill-row" role="group" aria-label="Lifting days">
-            {ORDER.map((d) => <Chip key={d} pressed={liftDays.includes(d)} onClick={() => setPlan((p) => normaliseRunPlan({ ...p, liftDays: toggleDay(p.liftDays.length ? p.liftDays : state.liftDays, d) }))}>{WEEKDAY_SHORT[d]}</Chip>)}
-          </div>
-          <p className="muted small mt8">Used to keep runs off the day before a heavy leg session. {plan.liftDays.length ? '' : `Assumed ${list(state.liftDays)} until you set it.`}</p>
-        </div>
+        <p className="muted small" data-testid="lift-days-note">Lifting days: {list(liftDays)}{plan.liftDays.length ? '' : ' (assumed)'}. Change them in Plan settings.</p>
         {nudges.map((n) => <Notice key={n.day} tone="light" title="A gentle suggestion">{nudgeText(n)}</Notice>)}
       </div>
     </Sheet>
   );
 }
 
-const toggleDay = (days: number[], d: number) => (days.includes(d) ? days.filter((x) => x !== d) : [...days, d]);

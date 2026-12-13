@@ -23,7 +23,7 @@ export function authMessage(e: unknown, action: 'signin' | 'signup' | 'reset' | 
     case 'user_already_exists': case 'email_exists': return 'There is already an account with that email. Try signing in instead.';
     case 'weak_password': return `Choose a stronger password of at least ${MIN_PASSWORD} characters.`;
     case 'over_request_rate_limit': case 'over_email_send_rate_limit': return 'Too many attempts. Wait a few minutes and try again.';
-    case 'signup_disabled': case 'email_provider_disabled': return 'Sign-ups are closed right now. This beta is invite-only.';
+    case 'signup_disabled': case 'email_provider_disabled': return 'Sign-ups are closed right now.';
     case 'validation_failed': case 'email_address_invalid': return 'That email address isn\'t accepted. Check it and try again.';
     case 'same_password': return 'Choose a password different from your old one.';
     case 'session_not_found': case 'refresh_token_not_found': case 'session_expired': return 'Your sign-in has expired. Sign in again.';

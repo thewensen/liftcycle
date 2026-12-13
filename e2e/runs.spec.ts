@@ -47,8 +47,8 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(card).toContainText('Week 1 · Run 1');
     await expect(card).toContainText("38 min · 4 × (5' run + 2' walk)");
 
-    // Cardio tab, then log Wednesday's run after the fact.
-    await page.getByRole('link', { name: 'Cardio' }).click();
+    // Plan tab, Cardio section, then log Wednesday's run after the fact.
+    await page.getByRole('link', { name: 'Plan', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Cardio', exact: true })).toBeVisible();
     await shot(page, '60-runs-empty', theme);
     await btn(page, 'Log a cardio session').click();
@@ -67,10 +67,7 @@ for (const theme of ['light', 'dark'] as const) {
     await form.getByRole('button', { name: 'Save session' }).click();
     await expect(page.getByText('Session logged')).toBeVisible();
     await expect(page.getByText('Session logged')).toBeHidden({ timeout: 10_000 });
-    const history = page.getByTestId('run-history');
-    await expect(history.getByRole('listitem')).toHaveCount(1);
-    await expect(history).toContainText('9 Dec 2026');
-    await expect(history).toContainText('4.1 km · RPE 7');
+    await expect(page.getByTestId('runs-week')).toContainText('1 session');
     await expect(page.getByRole('region', { name: 'Next run' })).toContainText('Week 1 · Run 2');
 
     // Thursday's incline walk: no program or intervals, an incline instead. It never moves the program.
@@ -85,11 +82,17 @@ for (const theme of ['light', 'dark'] as const) {
     await form.getByRole('button', { name: 'Save session' }).click();
     await expect(page.getByText('Session logged')).toBeVisible();
     await expect(page.getByText('Session logged')).toBeHidden({ timeout: 10_000 });
+    await expect(page.getByRole('region', { name: 'Next run' })).toContainText('Week 1 · Run 2');
+    await shot(page, '62-runs-plan-cardio', theme);
+    // History lives under Progress, Cardio.
+    await page.getByRole('link', { name: 'Cardio history' }).click();
+    const history = page.getByTestId('run-history');
     await expect(history.getByRole('listitem')).toHaveCount(2);
+    await expect(history).toContainText('9 Dec 2026');
+    await expect(history).toContainText('4.1 km · RPE 7');
     await expect(history.getByRole('listitem').first()).toContainText('Incline walk');
     await expect(history.getByRole('listitem').first()).toContainText('10 Dec 2026 · 12% incline');
-    await expect(page.getByRole('region', { name: 'Next run' })).toContainText('Week 1 · Run 2');
-    await shot(page, '62-runs-history', theme);
+    await shot(page, '62b-runs-history', theme);
 
     // Today: "Next run: Week 1 · Run 2".
     await page.getByRole('link', { name: 'Today' }).click();
@@ -146,8 +149,9 @@ for (const theme of ['light', 'dark'] as const) {
     await shot(page, '69-run-summary', theme);
     await btn(page, 'Save run').click();
     await expect(page.getByRole('heading', { name: 'Cardio', exact: true })).toBeVisible();
-    await expect(page.getByTestId('run-history').getByRole('listitem')).toHaveCount(3);
     await expect(page.getByRole('region', { name: 'Next run' })).toContainText('Week 1 · Run 3');
+    await page.getByRole('link', { name: 'Cardio history' }).click();
+    await expect(page.getByTestId('run-history').getByRole('listitem')).toHaveCount(3);
 
     expect(errors).toEqual([]);
     await ctx.close();

@@ -77,7 +77,7 @@ export function LinkRunSheet({ log, runs, onClose, onChanged }: { log: RunLog; r
   );
 }
 
-/** Cardio tab: "Looks like Week 1 · Run 1. Link it?" for an unlinked imported run that fits the next program run. One tap, never automatic. */
+/** Cardio section: "Looks like Week 1 · Run 1. Link it?" for an unlinked imported run that fits the next program run. One tap, never automatic. */
 export function LinkSuggestion({ runs, onChanged }: { runs: RunLog[]; onChanged: () => void }) {
   const link = useLinkRun(onChanged);
   const [skip, setSkip] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('linkSkip') ?? '[]') as string[]; } catch { return []; } });
@@ -94,6 +94,7 @@ export function LinkSuggestion({ runs, onChanged }: { runs: RunLog[]; onChanged:
         <div className="grow">
           <p className="eyebrow">Imported run · {fmtDate(s.log.date)}</p>
           <h3 className="num">Looks like {programLabel(s.ref)}. Link it?</h3>
+          <p className="muted small">Imported runs don't move your program on by themselves. Link it so your program follows what you've done.</p>
           {s.moved.length > 0 && <p className="muted small">Your later run moves to {programLabel(s.moved[0].to)}.</p>}
         </div>
       </div>

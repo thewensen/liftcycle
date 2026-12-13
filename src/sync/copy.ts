@@ -4,8 +4,8 @@ import type { SyncUi } from './controller';
 
 export type Tone = 'ok' | 'busy' | 'warn' | 'muted';
 
-export const OUT_OF_DATE = 'Your cloud setup is out of date (a migration is needed)';
-export const SETUP_MISSING = "Your cloud setup isn't finished yet (the setup SQL hasn't been run)";
+export const OUT_OF_DATE = 'Syncing needs a server update';
+export const SETUP_MISSING = "Syncing isn't switched on yet";
 
 export function agoText(iso: string | null, nowMs: number): string {
   if (!iso) return 'never';

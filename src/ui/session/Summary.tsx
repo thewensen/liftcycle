@@ -2,6 +2,7 @@ import { CheckCircle2, Trophy } from 'lucide-react';
 import { getExercise } from '../../engine';
 import type { PR } from '../../data/app';
 import { Badge, Button, Card } from '../components';
+import { useStoredInAccount } from '../account/storedIn';
 import { useUnits } from '../util';
 
 export interface SummaryData {
@@ -17,6 +18,7 @@ export interface SummaryData {
 /** Session summary (spec 3.3): duration, sets, PR cards, below-target list in a neutral tone. */
 export function Summary({ data, onDone }: { data: SummaryData; onDone: () => void }) {
   const u = useUnits();
+  const inAccount = useStoredInAccount();
   return (
     <main className="app with-footer">
       <p className="eyebrow">Session saved</p>
@@ -48,7 +50,7 @@ export function Summary({ data, onDone }: { data: SummaryData; onDone: () => voi
         </Card>
       )}
       {(data.lightDay || data.deload) && <p className="muted mt16">{data.deload ? 'Deload session done: recovery is part of getting stronger.' : 'Light day done: the habit counts.'}</p>}
-      <p className="row mt16 go-text"><CheckCircle2 aria-hidden />Saved on this phone</p>
+      <p className="row mt16 go-text"><CheckCircle2 aria-hidden />{inAccount ? 'Saved. It will sync to your account.' : 'Saved on this phone'}</p>
       <div className="footer"><div className="inner"><Button variant="primary" block onClick={onDone}>Done</Button></div></div>
     </main>
   );

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { CalendarClock, Check, Dumbbell, Footprints, Move } from 'lucide-react';
+import { Check, Dumbbell, Footprints, Move } from 'lucide-react';
 import { modalityOf, WEEKDAY_LONG, WEEKDAY_SHORT } from '../../engine';
 import { cardioWeek, moveCardioSession } from '../../data/app';
 import type { CalendarSession, CardioWeek } from '../../data/app';
 import { db } from '../../data/instance';
 import { Button, Card, Chip, Sheet, useToast } from '../components';
+import { PLAN_HASH } from '../routes';
 import { fmtShort, localDay } from '../util';
 import { MODALITY_NOUN, sessionLabel } from './cardioCopy';
 
@@ -26,7 +27,7 @@ function LoadView({ w }: { w: CardioWeek }) {
   return (
     <div className="mt16" data-testid="weekly-load">
       <h3>Weekly load</h3>
-      <p className="muted small">Effort × minutes (RPE × min) so far this week. For information only: there is no target number.</p>
+      <p className="muted small">Effort × minutes so far this week, for information.</p>
       <div className="load-bars num mt8" role="img" aria-label={`Lifting ${fmtNum(lifting)}, cardio ${fmtNum(cardio)}, total ${fmtNum(total)}${w.load.previousAverage !== null ? `, last 3 weeks average ${fmtNum(w.load.previousAverage)}` : ''}`}>
         <div className="load-row"><span>Lifting</span><span className="load-track"><i className="lift" style={{ width: `${(lifting / max) * 100}%` }} /></span><b>{fmtNum(lifting)}</b></div>
         <div className="load-row"><span>Cardio</span><span className="load-track"><i className="cardio" style={{ width: `${(cardio / max) * 100}%` }} /></span><b>{fmtNum(cardio)}</b></div>
@@ -40,7 +41,7 @@ function LoadView({ w }: { w: CardioWeek }) {
 }
 
 /** Move a planned cardio session to another day this week (remembered for later weeks), or let the app place it. */
-function MoveSheet({ w, item, onClose, onMoved }: { w: CardioWeek; item: CalendarSession; onClose: () => void; onMoved: () => void }) {
+function MoveSheet({ w, item, names, onClose, onMoved }: { w: CardioWeek; item: CalendarSession; names?: Record<number, string>; onClose: () => void; onMoved: () => void }) {
   const toast = useToast();
   const label = sessionLabel(w.now.cycle, item.session);
   const taken = new Set(w.days.filter((d) => d.planned.some((p) => p.session.id !== item.session.id)).map((d) => d.weekday));
@@ -58,7 +59,7 @@ function MoveSheet({ w, item, onClose, onMoved }: { w: CardioWeek; item: Calenda
             const lift = w.days.find((x) => x.weekday === d)?.lift;
             return (
               <Chip key={d} pressed={item.placement.weekday === d} disabled={taken.has(d)} onClick={() => move(d)}>
-                {WEEKDAY_SHORT[d]}{lift ? (lift.heavyLower ? ' · legs' : ' · lift') : ''}
+                {WEEKDAY_SHORT[d]}{lift ? ` · ${names?.[lift.day] ?? 'lift'}` : ''}
               </Chip>
             );
           })}
@@ -73,14 +74,14 @@ function MoveSheet({ w, item, onClose, onMoved }: { w: CardioWeek; item: Calenda
  * The week with both tracks (spec 6.1): lifting days and cardio placed by `planCalendarWeek`. Compact is a 7-day strip
  * (Today); full lists each day with tap-to-move, the engine's warnings and the weekly load.
  */
-export function WeekCalendarCard({ w, compact, onChanged, onEditSchedule }: { w: CardioWeek; compact?: boolean; onChanged: () => void; onEditSchedule?: () => void }) {
+export function WeekCalendarCard({ w, compact, onChanged, names }: { w: CardioWeek; compact?: boolean; onChanged: () => void; names?: Record<number, string> }) {
   const [moving, setMoving] = useState<CalendarSession | null>(null);
   const today = w.now.today;
   if (compact) {
     return (
       <Card className="mt12" aria-label="This week" data-testid="week-strip">
-        <h3>This week</h3>
-        <ol className="week-strip num mt8">
+        <div className="row between"><h3>This week</h3><a className="link" href={PLAN_HASH}>Open plan</a></div>
+        <ol className="week-strip num">
           {w.days.map((d) => {
             const items = [d.lift && 'Lift', ...d.done.map(() => 'Done'), ...d.planned.map((p) => MODALITY_NOUN[p.session.modality])].filter(Boolean);
             return (
@@ -96,22 +97,18 @@ export function WeekCalendarCard({ w, compact, onChanged, onEditSchedule }: { w:
             );
           })}
         </ol>
-        <p className="muted small mt8"><Dumbbell size={12} aria-hidden /> lifting · <Footprints size={12} aria-hidden /> cardio · <Check size={12} aria-hidden /> done</p>
       </Card>
     );
   }
   return (
     <Card className="mt12" aria-label="This week" data-testid="week-agenda">
-      <div className="row between">
-        <h3>This week</h3>
-        {onEditSchedule && <button type="button" className="link" onClick={onEditSchedule}><CalendarClock size={18} aria-hidden />Edit schedule</button>}
-      </div>
+      <h3>This week</h3>
       <ul className="list agenda mt8">
         {w.days.map((d) => (
           <li key={d.date} className={`agenda-row${d.date === today ? ' today' : ''}`} data-testid={`agenda-${WEEKDAY_SHORT[d.weekday].toLowerCase()}`}>
             <span className="agenda-day num"><b>{WEEKDAY_SHORT[d.weekday]}</b><span className="muted small">{fmtShort(`${d.date}T12:00:00`)}</span></span>
             <span className="agenda-items">
-              {d.lift && <span className={`badge ${d.liftDone ? 'go' : 'accent'}`}>{d.liftDone ? <Check size={14} aria-hidden /> : <Dumbbell size={14} aria-hidden />}Day {d.lift.day}{d.lift.heavyLower ? ' · legs' : ''}{d.liftDone ? ' done' : ''}</span>}
+              {d.lift && <span className={`badge ${d.liftDone ? 'go' : 'accent'}`}>{d.liftDone ? <Check size={14} aria-hidden /> : <Dumbbell size={14} aria-hidden />}Day {d.lift.day}{names?.[d.lift.day] ? ` · ${names[d.lift.day]}` : ''}{d.liftDone ? ' done' : ''}</span>}
               {d.done.map((l) => <span key={l.id} className="badge go"><Check size={14} aria-hidden />{MODALITY_NOUN[modalityOf(l)]} done</span>)}
               {d.planned.map((p) => (
                 <button type="button" key={p.session.id} className={`badge light cal-move${p.next ? ' next' : ''}`} onClick={() => setMoving(p)}
@@ -126,9 +123,9 @@ export function WeekCalendarCard({ w, compact, onChanged, onEditSchedule }: { w:
       </ul>
       {w.warnings.map((t) => <p key={t} className="muted small mt8" data-testid="calendar-warning">{t}</p>)}
       {w.calendar.unplaced.length > 0 && <p className="muted small mt8">{w.calendar.unplaced.length} session{w.calendar.unplaced.length > 1 ? 's' : ''} didn't fit this week.</p>}
-      <p className="muted small mt8">Tap a cardio session to move it. {w.liftDaysAssumed ? 'Lifting days are assumed from your days a week; set them in Edit schedule.' : ''}</p>
+      <p className="muted small mt8">Tap a cardio session to move it.</p>
       <LoadView w={w} />
-      {moving && <MoveSheet w={w} item={moving} onClose={() => setMoving(null)} onMoved={() => { setMoving(null); onChanged(); }} />}
+      {moving && <MoveSheet w={w} item={moving} names={names} onClose={() => setMoving(null)} onMoved={() => { setMoving(null); onChanged(); }} />}
     </Card>
   );
 }

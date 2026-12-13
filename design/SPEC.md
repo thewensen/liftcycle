@@ -113,16 +113,20 @@ Lucide (ISC licence) via `lucide-react`, tree-shaken, 24 px, 2 px stroke, `curre
 
 ## 2. Information architecture and navigation
 
-Bottom tab bar (64 px, icons + labels, safe-area aware), 4 tabs:
+Principle: one calendar, two tracks (lifting and cardio), one place to see the cycle, one place to change the plan.
+
+Bottom tab bar (64 px, icons + labels, safe-area aware), 4 tabs: **Today · Plan · Progress · Settings**.
 
 | Tab | Contains |
 |---|---|
-| **Today** | Next session preview, readiness check, start/resume, rest-day and cycle-complete states, backup nudge |
-| **Cycle** | Week strip, day plans, deload, why each target; entry to end-of-cycle review; cycle history |
-| **Progress** | e1RM per lift, weekly sets vs target, balance radar, session history, PRs |
-| **Settings** | Units, Equipment and weights, Goals, Training days, Rest timer and sounds, Theme, Backup and data, Legal and about, Glossary |
+| **Today** | What to do today as ordered session cards (lifting and cardio, equal weight, each with its own Start), a "Done for today / Next up" state, a "Review ready" card when the cycle ends, a 7-day strip linking to Plan, backup nudge |
+| **Plan** | Cycle header and ring (with the cardio program position), review card when ready, the one shared week calendar (lifting and cardio, tap to move, warnings, weekly load once), a Lifting section (weeks, sessions, volume per muscle) and a Cardio section (this week's next session, program position, link suggestion, log a cardio session, history link), past cycles. Entry to **Plan settings** |
+| **Progress** | A Strength \| Cardio switch. Strength: e1RM per lift, weekly sets vs target, balance radar, PRs, session history (10, then Show all). Cardio: weekly time and distance, longest run, Couch-to-5K progress, cardio history |
+| **Settings** | Preferences (rest timers, warm-up, sound, cardio timer cues), Equipment and weights, Units, Appearance, Backup and data, Account, Add to Home Screen, Help, about and legal (tabs guide, disclaimer, privacy, glossary) |
 
-Full-screen flows (no tab bar): Onboarding, Active session, Session summary, End-of-cycle review, Import preview. Active session is resumable: if a draft exists, Today shows a "Resume session" hero and a small pill appears above the tab bar on other tabs ("Session in progress · Resume"). Routing: keep the current state-machine in `App.tsx` but add `cycle` and `settings` tabs and a hash (`#/progress`) so the back button and reload behave.
+**Plan settings** (`#/plan/settings`, a sub-screen of Plan) is the only home of plan inputs: goals, priority muscles, training days (count and lifting weekdays), session length, weekly time budget and the accessory-trim switch, the cardio program (change, rebuild) and cardio schedule (days, skip, repeat), a link to Equipment and weights, Rebuild plan and the cycle review entry (End cycle early and review). The "Your settings changed. Rebuild your plan?" notice on Today and Plan points here.
+
+Full-screen flows (no tab bar): Onboarding, Active session, Session summary, End-of-cycle review, Import preview, the cardio timer. Active session is resumable: if a draft exists, Today shows a "Resume session" hero and a small pill appears above the tab bar on other tabs ("Session in progress · Resume"). Routing: a state machine in `App.tsx` plus a hash `#/<tab>[/<sub>]` (`parseRoute` in `src/ui/routes.ts`) so the back button and reload behave. The old routes still work and are rewritten in place: `#/cycle` is `#/plan`, `#/cycle/settings` is `#/plan/settings` and `#/runs` is `#/plan/cardio` (Plan scrolled to the Cardio section). `#/progress/cardio` opens Progress on Cardio.
 
 ---
 
@@ -151,14 +155,18 @@ Global states: **Loading** = skeleton after 150 ms. **Error** = inline notice ca
 7. **Your plan**: loading state "Building your plan…" (min 600 ms, with three animated ticks: goals, equipment, weights). Success: cycle preview card (model name in plain words, weeks, days, first session exercises), then backup/install card (iOS: "Share, then Add to Home Screen"; others: install button; persistent storage request). "Start training" goes to Today. Error: "Couldn't save your plan. Nothing was lost; try again." with retry.
 
 ### 3.2 Today
-- **Ready**: eyebrow "Week 4 · Day 2", title "Lower body", meta "4 exercises · about 45 min". Exercise preview list (name, sets × reps, weight, small "+2.5" in green when up). Readiness check: "How are you feeling?" 5 emoji-free faces as a 1-5 segmented control (Rough, Low, OK, Good, Great). Choosing 1-2 shows the light-day notice ("We'll drop a set and leave an extra rep in the tank"). Primary "Start session" (64 px, pinned above the tab bar).
+- **Sessions as cards**: the day's work is a list of equal cards in order, each with an icon, eyebrow, title, meta and its own Start: the lifting session and the next cardio session. A run-only day leads with the run; otherwise lifting leads (on a shared day, lift first). A card whose work is logged today becomes a "Done" card.
+- **Done for today / Next up**: when everything planned today is logged, a "Done for today" card says what is next ("Next up: Sat: Run · Week 1 · Run 3"), and anything not done sits under "Next up" with "Start early".
+- **Review ready**: when the cycle ends, a "Review ready" hero with "See your review" (the review covers cardio too).
+- Day names come from one place (`src/ui/dayName.ts`: Lower body, Upper body, Full body); calendar chips and titles agree.
+- **Ready (lifting card)**: eyebrow "Lifting · Week 4 · Day 2", title "Lower body", meta "4 exercises · about 45 min". Exercise preview list (name, sets × reps, weight, small "+2.5" in green when up). Readiness check: "How are you feeling?" 5 emoji-free faces as a 1-5 segmented control (Rough, Low, OK, Good, Great). Choosing 1-2 shows the light-day notice ("We'll drop a set and leave an extra rep in the tank"). Primary "Start session" (64 px, pinned above the tab bar).
 - **Resume**: hero "Session in progress · 6 of 15 sets" with Resume, plus Discard (sheet confirm).
 - **Deload week**: purple notice and Deload badge on the hero.
 - **Rest day / no sessions scheduled today**: this app is sequence-based, so Today always shows the next session; add "Last trained 2 days ago" line. Missed sessions: no guilt; "Pick up where you left off."
 - **Test day**: badge "Test day", copy explaining the rep-max test and safety (spotter/safety bars).
 - **Cycle complete**: hero "Cycle 2 done. Nice work." with "See your review" primary.
 - **Empty (no cycle)**: only reachable after import errors; "No active plan" + "Start a new cycle".
-- Backup nudge card if last backup > 14 days or never (dismissable for 7 days).
+- Backup nudge card if last backup > 14 days or never (dismissable for 7 days). Hidden once the training is stored in the user's account; its copy says "stored only on this phone" only when that is true.
 
 ### 3.3 Active session (mockup `active-session.html`)
 Layout top to bottom: header (back = pause, week/day, elapsed time, Light day badge), horizontal exercise pills (done = green tick, current outlined; tap to jump), light-day banner when on, exercise card (name, set n of N, rest guidance, Target / Reps / Effort as three big stats, Swap button, "Why 72.5 kg?" disclosure), plate maths card, set list, pain link. Fixed **dock** at the bottom with weight stepper, reps stepper, RIR picker and "Log set n".
@@ -176,13 +184,16 @@ Layout top to bottom: header (back = pause, week/day, elapsed time, Light day ba
 - **Resume after tab kill**: draft restored, timer recomputed from stored end time.
 - **Session summary** (full screen): "Session done" title, duration, total sets, PR cards (go badge "New best: Squat e1RM 117.5 kg"), "below target" list in neutral tone, "Saved on this phone" tick, Done.
 
-### 3.4 Cycle overview (mockup `cycle-overview.html`)
+### 3.4 Plan tab (replaces Cycle overview; mockup `cycle-overview.html`)
+Order: header and ring, review card (when ready), notices, the one week calendar, Lifting section, Cardio section, past cycles.
 - Hero: cycle number, goals blend, "Week 4 of 6", phase name in plain words (e.g. Building / Heavier / Peak / Deload), sessions done, week strip (tap a week to view it).
 - Deload notice explains when and why.
 - Day cards (accordion): done/next/upcoming. Expanded: each exercise with sets × reps, weight, change vs last week (+2.5 green, "same", or -5 with reason), and a one-line **why** generated from `PlannedExercise.reasons` and the prescription (rewrite engine reasons into plain sentences; see Copy). Tap an exercise for detail sheet: last 3 sessions, e1RM, equipment variant, Swap for cycle.
 - Future weeks: weights shown as "about 87.5 kg" (estimates until earlier weeks are done).
 - States: calibration week ("Weights firm up after your first sessions"); novice LP ("Add 2.5 kg each session while reps are hit"); block phase label; peak/test week badge; cycle complete (link to review); loading skeleton; error card.
-- Footer link: "End this cycle early and review" (confirm sheet).
+- Review: a "Review ready" card under the header when the cycle is complete. Ending a cycle early is in Plan settings (confirm sheet).
+- Per-exercise rationale ("why this weight") is in the exercise detail sheet, not printed in every row.
+- Cardio section: next session hero (ring, phases, target effort, reasons) with Start, the program position, an "imported run" link suggestion (imported runs never move the program on by themselves; one tap links one), "Log a cardio session", this week's totals and a "Cardio history" link to Progress.
 
 ### 3.5 End-of-cycle review
 Full-screen, 4 steps:
@@ -194,6 +205,7 @@ Full-screen, 4 steps:
 Loading: "Reviewing your cycle…" Error: retry; nothing is applied until confirm.
 
 ### 3.6 Progress (mockup `progress.html`)
+- A Strength | Cardio switch under the title. A cardio-only user lands on Cardio. Cardio shows weekly time and distance, the longest continuous run, Couch-to-5K progress and the cardio history (tap to edit or link to a program run).
 - Lift picker (segmented, only lifts trained). e1RM card: display number, change badge over the period, line chart, "Estimated from your sets. It's not a tested max."
 - Weekly sets per muscle with target bands, week picker (this week / last 4 weeks avg).
 - Balance radar + "Show as list".
@@ -202,12 +214,12 @@ Loading: "Reviewing your cycle…" Error: retry; nothing is applied until confir
 
 ### 3.7 Settings and data
 Grouped list (56 px rows, chevrons):
-- **Training**: Goals (apply now vs at next cycle sheet), Training days, Session length, Rest timer defaults, Sounds and vibration.
+- **Preferences**: Rest timer defaults, general warm-up, Sounds and vibration, cardio timer cues. (Goals, Training days and Session length moved to Plan settings; see section 2.)
 - **Equipment and weights**: same editor as onboarding step 4. On save, if the active cycle contains now-impossible exercises: sheet "2 exercises need your old equipment. Swap them for the rest of this cycle?" [Swap] [Keep for now]. Loads re-snap to new increments from the next session.
 - **Units**: kg (default) / lb segmented; storage stays kg (convert at display; lb plate sets need their own increments preset).
 - **Appearance**: System / Light / Dark.
 - **Backup and data**: last backup date (warn colour if > 30 days), Export backup (JSON; uses Web Share on mobile), Export sets (CSV), Import backup (file picker, then **import preview**: counts, date range, "Merge (newer wins)" vs "Replace", conflicts count; errors: corrupt file, newer schema "Update the app first", wrong app), Protected storage status + Turn on, Erase all data (danger; type ERASE to confirm).
-- **About and legal**: disclaimer, privacy ("nothing leaves this phone"), glossary (RIR, e1RM, deload, set, rep, light day), version.
+- **Help, about and legal**: a one-line guide to each tab, disclaimer, privacy (plain providers line), glossary (RIR, e1RM, deload, set, rep, light day, cycle, cycle review, plan, cardio program, weekly load), version.
 
 ---
 
@@ -323,8 +335,8 @@ Incline Bench Press (barbell, `h_push`, compound: strictly capped), Cable Crosso
 - **Equipment step.** Every preset (Commercial, Home, Custom) opens the full checklist, pre-filled and editable. "Not included: …" lists every unticked item, each with an "I have …" button. Home pre-ticks barbell, rack, flat bench and dumbbells and asks about machines and cables. Custom starts from the current ticks; it no longer resets to bodyweight only. Labels: "Machines (leg press, leg curl, pec deck)", "Cable / pulley station".
 - **Equipment variants.** Exercises carry a `movement` key (lateral raise, curl, leg curl, leg extension, calf raise, incline press, triceps extension, fly, …) with DB / cable / machine / barbell / band variants. Substitution tries the same movement on available kit first (Lateral Raise → Cable Lateral Raise) and only then a different movement.
 - **Usual variants.** The generator prefers the variants in the user's history (imported FitRPG exercises at onboarding; lifts with history at each new cycle). Reason: "Your usual variant of …". The importer maps variants exactly (e.g. "Cable lateral raise" → Cable Lateral Raise).
-- **Swap notes (Cycle tab).** Each equipment swap shows "X swapped for Y", "Needs: <item>", and an "I have this: restore" button. The button adds the item to the profile and restores every substitution the new kit allows in the remaining sessions. An "Edit equipment" link sits under the hero.
-- **Weekly volume per muscle (Cycle tab, onboarding).** Week-1 hard sets per tracked muscle (primary 1, secondary 0.5) as VolumeBars against the goal band, with a one-line why for each emphasised muscle (extra sets from the last review, added exercises, above or below the band, and the volume-ramp week).
+- **Swap notes (Plan tab).** Each equipment swap shows "X swapped for Y", "Needs: <item>", and an "I have this: restore" button. The button adds the item to the profile and restores every substitution the new kit allows in the remaining sessions. Equipment itself is edited in Settings, linked from Plan settings.
+- **Weekly volume per muscle (Plan tab, onboarding).** Week-1 hard sets per tracked muscle (primary 1, secondary 0.5) as VolumeBars against the goal band, with a one-line why for each emphasised muscle (extra sets from the last review, added exercises, above or below the band, and the volume-ramp week).
 - **Onboarding step 8, "Your plan explained".** Goals → split (day focus), weekly volume vs band, how progression works (strict cap, reps first when the step is too big), and when the deload falls.
 - **Reps while held.** When extra reps are added, the target shows as one number ("3 × 16") with the note "+3 reps while the weight holds", not a widened range.
 
@@ -337,10 +349,20 @@ Incline Bench Press (barbell, `h_push`, compound: strictly capped), Cable Crosso
 
 ## Addendum: Rebuild plan (Dec 2026)
 
-- **Entry points:** Settings ("Rebuild plan" button under Training), the Cycle tab ("Rebuild plan" link next to "Edit equipment"), and after changing goals, days, equipment or priority muscles a notice "Your settings changed. Rebuild your plan?" (Settings and Cycle) until the plan is rebuilt.
+- **Entry points:** Plan settings ("Rebuild plan"), and after changing goals, days, equipment or priority muscles a notice "Your settings changed. Rebuild your plan?" on Today and Plan (opening Plan settings) until the plan is rebuilt.
 - **What it does:** it regenerates the active cycle with the current goals, days, equipment and priority muscles. With no priorities set, it uses weaknesses detected from all logs, imported history included. Logged sessions, estimated maxes and working weights are kept; only sessions not yet done are replaced.
 - **Position (decision):** the user keeps their place. The rebuild starts in the current week, so progression stays continuous and the deload still falls at the end of the cycle. A "fresh cycle from week 1" would repeat the easiest weeks and push the deload out; anyone who wants a fresh start can end the cycle and run the review.
 - **Preview:** weekly sets per muscle before → after for a whole week (the current one, or the next if this week is part done), plus exercises added and removed. Then confirm.
 - **Blocked** while a session is in progress (its sets would otherwise be saved against a plan that changed under them). The check repeats on confirm.
 - **Sync:** replaced sessions are kept on the cycle as `retired`, so a session logged on another device before the rebuild still replays after a merge.
 
+
+## Addendum: Information architecture restructure (Dec 2026)
+
+From the UX review: Cardio had been added as a parallel mini-app (its own calendar, load meter, schedule editor and history, mirrored onto Today and Cycle), and plan inputs were spread over five places. The app is now four tabs, **Today · Plan · Progress · Settings** (section 2).
+
+- **Plan replaces Cycle and Cardio.** One week calendar for both tracks, the weekly load shown once, a Lifting section and a Cardio section. No engine or schema changes: only composition, routes and copy.
+- **Plan settings** is the only place that defines the plan (section 2). Settings keeps preferences, equipment, backup and data, account, about and help.
+- **Cardio schedule** (not "Run schedule") edits sessions a week and cardio days only. Lifting weekdays are set in Plan settings, next to training days.
+- **Review** covers cardio (sessions, time, longest run, distance) and is surfaced as a card on Today and Plan when ready.
+- **Not done** (in the review, deliberately): the program is not advanced from imported runs (a one-tap link suggestion instead); no "I'm already on week N" shortcut; the session summary has no "Next up" line (Today carries it); the review at 0 sessions still shows a zero report.

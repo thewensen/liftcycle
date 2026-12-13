@@ -43,7 +43,7 @@ export function AuthSheet({ mode, onMode, draft, onDraft, onClose, onDone, onPri
     <Sheet title={title} onClose={onClose} hideCancel={false} cancelLabel="Close">
       <form onSubmit={submit} noValidate className="stack">
         {mode === 'reset' && (
-          <Notice tone="info" title="Heads up for the beta">The built-in email sender only delivers to project team members during the beta, so a reset email may not arrive.</Notice>
+          <Notice tone="info" title="Reset emails may not arrive">For now, reset emails only reach project team members.</Notice>
         )}
         <div>
           <label className="lbl" htmlFor={`${id}-e`}>Email</label>
@@ -71,7 +71,7 @@ export function AuthSheet({ mode, onMode, draft, onDraft, onClose, onDone, onPri
           <div>
             <p className="muted">Your training is saved to your account, so it's safe if you change phones. This phone keeps a copy so the app works offline.{' '}
               <button type="button" className="link inline" onClick={onPrivacy}>Read the privacy page</button></p>
-            <label className="check"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} aria-invalid={touched && !!cErr} /><span>I understand this, and that this is a beta.</span></label>
+            <label className="check"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} aria-invalid={touched && !!cErr} /><span>I understand this.</span></label>
             {touched && cErr && <p className="field-error">{cErr}</p>}
           </div>
         )}

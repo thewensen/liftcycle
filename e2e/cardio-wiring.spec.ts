@@ -3,7 +3,7 @@ import type { Locator, Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import path from 'node:path';
 
-// Cardio wiring: the Cardio tab prescribes from the cardio engine. A Couch-to-5K user with week 1 runs 1 and 2
+// Cardio wiring: the Cardio section of Plan prescribes from the cardio engine. A Couch-to-5K user with week 1 runs 1 and 2
 // logged sees Week 1 · Run 3; then sets up a cycling base block, moves a session on the shared calendar, starts it
 // on the timer, previews a rebuild, sets a weekly time budget (accessories trimmed) and goes back to Couch-to-5K
 // at the same run.
@@ -55,7 +55,7 @@ for (const theme of ['light', 'dark'] as const) {
     await onboard(page);
 
     // Couch-to-5K: week 1 runs 1 and 2 logged, so the prescription is Week 1 · Run 3, with its phases, effort and reasons.
-    await page.getByRole('link', { name: 'Cardio' }).click();
+    await page.getByRole('link', { name: 'Plan', exact: true }).click();
     await logProgramRun(page, '2026-12-09');
     await logProgramRun(page, '2026-12-10');
     const hero = page.getByRole('region', { name: 'Next run' });
@@ -64,7 +64,8 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(hero.getByTestId('rx-phases').getByRole('listitem')).toHaveCount(3);
     await shot(page, '77-cardio-this-week-c25k', theme);
 
-    // Program setup: incline walk and cycling only for a base; preview shows the plan, the notes and that C25K is kept.
+    // Program setup lives in Plan settings: incline walk and cycling only for a base; preview shows the plan, the notes and that C25K is kept.
+    await page.getByRole('link', { name: 'Plan settings' }).click();
     await btn(page, 'Change program').click();
     const setup = page.getByRole('dialog', { name: 'Change cardio program' });
     await setup.getByRole('radio', { name: /Build a base/ }).click();
@@ -80,6 +81,7 @@ for (const theme of ['light', 'dark'] as const) {
     await btn(page.getByRole('dialog'), 'Start this plan').click();
     await expect(page.getByText('New cardio plan saved')).toBeVisible();
     await expect(page.getByText('New cardio plan saved')).toBeHidden({ timeout: 10_000 });
+    await btn(page, 'Back to plan').click();
 
     const next = page.getByRole('region', { name: 'Next session' });
     await expect(next).toContainText('Week 1 · Steady ride');
@@ -108,15 +110,14 @@ for (const theme of ['light', 'dark'] as const) {
     await shot(page, '83-cardio-timer-ride', theme);
     await btn(page, 'Cancel').click();
 
-    // Rebuild cardio plan: preview first, logs kept.
+    // Rebuild cardio plan (Plan settings): preview first, logs kept.
+    await page.getByRole('link', { name: 'Plan settings' }).click();
     await btn(page, 'Rebuild cardio plan').click();
     await expect(page.getByTestId('cardio-setup-preview')).toContainText('Sessions you\'ve logged stay');
     await shot(page, '84-cardio-rebuild-preview', theme, false);
     await btn(page.getByRole('dialog'), 'Cancel').click();
 
-    // Settings: a weekly time budget with trimming on; Today shows the trims with reasons.
-    await page.goto('./#/settings');
-    await page.getByRole('button', { name: /^Goals, days and timers/ }).click();
+    // Plan settings: a weekly time budget with trimming on; Today shows the trims with reasons.
     const budget = page.getByTestId('time-budget');
     await budget.getByLabel('Weekly time budget in minutes').fill('90');
     await budget.getByLabel('Weekly time budget in minutes').press('Enter');
@@ -125,7 +126,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(budget.getByLabel('Trim lifting accessories if my weekly time budget is exceeded')).toBeChecked();
     await budget.scrollIntoViewIfNeeded();
     await shot(page, '85-settings-time-budget', theme, false);
-    await page.getByRole('button', { name: 'Back to settings' }).click();
+    await page.getByRole('button', { name: 'Back to plan' }).click();
     await page.getByRole('link', { name: 'Today' }).click();
     await expect(page.getByTestId('trim-notice')).toContainText('Main lifts are kept');
     await expect(page.getByTestId('week-strip')).toBeVisible();
@@ -133,19 +134,21 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByTestId('week-strip').evaluate((e) => e.scrollIntoView({ block: 'center' }));
     await shot(page, '86b-today-week-strip', theme, false);
 
-    // Cycle tab: the same week.
-    await page.getByRole('link', { name: 'Cycle' }).click();
+    // Plan tab: the same week, once.
+    await page.getByRole('link', { name: 'Plan', exact: true }).click();
     await expect(page.getByTestId('week-agenda')).toContainText('Ride · Week 1');
+    await expect(page.getByTestId('week-agenda')).toHaveCount(1);
     await page.getByTestId('week-agenda').scrollIntoViewIfNeeded();
-    await shot(page, '87-cycle-calendar', theme, false);
+    await shot(page, '87-plan-calendar', theme, false);
 
     // Back to Couch-to-5K: same run as before.
-    await page.getByRole('link', { name: 'Cardio' }).click();
+    await page.getByRole('link', { name: 'Plan settings' }).click();
     await btn(page, 'Change program').click();
     await page.getByRole('dialog').getByRole('radio', { name: /Couch to 5K/ }).click();
     await btn(page.getByRole('dialog'), 'Preview plan').click();
     await expect(page.getByTestId('cardio-setup-preview')).toContainText('You stay at Week 1 · Run 3');
     await btn(page.getByRole('dialog'), 'Back to Couch-to-5K').click();
+    await btn(page, 'Back to plan').click();
     await expect(page.getByRole('region', { name: 'Next run' })).toContainText('Week 1 · Run 3');
 
     expect(errors).toEqual([]);

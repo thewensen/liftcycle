@@ -1,22 +1,29 @@
 import { useEffect, useState } from 'react';
-import { CalendarCheck, Check, Feather, Play, Trophy } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { CalendarCheck, Check, Dumbbell, Feather, Footprints, Play, Trophy } from 'lucide-react';
 import { getExercise, isStalled, sessionWarmupMinutes, shouldReactiveDeload } from '../engine';
 import type { EquipmentProfile } from '../engine';
 import type { LoggedSession, Mesocycle, PlannedSession, Prescription } from '../engine';
 import {
-  DRAFT_KEY, getActiveMeso, getAllLogs, getLogs, getSettings, lastLoads, loadEquipment, pickSession, prescribeSession, weekChoices,
+  DRAFT_KEY, getActiveMeso, getAllLogs, getLogs, getSettings, isPlanStale, lastLoads, loadEquipment, pickSession, prescribeSession, weekChoices,
 } from '../data/app';
 import { getMeta, setMeta } from '../data/db';
 import { db } from '../data/instance';
-import { Badge, Button, Card, CadenceRing, Load, cycleRing, EmptyState, ExerciseInfoButton, Notice, OutgrownHint, Segmented, Sheet, Skeleton } from './components';
+import { Badge, Button, Card, Load, EmptyState, ExerciseInfoButton, Notice, OutgrownHint, Segmented, Sheet, Skeleton } from './components';
 import { BackfillNotice, BackfillSheet, useBackfillOffer } from './BackfillSheet';
 import { extraRepsNote, setsReps } from './copy';
 import { newDraft } from './session/draft';
 import type { Draft } from './session/draft';
-import { daysAgo, localDay, useUnits } from './util';
+import { daysAgo, fmtDay, localDay, useUnits } from './util';
+import { dayNames, sessionName } from './dayName';
+import { useStoredInAccount } from './account/storedIn';
 import { TrimNotice } from './TrimNotice';
+import { StalePlanNotice } from './RebuildSheet';
 import { useCardioWeek, WeekCalendarCard } from './runs/WeekCalendar';
+import { logTitle } from './runs/CardioLog';
 import { NextRunCard } from './runs/Runs';
+import { MODALITY_NOUN, sessionLabel } from './runs/cardioCopy';
+import { WEEKDAY_SHORT } from '../engine';
 import type { RunDraft } from '../data/app';
 
 const FACES = [
@@ -47,6 +54,8 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [backfill, setBackfill] = useState(false);
+  const [stale, setStale] = useState(false);
+  const inAccount = useStoredInAccount();
   const offer = useBackfillOffer([logs]);
   const { state: week, reload: reloadWeek } = useCardioWeek([logs]);
 
@@ -60,6 +69,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
     try {
       const [m, all] = await Promise.all([getActiveMeso(db), getAllLogs(db)]);
       setMeso(m);
+      setStale(await isPlanStale(db));
       setWarmEnv({ eq: await loadEquipment(db), general: (await getSettings(db)).generalWarmup });
       setLast(lastLoads(all));
       setLastDate(all.length ? all[all.length - 1].date : null);
@@ -119,9 +129,9 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
   }
 
   const doneCount = new Set(logs.map((l) => l.plannedSessionId)).size;
-  const backupCard = nudge && (
+  const backupCard = nudge && !inAccount && (
     <div className="mt12"><Notice tone="info" title="Back up your training" action={<div className="row"><a className="btn sm primary" href="#/settings">Back up now</a><Button size="sm" variant="ghost" onClick={dismissNudge}>Not now</Button></div>}>
-      Your data lives only on this phone. A backup file keeps it safe.
+      Your training is stored only on this phone. A backup file keeps it safe.
     </Notice></div>
   );
 
@@ -150,16 +160,17 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
     );
   }
 
-  // Cycle complete
+  // Cycle complete: the review is ready
   if (!session) {
     return (
       <main className="app">
         <p className="eyebrow">Cycle {meso.index}</p>
         <h1>Today</h1>
-        <Card hero>
+        <Card hero data-testid="review-ready">
           <Trophy size={32} aria-hidden />
-          <h2 style={{ margin: '8px 0 4px' }}>Cycle {meso.index} done. Nice work.</h2>
-          <p className="muted">See how it went and get a better next cycle.</p>
+          <p className="eyebrow mt8">Review ready</p>
+          <h2 style={{ margin: '2px 0 4px' }}>Cycle {meso.index} done. Nice work.</h2>
+          <p className="muted">Your review covers lifting and cardio, and builds a better next cycle.</p>
           <Button variant="primary" size="lg" block className="mt16" onClick={onReview}>See your review</Button>
         </Card>
         {onRun && <NextRunCard onOpen={onRun} />}
@@ -168,105 +179,143 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
     );
   }
 
-  const name = (() => {
-    const ids = effective!.exercises.map((e) => getExercise(e.exerciseId));
-    const lower = ids.filter((e) => e.lower).length;
-    return lower === ids.length ? 'Lower body' : lower === 0 ? 'Upper body' : 'Full body';
-  })();
+  const name = sessionName(effective!);
+  const today = week?.now.today ?? localDay(new Date());
+  const todayView = week?.days.find((d) => d.date === today);
+  const loggedToday = logs.filter((l) => localDay(l.date) === today);
+  const liftDone = loggedToday.length > 0;
+  const cardioDone = todayView?.done ?? [];
+  const liftPending = !!todayView?.lift && !liftDone;
+  const cardioPending = (todayView?.planned.length ?? 0) > 0;
+  // Everything planned for today is logged: say so, and say what is next.
+  const allDone = (liftDone || cardioDone.length > 0) && !liftPending && !cardioPending;
+  // A run-only day leads with the run; otherwise lifting leads (when they share a day, lift first).
+  const runFirst = cardioPending && !liftPending && !liftDone;
+  const names = dayNames(choices.map((c) => c.session));
+  const upcoming = week?.days.find((d) => d.date > today && ((d.lift && !d.liftDone) || d.planned.length > 0));
+  const nextUp = upcoming && week
+    ? `${WEEKDAY_SHORT[upcoming.weekday]}: ${[
+      upcoming.lift && !upcoming.liftDone ? `Day ${upcoming.lift.day}${names[upcoming.lift.day] ? ` · ${names[upcoming.lift.day]}` : ''}` : '',
+      ...upcoming.planned.map((p) => `${MODALITY_NOUN[p.session.modality]} · ${sessionLabel(week.now.cycle, p.session)}`),
+    ].filter(Boolean).join(' and ')}`
+    : `Day ${session.day} · ${name}`;
+
+  const doneCard = (key: string, kind: string, icon: ReactNode, title: string, detail: string) => (
+    <Card key={key} className="mt12 session-card done" aria-label={`${kind}, done`}>
+      <div className="row">
+        <span className="run-ic" aria-hidden>{icon}</span>
+        <div className="grow"><p className="eyebrow">Done today</p><h2 className="num">{title}</h2><p className="muted small num">{detail}</p></div>
+        <Badge tone="go" icon={<Check size={14} aria-hidden />}>Done</Badge>
+      </div>
+    </Card>
+  );
+  const loggedSession = meso.sessions.find((x) => x.id === loggedToday[0]?.plannedSessionId);
+
+  const liftCard = liftDone
+    ? doneCard('lift-done', 'Lifting', <Dumbbell size={22} />, loggedSession ? sessionName(loggedSession) : 'Lifting', `${loggedToday.reduce((a, l) => a + l.sets.filter((x) => !x.warmup).length, 0)} sets logged`)
+    : (
+      <Card key="lift" className="mt12 session-card" aria-label="Lifting session" data-testid="lift-card">
+        <div className="row" style={{ alignItems: 'flex-start' }}>
+          <span className="run-ic" aria-hidden><Dumbbell size={22} /></span>
+          <div className="grow">
+            <p className="eyebrow num">Lifting · Week {session.week} · Day {session.day}</p>
+            <h2>{name}</h2>
+            <p className="muted small num">{rx.length} exercises · about {minutesFor(rx, warmEnv ? sessionWarmupMinutes(rx.map((p) => ({ exerciseId: p.exerciseId, load: p.load })), warmEnv.eq, warmEnv.general) : 5)} min · {doneCount} of {meso.sessions.length} sessions done</p>
+          </div>
+          {effective!.deload && <Badge tone="light" icon={<Feather size={16} aria-hidden />}>Deload</Badge>}
+          {lightDay && <Badge tone="light" icon={<Feather size={16} aria-hidden />}>Light day</Badge>}
+        </div>
+        {choices.length > 1 && (
+          <div className="mt12">
+            <Segmented label="Choose a session" scroll value={session.id} onChange={setChosenId}
+              options={choices.map((c) => ({
+                value: c.session.id, disabled: c.done,
+                label: <>{c.done && <Check className="tick" size={16} aria-hidden />}Day {c.session.day}</>,
+                aria: c.done ? `Day ${c.session.day}, done` : `Day ${c.session.day}`,
+              }))} />
+          </div>
+        )}
+        {effective!.deload && (
+          <div className="mt12"><Notice tone="light" title="Deload week: half the sets, a bit lighter.">An easy week so you recover and come back stronger.</Notice></div>
+        )}
+        {suggestion && !session.deload && (
+          <div className="mt12">
+            <Notice tone="warn" title="Consider an easier session" action={
+              <label className="check"><input type="checkbox" checked={deloadNow} onChange={(e) => setDeloadNow(e.target.checked)} /><span>Make this a deload session</span></label>
+            }>{suggestion}.</Notice>
+          </div>
+        )}
+        {allDone ? (
+          <Button size="lg" block className="mt12" disabled={!rx.length} icon={<Play aria-hidden />}
+            onClick={() => onStart(newDraft({ mesoId: meso.id, session: effective!, prescriptions: rx, readiness: readiness ?? 3, lightDay }, new Date().toISOString()))}>
+            Start early
+          </Button>
+        ) : (
+          <>
+            <h3 className="mt16">How are you feeling?</h3>
+            <div className="faces mt8" role="group" aria-label="Readiness">
+              {FACES.map((f) => (
+                <button type="button" key={f.v} aria-pressed={readiness === f.v} onClick={() => setReadiness(readiness === f.v ? null : f.v)}>
+                  <b className="num">{f.v}</b>{f.label}
+                </button>
+              ))}
+            </div>
+            {lightDay && <div className="mt12"><Notice tone="light" title="Light day">We'll drop a set and leave an extra rep in the tank.</Notice></div>}
+            <Button variant="primary" size="lg" block className="mt12" disabled={!rx.length} icon={<Play aria-hidden />}
+              onClick={() => onStart(newDraft({ mesoId: meso.id, session: effective!, prescriptions: rx, readiness: readiness ?? 3, lightDay }, new Date().toISOString()))}>
+              Start session
+            </Button>
+          </>
+        )}
+      </Card>
+    );
+  const runCard = cardioDone.length > 0 && !cardioPending
+    ? doneCard('run-done', 'Cardio', <Footprints size={22} />, logTitle(cardioDone[cardioDone.length - 1]), `${cardioDone.length} cardio session${cardioDone.length > 1 ? 's' : ''} logged`)
+    : (onRun ? <NextRunCard key="run" onOpen={onRun} compact={allDone} /> : null);
+  const cards = runFirst ? [runCard, liftCard] : [liftCard, runCard];
 
   return (
-    <main className="app" style={{ paddingBottom: 190 }}>
-      <p className="eyebrow num">Week {session.week} · Day {session.day}</p>
-      <div className="row between">
-        <h1>{name}</h1>
-        {effective!.deload && <Badge tone="light" icon={<Feather size={16} aria-hidden />}>Deload</Badge>}
-        {lightDay && <Badge tone="light" icon={<Feather size={16} aria-hidden />}>Light day</Badge>}
-      </div>
-      <p className="muted num">{rx.length} exercises · about {minutesFor(rx, warmEnv ? sessionWarmupMinutes(rx.map((p) => ({ exerciseId: p.exerciseId, load: p.load })), warmEnv.eq, warmEnv.general) : 5)} min · {doneCount} of {meso.sessions.length} sessions done</p>
-      {choices.length > 1 && (
-        <div className="mt12">
-          <Segmented label="Choose a session" scroll value={session.id} onChange={setChosenId}
-            options={choices.map((c) => ({
-              value: c.session.id, disabled: c.done,
-              label: <>{c.done && <Check className="tick" size={16} aria-hidden />}Day {c.session.day}</>,
-              aria: c.done ? `Day ${c.session.day}, done` : `Day ${c.session.day}`,
-            }))} />
-        </div>
+    <main className="app">
+      <p className="eyebrow num">{fmtDay(today)}</p>
+      <h1>Today</h1>
+      <p className="muted num">Cycle {meso.index} · week {session.week} of {meso.weeks} · {doneCount} of {meso.sessions.length} sessions done</p>
+      {allDone && (
+        <Card hero className="mt12" data-testid="done-today">
+          <div className="row"><Check size={28} color="var(--go)" aria-hidden /><div className="grow"><h2>Done for today</h2><p className="muted num">Next up: {nextUp}</p></div></div>
+        </Card>
       )}
-      {(() => {
-        const ring = cycleRing(meso, new Set(logs.map((l) => l.plannedSessionId)));
-        return (
-          <Card hero className="mt16" aria-label="Cycle progress">
-            <div className="hero-row">
-              <CadenceRing states={ring.states} size={108} stroke={10} center={ring.nowWeek} label={ring.label} />
-              <div className="grow">
-                <p className="eyebrow">Cycle {meso.index}</p>
-                <h2 className="num">{doneCount} of {meso.sessions.length} sessions</h2>
-                <p className="muted small">Week {ring.nowWeek} of {meso.weeks}.</p>
-              </div>
-            </div>
-          </Card>
-        );
-      })()}
-      {lastDate && <p className="muted mt12">Last trained {daysAgo(lastDate)}. {Date.now() - Date.parse(lastDate) > 5 * 86400000 ? 'Pick up where you left off.' : ''}</p>}
+      {stale && <StalePlanNotice label="Open plan" onRebuild={() => { location.hash = '#/cycle'; }} />}
+      {!allDone && lastDate && !liftDone && <p className="muted mt12">Last trained {daysAgo(lastDate)}. {Date.now() - Date.parse(lastDate) > 5 * 86400000 ? 'Pick up where you left off.' : ''}</p>}
       {offer.gaps > 0 && offer.workouts > 0 && <BackfillNotice days={offer.gaps} onOpen={() => setBackfill(true)} />}
       {backfill && <BackfillSheet onClose={() => setBackfill(false)} onDone={() => { setBackfill(false); load(); onChanged(); }} />}
+      {allDone && <h2 className="group-title">Next up</h2>}
+      {cards}
+      {week && <WeekCalendarCard w={week} compact onChanged={reloadWeek} names={names} />}
 
-      {effective!.deload && (
-        <div className="mt12"><Notice tone="light" title="Deload week: half the sets, a bit lighter.">An easy week so you recover and come back stronger.</Notice></div>
-      )}
-      {suggestion && !session.deload && (
-        <div className="mt12">
-          <Notice tone="warn" title="Consider an easier session" action={
-            <label className="check"><input type="checkbox" checked={deloadNow} onChange={(e) => setDeloadNow(e.target.checked)} /><span>Make this a deload session</span></label>
-          }>{suggestion}.</Notice>
-        </div>
-      )}
-
-      <Card className="mt12">
-        <h3>How are you feeling?</h3>
-        <div className="faces mt12" role="group" aria-label="Readiness">
-          {FACES.map((f) => (
-            <button type="button" key={f.v} aria-pressed={readiness === f.v} onClick={() => setReadiness(readiness === f.v ? null : f.v)}>
-              <b className="num">{f.v}</b>{f.label}
-            </button>
-          ))}
-        </div>
-        {lightDay && <div className="mt12"><Notice tone="light" title="Light day">We'll drop a set and leave an extra rep in the tank.</Notice></div>}
-      </Card>
-      {/* Call to action sits right under readiness so it's in reach without scrolling (design QA). */}
-      <div className="mt12">
-        <Button variant="primary" size="lg" block disabled={!rx.length} icon={<Play aria-hidden />}
-          onClick={() => onStart(newDraft({ mesoId: meso.id, session: effective!, prescriptions: rx, readiness: readiness ?? 3, lightDay }, new Date().toISOString()))}>
-          Start session
-        </Button>
-      </div>
-      {onRun && <NextRunCard onOpen={onRun} />}
-      {week && <WeekCalendarCard w={week} compact onChanged={reloadWeek} />}
-
-      <Card className="mt12">
-        <h3>Exercises</h3>
-        <div>
-          {rx.map((p) => {
-            const ex = getExercise(p.exerciseId);
-            const prev = last[p.exerciseId];
-            const diff = prev !== undefined && p.load > 0 ? Math.round((p.load - prev) * 100) / 100 : 0;
-            return (
-              <div key={p.exerciseId} className="ex-row">
-                <div><div className="ex-name"><b>{ex.name}</b><ExerciseInfoButton exerciseId={p.exerciseId} name={ex.name} /></div><div className="muted num">{setsReps(p)}{extraRepsNote(p) && <span className="small"> · {extraRepsNote(p)}</span>}</div></div>
-                <div className="r num">
-                  {p.load > 0 ? <Load text={u.fmt(p.load)} size="m" /> : <span className="muted">Bodyweight</span>}
-                  {diff > 0 && <div className="go-text small">+{u.num(diff)}</div>}
+      {!liftDone && !allDone && (
+        <Card className="mt12">
+          <h3>Exercises</h3>
+          <div>
+            {rx.map((p) => {
+              const ex = getExercise(p.exerciseId);
+              const prev = last[p.exerciseId];
+              const diff = prev !== undefined && p.load > 0 ? Math.round((p.load - prev) * 100) / 100 : 0;
+              return (
+                <div key={p.exerciseId} className="ex-row">
+                  <div><div className="ex-name"><b>{ex.name}</b><ExerciseInfoButton exerciseId={p.exerciseId} name={ex.name} /></div><div className="muted num">{setsReps(p)}{extraRepsNote(p) && <span className="small"> · {extraRepsNote(p)}</span>}</div></div>
+                  <div className="r num">
+                    {p.load > 0 ? <Load text={u.fmt(p.load)} size="m" /> : <span className="muted">Bodyweight</span>}
+                    {diff > 0 && <div className="go-text small">+{u.num(diff)}</div>}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
-      </Card>
+              );
+            })}
+          </div>
+        </Card>
+      )}
       <TrimNotice sessionId={session.id} deps={[rx]} />
       <OutgrownHint rx={rx} />
       {backupCard}
-
     </main>
   );
 }

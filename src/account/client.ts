@@ -87,7 +87,7 @@ export const signUp = (email: string, password: string) => guarded('signup', asy
   const { data, error } = await c.auth.signUp({ email: email.trim(), password });
   if (error) return { ok: false, message: authMessage(error, 'signup') };
   // "Confirm email" is meant to be OFF, which returns a session at once. If the project still has it on, say so plainly.
-  if (!data.session) return { ok: false, message: 'Your account was created but needs email confirmation, which this beta doesn\'t support. Tell the beta organiser.' };
+  if (!data.session) return { ok: false, message: 'Your account was created but needs email confirmation, which isn\'t supported yet. Please contact the person who runs LiftCycle.' };
   return ok(data.session);
 });
 

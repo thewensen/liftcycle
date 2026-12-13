@@ -48,7 +48,7 @@ for (const theme of ['light', 'dark'] as const) {
     await onboard(page);
 
     // Today's run was logged and counted as week 1 run 1.
-    await page.getByRole('link', { name: 'Cardio' }).click();
+    await page.getByRole('link', { name: 'Plan', exact: true }).click();
     await btn(page, 'Log a cardio session').click();
     await btn(page.getByRole('dialog'), 'Save session').click();
     await expect(page.getByRole('region', { name: 'Next run' })).toContainText('Week 1 · Run 2');
@@ -59,7 +59,8 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByLabel('Import from FitRPG / Iron Ledger').setInputFiles({ name: 'wed.json', mimeType: 'application/json', buffer: Buffer.from(WED) });
     await page.getByRole('dialog').getByRole('button', { name: /^Import/ }).click();
     await expect(page.getByText(/^Imported/)).toBeVisible();
-    await page.goto('./#/runs');
+    await page.goto('./#/runs'); // the old Cardio route opens Plan at the Cardio section
+    await expect(page).toHaveURL(/#\/plan\/cardio$/);
 
     // One tap links it; today's run moves on.
     const sug = page.getByTestId('link-suggestion');
@@ -68,7 +69,8 @@ for (const theme of ['light', 'dark'] as const) {
     await sug.scrollIntoViewIfNeeded();
     await shot(page, '75-link-suggestion', theme);
 
-    // The picker on a log: change it by hand.
+    // The picker on a log (History is under Progress, Cardio): change it by hand.
+    await page.getByRole('link', { name: 'Cardio history' }).click();
     await page.getByTestId('run-history').getByRole('button').nth(1).click();
     await expect(page.getByTestId('program-run-value')).toHaveText('None');
     await btn(page.getByTestId('program-run-row'), 'Link').click();
@@ -81,6 +83,7 @@ for (const theme of ['light', 'dark'] as const) {
     await shot(page, '76-link-run-sheet', theme, false);
     await page.keyboard.press('Escape');
 
+    await page.getByRole('link', { name: 'Plan', exact: true }).click();
     await btn(sug, 'Link it').click();
     await expect(page.getByText(/^Linked to Week 1 · Run 1/)).toBeVisible();
     await expect(page.getByRole('region', { name: 'Next run' })).toContainText('Week 1 · Run 3');

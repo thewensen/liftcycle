@@ -140,6 +140,18 @@ export const GLOSSARY: [string, string][] = [
   ['Rep', 'One complete lift, for example one squat down and up.'],
   ['Light day', 'When you feel rough, one set fewer and one more rep left in the tank. Progress continues next session.'],
   ['Cycle', 'A block of weeks with a plan that builds, ends with an easy week, then gets reviewed.'],
+  ['Cycle review', 'At the end of a cycle, a short look at your lifting and cardio that sets up the next cycle. You can end a cycle early from Plan settings.'],
+  ['Plan', 'Your cycle, this week on one calendar (lifting and cardio), and a section for each. Plan settings holds goals, days, cardio and rebuild.'],
+  ['Cardio program', 'The run, walk or ride plan that runs beside your lifting, such as Couch-to-5K. It moves on as you log sessions.'],
+  ['Weekly load', 'Effort times minutes for the week, lifting and cardio together. Just for information.'],
+];
+
+/** The four tabs in one line each, for the Help page. */
+export const TABS_HELP: [string, string][] = [
+  ['Today', "What to do today: your lifting session and cardio, in order, with what's next once you're done."],
+  ['Plan', 'Your cycle and the week ahead for lifting and cardio. Plan settings holds goals, priority muscles, training days, time budget, cardio program, equipment and Rebuild plan.'],
+  ['Progress', 'Strength: estimated maxes, sets per muscle and history. Cardio: time, distance and history.'],
+  ['Settings', 'Units, appearance, timers and cues, equipment, backup and data, and your account.'],
 ];
 
 export const MUSCLE_LABEL: Record<MuscleGroup, string> = {

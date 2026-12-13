@@ -58,10 +58,10 @@ export function RebuildSheet({ onClose, onDone }: { onClose: () => void; onDone:
 }
 
 /** "Your settings changed. Rebuild your plan?" */
-export function StalePlanNotice({ onRebuild }: { onRebuild: () => void }) {
+export function StalePlanNotice({ onRebuild, label = 'Rebuild plan' }: { onRebuild: () => void; label?: string }) {
   return (
     <div className="mt12" data-testid="plan-stale">
-      <Notice tone="info" title="Your settings changed. Rebuild your plan?" action={<Button size="sm" onClick={onRebuild}>Rebuild plan</Button>}>
+      <Notice tone="info" title="Your settings changed. Rebuild your plan?" action={<Button size="sm" onClick={onRebuild}>{label}</Button>}>
         Your plan still follows your old settings until you rebuild it.
       </Notice>
     </div>

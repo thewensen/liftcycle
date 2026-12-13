@@ -10,6 +10,7 @@ import { Radar } from './charts/Radar';
 import { VolumeBars, muscleName } from './charts/VolumeBars';
 import { Badge, Button, Card, EmptyState, Notice, Segmented, Sheet, Skeleton, useToast } from './components';
 import { fmtShort, useUnits } from './util';
+import { CardioHistory, useCardioLog } from './runs/CardioLog';
 import { RunProgress } from './runs/RunProgress';
 import { listRuns, nextRun } from '../data/app';
 import type { RunLog, RunProgramRef } from '../engine';
@@ -18,7 +19,7 @@ const SHORT: Record<string, string> = { squat: 'Squat', bench: 'Bench', deadlift
 const DAY = 86400000;
 
 /** Progress (spec 3.6, mockup progress.html). */
-export function Progress({ onGoToday }: { onGoToday: () => void }) {
+export function Progress({ onGoToday, sub }: { onGoToday: () => void; sub?: string }) {
   const u = useUnits();
   const toast = useToast();
   const [lifts, setLifts] = useState<LiftState[] | null>(null);
@@ -32,6 +33,8 @@ export function Progress({ onGoToday }: { onGoToday: () => void }) {
   const [open, setOpen] = useState<LoggedSession | null>(null);
   const [runs, setRuns] = useState<RunLog[]>([]);
   const [nextR, setNextR] = useState<RunProgramRef>({ program: 'c25k', week: 1, run: 1 });
+  const [pick, setPick] = useState<'strength' | 'cardio' | null>(sub === 'cardio' ? 'cardio' : null);
+  const [allHistory, setAllHistory] = useState(false);
 
   async function load() {
     const [l, g, m, p, a] = await Promise.all([db.lifts.toArray(), getAllLogs(db), db.mesocycles.toArray(), getProfile(db), getActiveMeso(db)]);
@@ -39,13 +42,34 @@ export function Progress({ onGoToday }: { onGoToday: () => void }) {
     setRuns(await listRuns(db)); setNextR(await nextRun(db));
   }
   useEffect(() => { load(); }, []);
+  const cardioLog = useCardioLog(runs, nextR, load);
 
   if (!lifts) return <main className="app"><h1>Progress</h1><Skeleton blocks={[48, 220, 260]} /></main>;
-  if (!logs.length && runs.length) {
-    return <main className="app"><h1>Progress</h1><RunProgress runs={runs} next={nextR} /><p className="muted mt16">Your lifting progress appears here once you log a session.</p></main>;
+  // A cardio-only user lands on Cardio; everyone else on Strength. Either can be switched.
+  const track = pick ?? (!logs.length && runs.length ? 'cardio' : 'strength');
+  const switcher = (
+    <div className="mt12"><Segmented label="Track" value={track} onChange={setPick}
+      options={[{ value: 'strength' as const, label: 'Strength' }, { value: 'cardio' as const, label: 'Cardio' }]} /></div>
+  );
+  if (track === 'cardio') {
+    return (
+      <main className="app">
+        <h1>Progress</h1>
+        {switcher}
+        {runs.length > 0 ? <RunProgress runs={runs} next={nextR} /> : (
+          <EmptyState icon={<LineIcon aria-hidden />} title="No cardio logged yet" help="Log a run, walk or ride from the Plan tab and it shows up here."
+            action={<a className="btn primary" href="#/plan/cardio">Go to cardio</a>} />
+        )}
+        <section className="mt24" aria-label="Cardio history">
+          <h3>History</h3>
+          <CardioHistory runs={runs} onOpen={cardioLog.openExisting} />
+        </section>
+        {cardioLog.node}
+      </main>
+    );
   }
   if (!logs.length) {
-    return <main className="app"><h1>Progress</h1><EmptyState icon={<LineIcon aria-hidden />} title="Log your first session to see progress here" action={<Button variant="primary" onClick={onGoToday}>Go to Today</Button>} /></main>;
+    return <main className="app"><h1>Progress</h1>{switcher}<EmptyState icon={<LineIcon aria-hidden />} title="Log your first session to see progress here" action={<Button variant="primary" onClick={onGoToday}>Go to Today</Button>} /></main>;
   }
 
   const trained = lifts.filter((l) => l.e1rmHistory.length > 0 && (getExercise(l.exerciseId).main || (MAIN_LIFTS as readonly string[]).includes(l.exerciseId)));
@@ -94,6 +118,7 @@ export function Progress({ onGoToday }: { onGoToday: () => void }) {
   return (
     <main className="app">
       <h1>Progress</h1>
+      {switcher}
       {kept !== null && <div className="mt8"><Notice tone={kept >= 95 ? 'go' : 'warn'} title={`Strength kept: ${kept}%`}>Compared with the start of this cycle.</Notice></div>}
 
       {trained.length > 0 && cur ? (
@@ -137,8 +162,6 @@ export function Progress({ onGoToday }: { onGoToday: () => void }) {
         <button type="button" className="link" onClick={() => toggle('radar')}>{tables.radar ? 'Show as chart' : 'Show as list'}</button>
       </Card>
 
-      {runs.length > 0 && <RunProgress runs={runs} next={nextR} />}
-
       {prs.length > 0 && (
         <section className="mt24">
           <h3>Best estimated max</h3>
@@ -150,7 +173,7 @@ export function Progress({ onGoToday }: { onGoToday: () => void }) {
 
       <section className="mt24">
         <h3>History</h3>
-        <Card flush className="mt8"><ul className="list">{[...logs].reverse().slice(0, 30).map((l) => {
+        <Card flush className="mt8"><ul className="list">{[...logs].reverse().slice(0, allHistory ? undefined : 10).map((l) => {
           const s = sessionsById.get(l.plannedSessionId);
           return (
             <li key={l.id}><button type="button" className="list-row" onClick={() => setOpen(l)}>
@@ -159,6 +182,7 @@ export function Progress({ onGoToday }: { onGoToday: () => void }) {
             </button></li>
           );
         })}</ul></Card>
+        {logs.length > 10 && <button type="button" className="link" onClick={() => setAllHistory(!allHistory)}>{allHistory ? 'Show fewer' : `Show all ${logs.length}`}</button>}
       </section>
 
       {open && (
