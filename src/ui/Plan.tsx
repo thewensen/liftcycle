@@ -115,12 +115,10 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
 
   return (
     <main className="app">
-      <div className="row between" style={{ alignItems: 'flex-end' }}>
-        <div>
-          <p className="eyebrow">Cycle {meso.index} · {goalBlend(meso.goals)}</p>
-          <h1>Plan</h1>
-        </div>
-        <a className="btn sm" style={{ whiteSpace: "nowrap", flex: "none" }} href={PLAN_SETTINGS_HASH}><Settings2 size={18} aria-hidden />Plan settings</a>
+      <p className="eyebrow">Cycle {meso.index} · {goalBlend(meso.goals)}</p>
+      <div className="row between" style={{ alignItems: 'center', gap: 12 }}>
+        <h1>Plan</h1>
+        <a className="btn sm" style={{ whiteSpace: 'nowrap', flex: 'none' }} href={PLAN_SETTINGS_HASH}><Settings2 size={18} aria-hidden />Plan settings</a>
       </div>
       <Card hero>
         <div style={{ display: 'flex', justifyContent: 'center' }}>
