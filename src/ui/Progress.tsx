@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { usePlanVersion } from './usePlanVersion';
 import { LineChart as LineIcon, Trash2 } from 'lucide-react';
 import { estimate1RM, getExercise, isStalled, MAIN_LIFTS } from '../engine';
 import type { LiftState, LoggedSession, Mesocycle } from '../engine';
@@ -41,7 +42,8 @@ export function Progress({ onGoToday, sub }: { onGoToday: () => void; sub?: stri
     setLifts(l); setLogs(g); setMesos(m); setProfile(p); setActive(a);
     setRuns(await listRuns(db)); setNextR(await nextRun(db));
   }
-  useEffect(() => { load(); }, []);
+  const version = usePlanVersion();
+  useEffect(() => { load(); }, [version]);
   const cardioLog = useCardioLog(runs, nextR, load);
 
   if (!lifts) return <main className="app"><h1>Progress</h1><Skeleton blocks={[48, 220, 260]} /></main>;

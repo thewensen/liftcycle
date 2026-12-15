@@ -21,6 +21,7 @@ import { PLAN_SETTINGS_HASH } from './routes';
 import { TrimNotice } from './TrimNotice';
 import { dayNames, sessionName } from './dayName';
 import { fmtShort, localDay, useUnits } from './util';
+import { usePlanVersion } from './usePlanVersion';
 
 /**
  * Plan tab: the cycle header, the one week calendar (lifting and cardio), then a Lifting section (weeks and sessions)
@@ -52,9 +53,10 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
   const [backfill, setBackfill] = useState(false);
   const offer = useBackfillOffer([logs]);
   const { state: calWeek, reload: reloadCal } = useCardioWeek();
+  const version = usePlanVersion();
 
-  async function load() {
-    setState('loading');
+  async function load(silent = false) {
+    if (!silent) setState('loading');
     try {
       const m = await getActiveMeso(db);
       setMeso(m);
@@ -76,7 +78,7 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
       setState('error');
     }
   }
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(true); }, [version]);
 
   // Landing on #/plan/cardio (the old Cardio route) brings the Cardio section into view.
   useEffect(() => {
@@ -86,7 +88,7 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
 
   if (state === 'loading') return <main className="app"><h1>Plan</h1><Skeleton blocks={[180, 72, 72, 72]} /></main>;
   if (state === 'error') {
-    return <main className="app"><h1>Plan</h1><Notice tone="danger" title="Couldn't load your plan." action={<Button onClick={load}>Try again</Button>}>Your data is safe on this device.</Notice></main>;
+    return <main className="app"><h1>Plan</h1><Notice tone="danger" title="Couldn't load your plan." action={<Button onClick={() => load()}>Try again</Button>}>Your data is safe on this device.</Notice></main>;
   }
   if (!meso) {
     return (
