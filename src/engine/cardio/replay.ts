@@ -23,6 +23,10 @@ export const GAP_STEP_BACK_DAYS = 14;
 /** Run/walk after a pain flag: the run intervals at 75%. */
 export const PAIN_RUNWALK_FACTOR = 0.75;
 export const GAP_STEP_BACK_TWO_DAYS = 28;
+/** Couch to 5K follows the user: a template run time below this share of the last completed level counts as easier. */
+export const TEMPLATE_EASIER_FRACTION = 0.85;
+/** Couch to 5K follows the user: each run interval grows by this many seconds over the last completed level. */
+export const FOLLOW_STEP_SECS = 60;
 /** Logs kept in the state for the 30-day longest run, the weekly average and the pace hint. */
 const RECENT_DAYS = 40;
 
@@ -401,6 +405,34 @@ function entryRunSecs(cycle: CardioCycle): number {
   return secs.length ? Math.min(...secs) : 0;
 }
 
+const longestInterval = (s: RunStructure) => s.blocks.reduce((m, b) => Math.max(m, b.run), 0);
+const fmtRunMins = (secs: number) => { const m = Math.floor(secs / 60); const r = Math.round(secs % 60); return r ? `${m}:${String(r).padStart(2, '0')}` : `${m}`; };
+
+/**
+ * Couch to 5K never prescribes less than the user has done. When the template session is easier than the user's last
+ * program run (completed, no pain, not cut short, within 14 days), the program follows the user: that run's structure with each
+ * run interval +1 minute (walks and rounds kept), or the same structure again when that run felt too hard. The caps still apply after.
+ * Returns null when the template stands.
+ */
+export function followUser(cycle: CardioCycle, state: CardioState, template: RunStructure, today: string): { structure: RunStructure; last: RunStructure; repeat: boolean } | null {
+  const idx = sessionIndex(cycle);
+  const program = state.logs.filter((l) => modalityOf(l) === 'run' && !l.mixed && l.cycleId === cycle.id && idx.get(l.plannedSessionId ?? '')?.type === 'runwalk' && runningSecs(l.structure) > 0);
+  const latest = program[program.length - 1];
+  // A pain-free repeat of a shorter (pain-eased) session goes back to the level that hurt, not the eased one.
+  const before = program[program.length - 2];
+  const last = latest && before && before.pain && latest.plannedSessionId === before.plannedSessionId ? before : latest;
+  if (!last || daysBetween(last.date.slice(0, 10), today) > GAP_STEP_BACK_DAYS) return null;
+  const was = last.structure;
+  if (!(runningSecs(template) < TEMPLATE_EASIER_FRACTION * runningSecs(was) && longestInterval(template) <= longestInterval(was))) return null;
+  const total = totalSecs(was);
+  const dur = Number.isFinite(last.durationSecs) ? last.durationSecs : 0;
+  const complete = !last.pain && !last.stoppedEarly && dur >= COMPLETE_FRACTION * total;
+  const good = last === latest && complete && (typeof last.rpe !== 'number' || !Number.isFinite(last.rpe) || last.rpe <= RUNWALK_RPE);
+  const out = cloneStructure(was);
+  if (good) for (const b of out.blocks) b.run += FOLLOW_STEP_SECS;
+  return { structure: out, last: was, repeat: !good };
+}
+
 function paceHint(state: CardioState): number | null {
   const paces = state.recent.filter((r) => r.paceSecsPerKm !== null && r.type !== 'tempo' && r.type !== 'intervals').slice(-5).map((r) => r.paceSecsPerKm as number).sort((a, b) => a - b);
   if (!paces.length) return null;
@@ -437,9 +469,12 @@ export function prescribeCardio(cycle: CardioCycle, stateIn: CardioState, today:
   let segments: Segment[];
   let step: number | null = null;
   let planned: number | null = null;
+  let followed: ReturnType<typeof followUser> = null;
 
   if (session.type === 'runwalk' && session.structure) {
     structure = cloneStructure(session.structure);
+    followed = followUser(cycle, state, structure, today);
+    if (followed) structure = followed.structure;
     if (state.painHold.runwalk) {
       // Easier while a pain flag holds: run intervals cut by a quarter, walks unchanged.
       structure = fitStructure(structure, Math.floor(runningSecs(structure) * PAIN_RUNWALK_FACTOR));
@@ -500,6 +535,10 @@ export function prescribeCardio(cycle: CardioCycle, stateIn: CardioState, today:
       if (structure) { structure = fitStructure(structure, cap.capSecs); segments = structureSegments(structure); runSecs = runningSecs(structure); }
       else { segments = fitSegments(segments, cap.capSecs); runSecs = segmentsSecs(segments); }
     }
+  }
+
+  if (followed && structure && !rest) {
+    reasons.push(`Following your progress: ${fmtRunMins(longestInterval(structure))}-min runs${followed.repeat ? ' again' : ''} (last week ${fmtRunMins(longestInterval(followed.last))})`);
   }
 
   const targetRpe = structure ? RUNWALK_RPE : sessionTargetRpe(segments);

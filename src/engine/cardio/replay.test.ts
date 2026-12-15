@@ -60,21 +60,19 @@ const cyc = (goal: CardioGoal, modality: CardioModality = 'run', weeks = 8, per 
   generateCardioCycle({ id: 'cy', at: at(START), goal, modality, weeks, sessionsPerWeek: per, baselineWeeklyMins: baseline }).cycle;
 
 describe('Couch to 5K path', () => {
-  it('a user who completes every run follows the C25K table, trimmed only where the 110% cap binds', () => {
+  it('a user who completes every run is never prescribed less than the last run, and the week 1 run is the table', () => {
     const cycle = c25k();
     const { rxs } = simulate(cycle, 70, () => ({ rpe: 5 }));
     expect(rxs).toHaveLength(27);
-    const table = C25K.flatMap((w) => w.runs);
+    expect(rxs[0].rx.structure).toEqual(C25K[0].runs[0]);
     rxs.forEach(({ rx }, i) => {
       expect(rx.sessionId).toBe(cycle.sessions[i].id);
-      if (rx.capped.length) {
-        expect(rx.capped).toEqual(['single-run']);
-        expect(rx.reasons.join(' ')).toMatch(/110% of your longest run/);
-        expect(runningSecs(rx.structure!)).toBeLessThan(runningSecs(table[i]));
-      } else expect(rx.structure).toEqual(table[i]);
+      if (!i) return;
+      const prev = rxs[i - 1].rx.structure!;
+      const longest = (st: typeof prev) => Math.max(...st.blocks.map((b) => b.run));
+      // Never easier than the last run, unless the template's longest interval is already longer (the template takes over).
+      expect(runningSecs(rx.structure!) >= 0.85 * runningSecs(prev) || longest(rx.structure!) > longest(prev)).toBe(true);
     });
-    // The NHS jumps from 20' to 25' (week 6 run 3) and from 25' to 28' (week 8) are over 110%.
-    expect(rxs.filter(({ rx }) => rx.capped.length).map(({ rx }) => rx.sessionId)).toEqual(['cz-w6r3', 'cz-w7r1', 'cz-w8r1']);
   });
 
   it('honours a skip/repeat cursor until a program run is saved after it', () => {
