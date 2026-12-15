@@ -42,9 +42,13 @@ export function ExerciseInfoSheet({ exerciseId, onClose, cancelLabel = 'Close' }
       <p className="muted" data-testid="info-muscles">
         <b>Works:</b> {h.primary.join(', ')}{h.secondary.length > 0 && <> · <span>Helps: {h.secondary.join(', ')}</span></>}
       </p>
-      <CueList title="Set up" items={h.setup} ordered />
-      <CueList title="How to do it" items={h.execution} ordered />
-      <CueList title="Common mistakes" items={h.mistakes} />
+      {h.setup.length === 0 && h.execution.length === 0 ? (
+        <p className="muted mt16" data-testid="no-cues">No cues yet: this is your own exercise.</p>
+      ) : (<>
+        <CueList title="Set up" items={h.setup} ordered />
+        <CueList title="How to do it" items={h.execution} ordered />
+        <CueList title="Common mistakes" items={h.mistakes} />
+      </>)}
       <p className="muted small mt16">General guidance, not personal coaching. Start light and stop if something hurts.</p>
     </Sheet>
   );

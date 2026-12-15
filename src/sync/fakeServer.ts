@@ -1,11 +1,11 @@
 // In-memory stand-in for the Supabase `records` table and `push_records()`, implementing the same rules as
-// supabase/migrations (0001_init.sql, 0002_cardio_cycle_kind.sql). For tests only; the app never imports it.
+// supabase/migrations (0001_init.sql, 0002_cardio_cycle_kind.sql, 0003_custom_exercise_location_kinds.sql). For tests only; the app never imports it.
 import { jsonCopy } from './canon';
 import { TransportError } from './transport';
 import type { PulledRow, PushRow, Rejection, SyncTransport } from './transport';
 
 /** The SQL `records.kind` check. */
-export const SERVER_KINDS = ['profile', 'settings', 'mesocycle', 'log', 'lift', 'review', 'run', 'cardio_cycle'];
+export const SERVER_KINDS = ['profile', 'settings', 'mesocycle', 'log', 'lift', 'review', 'run', 'cardio_cycle', 'custom_exercise', 'location'];
 const FUTURE_MS = 10 * 60 * 1000;
 const MAX_DATA_BYTES = 262144;
 

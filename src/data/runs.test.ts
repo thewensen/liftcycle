@@ -4,7 +4,7 @@ import Dexie from 'dexie';
 import backupV4 from './fixtures/backup-v4.json?raw';
 import backupV5 from './fixtures/backup-v5.json?raw';
 import { LiftCycleDB, readSnapshot, RUN_DRAFT_KEY, setMeta, getMeta, writeSnapshot } from './db';
-import { BackupError, mergeSnapshots, parseBackup, replayLiftStates, runsToCsv, toBackup } from './backup';
+import { BackupError, mergeSnapshots, parseBackup, replayLiftStates, runsToCsv, SCHEMA_VERSION, toBackup } from './backup';
 import type { Snapshot } from './backup';
 import {
   clearRunDraft, completeSession, deleteRun, draftReview, getActiveMeso, getAllLogs, getLogs, getRunDraft, listRuns, nextPlannedSession, nextRun, onboard,
@@ -127,7 +127,7 @@ describe('runs in backups', () => {
     await saveRun(db, run('sat', '2026-12-12T06:30:00.000Z', { planned: { program: 'c25k', week: 1, run: 2 }, distanceKm: undefined }), day(5));
     const snap = await readSnapshot(db);
     const parsed = parseBackup(JSON.stringify(toBackup(snap, day(6))));
-    expect(parsed.schemaVersion).toBe(6);
+    expect(parsed.schemaVersion).toBe(SCHEMA_VERSION);
     const other = freshDb();
     await writeSnapshot(other, parsed);
     expect(await readSnapshot(other)).toEqual(snap);
@@ -177,7 +177,7 @@ describe('runs in backups', () => {
 describe('migration to schema v5 (runs)', () => {
   it('a v4 backup parses with no runs and imports without touching existing runs on merge', async () => {
     const file = parseBackup(backupV4);
-    expect(file.schemaVersion).toBe(6);
+    expect(file.schemaVersion).toBe(SCHEMA_VERSION);
     expect(file.runs).toEqual([]);
     const db = freshDb();
     await saveRun(db, run('mine', day(1)), day(1));
@@ -191,7 +191,7 @@ describe('migration to schema v5 (runs)', () => {
     const file = parseBackup(backupV5);
     // v5 -> v6 only adds the Couch-to-5K cycle and links the program run to it (details in cardio.test.ts).
     const unlinked = file.runs!.map(({ cycleId: _c, plannedSessionId: _p, ...r }) => r);
-    expect({ ...file, schemaVersion: 5, cardioCycles: undefined, runs: unlinked }).toEqual({ ...JSON.parse(backupV5), cardioCycles: undefined });
+    expect({ ...file, schemaVersion: 5, cardioCycles: undefined, runs: unlinked, customExercises: undefined, locations: undefined }).toEqual({ ...JSON.parse(backupV5), cardioCycles: undefined });
     expect(file.cardioCycles!.map((c) => c.id)).toEqual(['c25k-legacy']);
     const db = freshDb();
     await writeSnapshot(db, file);
@@ -215,7 +215,7 @@ describe('migration to schema v5 (runs)', () => {
     old.close();
     const db = new LiftCycleDB(name);
     const snap = await readSnapshot(db);
-    expect(db.verno).toBe(6);
+    expect(db.verno).toBe(SCHEMA_VERSION);
     expect(snap.runs).toEqual([]);
     expect(snap.profile).toEqual(v4.profile);
     expect(snap.logs).toHaveLength(v4.logs.length);

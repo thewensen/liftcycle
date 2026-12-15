@@ -1,6 +1,7 @@
 import { blendParams, weaknessWeight } from './goals';
-import { ALL_GROUPS, getExercise, PAIRS } from './exercises';
+import { ALL_GROUPS, getExercise, hasExercise, PAIRS } from './exercises';
 import { isStalled } from './progression';
+import { isAdhocId } from './types';
 import type { Goals, LiftState, LoggedSession, Mesocycle, MuscleGroup, Weakness, WeaknessType } from './types';
 
 /** Practitioner reference bands (thin evidence; plan 2.6b). */
@@ -25,6 +26,7 @@ export function weeklyVolume(meso: Mesocycle, logs: LoggedSession[]): Record<Mus
     for (const set of log.sets) {
       if (set.warmup) continue;
       if (set.rir !== undefined && set.rir > 4) continue;
+      if (!hasExercise(set.exerciseId)) continue;
       for (const m of getExercise(set.exerciseId).muscles) if (m.group in totals) totals[m.group] += m.weight; // core is not tracked
     }
   }
@@ -69,7 +71,7 @@ export function detectWeaknesses(input: DetectInput): Weakness[] {
 
   // Adherence
   const planned = meso.sessions.length;
-  const done = new Set(logs.map((l) => l.plannedSessionId)).size;
+  const done = new Set(logs.map((l) => l.plannedSessionId).filter((id) => !isAdhocId(id))).size; // Quick workouts are not planned sessions
   const adherence = planned ? done / planned : 1;
   if (adherence < 0.8) {
     add('adherence', 'sessions', 1 - adherence, 0.9, `Completed ${done} of ${planned} planned sessions`);
@@ -119,6 +121,7 @@ export function detectWeaknesses(input: DetectInput): Weakness[] {
 
   // Stalls
   for (const s of liftStates) {
+    if (!hasExercise(s.exerciseId)) continue; // a custom exercise whose record has not arrived yet
     const ex = getExercise(s.exerciseId);
     const scheme = ex.main ? (s.track === 'novice' ? 'lp' : 'dup') : 'dp';
     if (isStalled(s, scheme)) {
@@ -130,7 +133,7 @@ export function detectWeaknesses(input: DetectInput): Weakness[] {
   if (goals.fat > 0) {
     for (const [id, start] of Object.entries(meso.startE1rm)) {
       const end = byId.get(id)?.e1rm;
-      if (!end || !start) continue;
+      if (!end || !start || !hasExercise(id)) continue;
       const drop = (start - end) / start;
       if (drop > 0.05) {
         add('retention', id, drop * 5, 0.6, `${getExercise(id).name} e1RM fell ${(drop * 100).toFixed(0)}% this cycle`);

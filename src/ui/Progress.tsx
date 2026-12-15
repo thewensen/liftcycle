@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { usePlanVersion } from './usePlanVersion';
 import { LineChart as LineIcon, Trash2 } from 'lucide-react';
-import { estimate1RM, getExercise, isStalled, MAIN_LIFTS } from '../engine';
+import { estimate1RM, getExercise, isMainLift, isStalled, MAIN_LIFTS } from '../engine';
 import type { LiftState, LoggedSession, Mesocycle } from '../engine';
-import { bestE1rm, deleteLog, getActiveMeso, getAllLogs, getProfile, restoreLog, setsTarget, weeklySetsByMuscle } from '../data/app';
+import { bestE1rm, exerciseName, deleteLog, getActiveMeso, getAllLogs, getProfile, restoreLog, setsTarget, weeklySetsByMuscle } from '../data/app';
 import type { StoredProfile } from '../data/backup';
 import { db } from '../data/instance';
 import { LineChart } from './charts/LineChart';
@@ -74,7 +74,7 @@ export function Progress({ onGoToday, sub }: { onGoToday: () => void; sub?: stri
     return <main className="app"><h1>Progress</h1>{switcher}<EmptyState icon={<LineIcon aria-hidden />} title="Log your first session to see progress here" action={<Button variant="primary" onClick={onGoToday}>Go to Today</Button>} /></main>;
   }
 
-  const trained = lifts.filter((l) => l.e1rmHistory.length > 0 && (getExercise(l.exerciseId).main || (MAIN_LIFTS as readonly string[]).includes(l.exerciseId)));
+  const trained = lifts.filter((l) => l.e1rmHistory.length > 0 && (isMainLift(l.exerciseId) || (MAIN_LIFTS as readonly string[]).includes(l.exerciseId)));
   const cur = trained.find((l) => l.exerciseId === lift) ?? trained[0];
   const toggle = (k: string) => setTables({ ...tables, [k]: !tables[k] });
 
@@ -179,7 +179,7 @@ export function Progress({ onGoToday, sub }: { onGoToday: () => void; sub?: stri
           const s = sessionsById.get(l.plannedSessionId);
           return (
             <li key={l.id}><button type="button" className="list-row" onClick={() => setOpen(l)}>
-              <span className="grow">{fmtShort(l.date)}{s ? ` · Week ${s.week} day ${s.day}` : ''}</span>
+              <span className="grow">{fmtShort(l.date)}{s ? ` · Week ${s.week} day ${s.day}` : l.adhoc ? ' · Quick workout' : ''}</span>
               <span className="val num">{l.sets.filter((s) => !s.warmup).length} sets</span>
             </button></li>
           );
@@ -191,7 +191,7 @@ export function Progress({ onGoToday, sub }: { onGoToday: () => void; sub?: stri
         <Sheet title={`Session ${fmtShort(open.date)}`} onClose={() => setOpen(null)}
           actions={<Button variant="danger-soft" block icon={<Trash2 size={20} aria-hidden />} onClick={() => remove(open)}>Delete session</Button>}>
           <ul className="list">{open.sets.map((s, i) => (
-            <li key={i} className="row between num" style={{ minHeight: 40, ...(s.warmup ? { opacity: 0.75 } : {}) }}><span>{s.warmup ? 'Warm-up: ' : ''}{getExercise(s.exerciseId).name}</span><span className="muted">{s.load > 0 ? `${u.fmt(s.load)} × ${s.reps}` : `${s.reps} reps`}{s.rir !== undefined ? ` · ${s.rir} left` : ''}</span></li>
+            <li key={i} className="row between num" style={{ minHeight: 40, ...(s.warmup ? { opacity: 0.75 } : {}) }}><span>{s.warmup ? 'Warm-up: ' : ''}{exerciseName(s.exerciseId)}</span><span className="muted">{s.load > 0 ? `${u.fmt(s.load)} × ${s.reps}` : `${s.reps} reps`}{s.rir !== undefined ? ` · ${s.rir} left` : ''}</span></li>
           ))}</ul>
         </Sheet>
       )}

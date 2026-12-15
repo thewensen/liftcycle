@@ -1,4 +1,4 @@
-import { ACCESSORY_FOR, getExercise, MAIN_LIFTS } from './exercises';
+import { ACCESSORY_FOR, getExercise, hasExercise, isMainLift, MAIN_LIFTS } from './exercises';
 import { buildDays, EMPTY_ADJUSTMENTS, generateMesocycle, nextBlockPhase, weeklySets } from './cycle';
 import { canDo, DEFAULT_EQUIPMENT } from './equipment';
 import type { Adjustments, CycleChange, EquipmentProfile, Goals, LiftState, Mesocycle, MuscleGroup, Track, Weakness } from './types';
@@ -41,13 +41,13 @@ function cloneAdj(a: Adjustments): Adjustments {
 
 function liftTracks(states: LiftState[]): Record<string, Track> {
   const out: Record<string, Track> = {};
-  for (const s of states) if ((MAIN_LIFTS as readonly string[]).includes(s.exerciseId) || getExercise(s.exerciseId).main) out[s.exerciseId] = s.track;
+  for (const s of states) if ((MAIN_LIFTS as readonly string[]).includes(s.exerciseId) || isMainLift(s.exerciseId)) out[s.exerciseId] = s.track;
   return out;
 }
 
 /** Exercise in the program that most directly trains a group (primary mover, accessory preferred). */
 function directExercise(days: string[][], group: MuscleGroup): string | null {
-  const ids = [...new Set(days.flat())];
+  const ids = [...new Set(days.flat())].filter(hasExercise);
   const hits = ids.filter((id) => getExercise(id).muscles.some((m) => m.group === group && m.weight >= 1));
   return hits.find((id) => !getExercise(id).main) ?? hits[0] ?? null;
 }
@@ -64,12 +64,12 @@ export function planNextCycle(input: NextCycleInput): NextCycleResult {
   const tracks = liftTracks(liftStates);
   const painGroups = new Set<MuscleGroup>();
   for (const s of liftStates) {
-    if (s.painFlag) for (const m of getExercise(s.exerciseId).muscles) if (m.weight >= 1) painGroups.add(m.group);
+    if (s.painFlag && hasExercise(s.exerciseId)) for (const m of getExercise(s.exerciseId).muscles) if (m.weight >= 1) painGroups.add(m.group);
   }
 
   // Graduations during the cycle
   for (const s of liftStates) {
-    if (s.graduatedAt && s.graduatedAt >= prev.createdAt) {
+    if (s.graduatedAt && s.graduatedAt >= prev.createdAt && hasExercise(s.exerciseId)) {
       changes.push({ kind: 'graduate', target: s.exerciseId, detail: `${getExercise(s.exerciseId).name} moves to the main model`, reason: 'Linear progression has slowed' });
     }
   }

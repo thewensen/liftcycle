@@ -11,6 +11,9 @@ import { db } from '../../data/instance';
 import { Badge, Button, Card, ExerciseInfoButton, ExerciseInfoSheet, Notice, OutgrownHint, Sheet, Stepper, useToast } from '../components';
 import { aimOf, explain, extraRepsNote, goUpHint, repsText, setsReps } from '../copy';
 import { uid, useUnits } from '../util';
+
+/** Muscles an exercise works most (for the Quick workout summary). */
+const muscleOf = (id: string): MuscleGroup[] => getExercise(id).muscles.filter((m) => m.weight >= 1 && m.group !== 'core').map((m) => m.group);
 import { Dock } from './Dock';
 import type { DockValue } from './Dock';
 import { entriesFor, exerciseDone, reorderDraft, rootOf, warmupSetsToLog, withGeneralTick, withRampState, withSwap } from './draft';
@@ -56,7 +59,7 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
   // Load context once.
   useEffect(() => {
     (async () => {
-      setEq(await loadEquipment(db));
+      setEq(initial.equipment ?? await loadEquipment(db));
       setLoggedIds(new Set((await getAllLogs(db)).flatMap((l) => l.sets.filter((x) => !x.warmup).map((x) => x.exerciseId))));
       const p = await getProfile(db);
       if (p) setCtx({ novice: initialTrack(p.experienceMonths) === 'novice', weeksInApp: weeksSince(p.createdAt, new Date().toISOString()), priorities: p.priorities });
@@ -179,7 +182,7 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
     const fromId = p.exerciseId;
     const planned = draft.session.exercises.find((x) => x.exerciseId === fromId) ?? { ...p, reasons: [] };
     const now = new Date().toISOString();
-    const next = await prescribeSwap(db, planned, toId, { deload: draft.session.deload, lightDay: draft.lightDay, now, session: draft.session });
+    const next = await prescribeSwap(db, planned, toId, { deload: draft.session.deload, lightDay: draft.lightDay, now, session: draft.session, equipment: draft.equipment });
     // Future sessions hold fromId (after a cycle swap) or the root (after a today-only swap); both become toId.
     if (scope === 'cycle') await swapForCycle(db, fromId, toId, now, rootOf(draft, fromId), { anyway });
     update((d) => reorderDraft({
@@ -202,7 +205,7 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
     setSheet(null);
     const id = p.exerciseId;
     const planned = draft.session.exercises.find((x) => x.exerciseId === id) ?? { ...p, reasons: [] };
-    const next = await prescribeExercise(db, planned, { deload: draft.session.deload, lightDay: draft.lightDay, now });
+    const next = await prescribeExercise(db, planned, { deload: draft.session.deload, lightDay: draft.lightDay, now, equipment: draft.equipment });
     update((d) => ({
       ...d,
       prescriptions: d.prescriptions.map((x) => (x.exerciseId === id ? next : x)),
@@ -240,7 +243,8 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
     try {
       const previous = await getAllLogs(db);
       const now = new Date().toISOString();
-      const res = await finishDraft(db, draft, { id: uid(), sets: logged, now });
+      const logId = uid();
+      const res = await finishDraft(db, draft, { id: logId, sets: logged, now });
       if (!res.ok) { setSaving(false); setSheet({ kind: 'stale', message: res.message }); return; }
       const below = draft.prescriptions.flatMap((x) => {
         const es = draft.entries.filter((e) => e.exerciseId === x.exerciseId);
@@ -256,6 +260,7 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
         minutes: Math.max(1, Math.round((Date.parse(now) - Date.parse(draft.startedAt)) / 60000)),
         sets: sets.length, planned: draft.entries.length, prs: findPRs(previous, logged), below, next: res.steps,
         lightDay: !!draft.lightDay, deload: draft.session.deload,
+        ...(draft.adhoc ? { adhoc: { logId, counts: draft.adhoc.counts, at: now, muscles: [...new Set(logged.filter((x) => !x.warmup).flatMap((x) => muscleOf(x.exerciseId)))] } } : {}),
       });
     } catch {
       setSaving(false);
@@ -281,7 +286,7 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
         <div className="hdr">
           <button type="button" className="btn icon" aria-label="Pause and leave" onClick={onPause}><ArrowLeft aria-hidden /></button>
           <div className="grow hdr-title">
-            <p className="eyebrow num nowrap">Wk {draft.session.week} · Day {draft.session.day}</p>
+            <p className="eyebrow num nowrap">{draft.adhoc ? `Quick workout · ${draft.adhoc.locationName ?? 'Usual gym'}` : `Wk ${draft.session.week} · Day ${draft.session.day}`}</p>
             <p className="muted small num nowrap">{elapsed} min</p>
           </div>
           {draft.lightDay && <Badge tone="light" icon={<Feather size={16} aria-hidden />}>Light day</Badge>}
@@ -449,7 +454,7 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
       )}
       {sheet?.kind === 'swap' && eq && (
         <SwapSheet planned={draft.session.exercises.find((x) => x.exerciseId === p.exerciseId) ?? { ...p, reasons: [] }} eq={eq} session={draft.session}
-          root={rootOf(draft, p.exerciseId)} exclude={exclude} opts={{ deload: draft.session.deload, lightDay: draft.lightDay }}
+          root={rootOf(draft, p.exerciseId)} exclude={exclude} opts={{ deload: draft.session.deload, lightDay: draft.lightDay }} todayOnly={!!draft.adhoc}
           onPick={swap} onEquipment={setEq} onClose={() => setSheet(null)} />
       )}
       {sheet?.kind === 'finish' && (

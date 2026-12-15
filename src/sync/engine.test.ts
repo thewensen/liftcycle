@@ -563,7 +563,7 @@ describe('schema versions', () => {
   it('reads rows written by an older version and pushes them back upgraded', async () => {
     const { server, dev } = world();
     const v3 = JSON.parse(backupV3);
-    const rows = toRecords({ snapshot: { profile: v3.profile, mesocycles: v3.mesocycles, logs: v3.logs, lifts: v3.lifts, reviews: [], runs: [], cardioCycles: [] }, settings: null })
+    const rows = toRecords({ snapshot: { profile: v3.profile, mesocycles: v3.mesocycles, logs: v3.logs, lifts: v3.lifts, reviews: [], runs: [], cardioCycles: [], customExercises: [], locations: [] }, settings: null })
       .map((r) => ({ kind: r.kind, id: r.id, data: jsonCopy(r.data), deleted: false, updated_at: r.updatedAt!, v: 3 }));
     expect(server.push(U, rows)).toEqual([]);
     const b = dev('B');

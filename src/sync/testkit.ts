@@ -59,5 +59,7 @@ export async function syncedView(store: LocalStore): Promise<string> {
     reviews: by(s.reviews, (x) => x.id),
     runs: by(s.runs, (x) => x.id),
     cardioCycles: by(s.cardioCycles, (x) => x.id),
+    customExercises: by(s.customExercises, (x) => x.id),
+    locations: by(s.locations, (x) => x.id),
   });
 }

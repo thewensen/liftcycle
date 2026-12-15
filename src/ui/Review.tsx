@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Check } from 'lucide-react';
-import { getExercise, runStats } from '../engine';
+import { getExercise, isAdhocId, isMainLift, runStats } from '../engine';
 import type { CycleChange, Goals, LiftState, LoggedSession, MuscleGroup, RunLog, Weakness } from '../engine';
 import { acceptReview, draftReview, getLogs, getProfile, listRuns, setsTarget, weeklySetsByMuscle } from '../data/app';
 import type { ReviewDraft } from '../data/app';
 import { db } from '../data/instance';
 import { VolumeBars, muscleName } from './charts/VolumeBars';
-import { Badge, Button, Card, Notice } from './components';
+import { Badge, Button, Card, Notice, Segmented } from './components';
 import { MODEL_PLAIN, goalBlend } from './copy';
 import { minsText } from './runs/RunForms';
 import { localDay, uid, useUnits } from './util';
@@ -40,15 +40,16 @@ export function Review({ onDone, onCancel }: { onDone: () => void; onCancel: () 
   const [lifts, setLifts] = useState<LiftState[]>([]);
   const [runs, setRuns] = useState<RunLog[]>([]);
   const [nextId] = useState(uid);
+  const [appBuilt, setAppBuilt] = useState(false);
   const [state, setState] = useState<'loading' | 'ready' | 'error' | 'saving' | 'done'>('loading');
 
   useEffect(() => { getProfile(db).then((p) => { if (p) { setGoals(p.goals); setOrigGoals(p.goals); } }); db.lifts.toArray().then(setLifts); listRuns(db).then(setRuns).catch(() => setRuns([])); }, []);
   useEffect(() => {
     if (!goals) return;
-    draftReview(db, { goals, now: new Date().toISOString(), nextId, skip })
+    draftReview(db, { goals, now: new Date().toISOString(), nextId, skip, appBuilt })
       .then(async (d) => { setDraft(d); if (d) setLogs(await getLogs(db, d.prev.id)); setState('ready'); })
       .catch(() => setState('error'));
-  }, [goals, nextId, skip]);
+  }, [goals, nextId, skip, appBuilt]);
 
   if (state === 'error') return <main className="app"><h1>Cycle review</h1><Notice tone="danger" title="Couldn't review your cycle." action={<Button onClick={() => setSkip([...skip])}>Try again</Button>}>Nothing was changed.</Notice></main>;
   if (!draft || !goals) return <main className="app"><h1>Reviewing your cycle…</h1></main>;
@@ -73,11 +74,11 @@ export function Review({ onDone, onCancel }: { onDone: () => void; onCancel: () 
   }
 
   const planned = draft.prev.sessions.length;
-  const done = new Set(logs.map((l) => l.plannedSessionId)).size;
+  const done = new Set(logs.map((l) => l.plannedSessionId).filter((id) => !isAdhocId(id))).size;
   const from = draft.prev.createdAt;
   const span = logs.length ? logs[logs.length - 1].date : new Date().toISOString();
   const vol = weeklySetsByMuscle(logs, from, new Date(Math.max(Date.parse(span) + 86400000, Date.parse(from) + 7 * 86400000)).toISOString());
-  const mainLifts = lifts.filter((l) => getExercise(l.exerciseId).main && l.e1rm);
+  const mainLifts = lifts.filter((l) => isMainLift(l.exerciseId) && l.e1rm);
   const toggleable = (c: CycleChange) => draft.weaknesses.some((w) => w.evidence === c.reason);
   const skippedChanges = skip.map((ev) => draft.weaknesses.find((w) => w.evidence === ev)).filter(Boolean) as Weakness[];
   const cardio = runs.filter((r) => r.date >= from);
@@ -183,11 +184,19 @@ export function Review({ onDone, onCancel }: { onDone: () => void; onCancel: () 
       {step === 3 && (
         <section className="stack">
           <h1>Start cycle {draft.next.index}</h1>
+          {draft.notice && <Notice tone="warn" title="Using the app's plan">{draft.notice}</Notice>}
           <Card className="stack">
             <p><b>{MODEL_PLAIN[draft.next.model]}</b></p>
             <p className="muted">{draft.next.weeks} weeks · {goalBlend(draft.next.goals)}</p>
             <ul className="list">{draft.changes.map((c, i) => <li key={i} className="row" style={{ minHeight: 40 }}><Check size={18} color="var(--go)" aria-hidden />{c.detail}</li>)}</ul>
           </Card>
+          {draft.prev.authoring === 'custom' && (
+            <Card className="stack mt12" data-testid="next-plan-type">
+              <h3>Next cycle's plan</h3>
+              <Segmented label="Next cycle's plan" value={appBuilt ? 'app' : 'custom'} onChange={(v) => setAppBuilt(v === 'app')}
+                options={[{ value: 'custom', label: 'Keep my custom plan' }, { value: 'app', label: 'Let the app build it' }]} />
+            </Card>
+          )}
         </section>
       )}
 

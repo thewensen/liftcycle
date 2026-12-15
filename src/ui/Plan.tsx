@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CalendarX, Dumbbell, Feather, Info, Replace, Settings2, Sparkles, Timer } from 'lucide-react';
-import { getExercise } from '../engine';
+import { getExercise, isMainLift } from '../engine';
 import type { EquipmentProfile, LiftState, LoggedSession, Mesocycle, Prescription } from '../engine';
 import { equipmentSwaps, isPlanStale, getActiveMeso, getLogs, lastLoads, loadEquipment, nextPlannedSession, prescribeCycle, restoreEquipmentSwap, swapForCycle } from '../data/app';
 import type { EquipmentSwap } from '../data/app';
@@ -16,6 +16,7 @@ import { useCardioWeek, WeekCalendarCard } from './runs/WeekCalendar';
 import type { RunDraft } from '../data/app';
 import type { Settings as AppSettings } from '../data/db';
 import { PlanSettings } from './PlanSettings';
+import { CustomPlanBuilder } from './custom/CustomPlanBuilder';
 import { PLAN_SETTINGS_HASH } from './routes';
 import { TrimNotice } from './TrimNotice';
 import { dayNames, sessionName } from './dayName';
@@ -29,6 +30,7 @@ import { usePlanVersion } from './usePlanVersion';
 export function Plan({ settings, sub, focus, onChanged, onReview, onOpenRun }: {
   settings: AppSettings; sub?: string; focus?: string; onChanged: () => void; onReview: () => void; onOpenRun: (d: RunDraft) => void;
 }) {
+  if (sub === 'custom') return <CustomPlanBuilder onBack={() => { location.hash = PLAN_SETTINGS_HASH; }} onSaved={() => { onChanged(); location.hash = '#/plan'; }} />;
   if (sub === 'settings') return <PlanSettings settings={settings} onChanged={onChanged} onReview={onReview} onBack={() => { location.hash = '#/plan'; }} />;
   return <PlanMain focus={focus} onReview={onReview} onOpenRun={onOpenRun} />;
 }
@@ -106,7 +108,7 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
   const w = week ?? nowWeek;
   const weekSessions = meso.sessions.filter((s) => s.week === w);
   const deloadWeek = meso.sessions.find((s) => s.deload)?.week;
-  const calibrating = Object.values(lifts).some((l) => getExercise(l.exerciseId).main && l.e1rm === null);
+  const calibrating = Object.values(lifts).some((l) => isMainLift(l.exerciseId) && l.e1rm === null);
   const peakWeek = meso.model === 'dup' ? (deloadWeek ? deloadWeek - 1 : meso.weeks) : null;
   const weeks = Array.from({ length: meso.weeks }, (_, i) => i + 1);
   const detailLift = detail ? lifts[detail] : undefined;
@@ -206,8 +208,9 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
             const sx = rx[s.id] ?? [];
             const future = s.week > nowWeek;
             return (
-              <details key={s.id} className="card day" open={isNext} style={{ padding: 0 }}>
-                <summary>
+              <div key={s.id} className="day-wrap" style={{ position: 'relative' }}>
+              <details className="card day" open={isNext} style={{ padding: 0 }}>
+                <summary style={{ paddingRight: 56 }}>
                   <span className={`dot${isDone ? ' ok' : isNext ? ' next' : ''}`} aria-hidden>{isDone ? '✓' : s.day}</span>
                   <div className="grow">
                     <b>Day {s.day} · {sessionName(s)}</b>
@@ -219,15 +222,6 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
                       </div>
                     )}
                   </div>
-                  {(s.why || !!s.lowVolume?.length || s.overTime) && (
-                    <span onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}>
-                      <InfoButton about={`Day ${s.day}`} title={DAY_INFO_TITLE(s.day, sessionName(s).toLowerCase())} testId="session-why" rows={[
-                        ...(s.why ? [{ label: 'Why this day', text: s.why }] : []),
-                        ...(s.lowVolume?.length ? [{ label: 'Trimmed for time', text: `${s.lowVolume.join(', ')} under 8 sets this week.` }] : []),
-                        ...(s.overTime ? [{ label: 'Longer than planned', text: `About ${s.minutes} min, longer than your session length even after trimming.` }] : []),
-                      ]} />
-                    </span>
-                  )}
                 </summary>
                 {sx.map((p) => {
                   const prev = last[p.exerciseId];
@@ -244,6 +238,16 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
                   );
                 })}
               </details>
+                {(s.why || !!s.lowVolume?.length || s.overTime) && (
+                  <span style={{ position: 'absolute', top: 8, right: 8 }}>
+                      <InfoButton about={`Day ${s.day}`} title={DAY_INFO_TITLE(s.day, sessionName(s).toLowerCase())} testId="session-why" rows={[
+                        ...(s.why ? [{ label: 'Why this day', text: s.why }] : []),
+                        ...(s.lowVolume?.length ? [{ label: 'Trimmed for time', text: `${s.lowVolume.join(', ')} under 8 sets this week.` }] : []),
+                        ...(s.overTime ? [{ label: 'Longer than planned', text: `About ${s.minutes} min, longer than your session length even after trimming.` }] : []),
+                      ]} />
+                  </span>
+                )}
+              </div>
             );
           })}
         </div>

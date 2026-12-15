@@ -5,12 +5,13 @@
 // cycles, `exerciseId` for lift states, and the fixed ids `profile` and `settings`.
 import { APP_ID, parseBackup, SCHEMA_VERSION } from '../data/backup';
 import type { Review, Snapshot, StoredProfile } from '../data/backup';
-import type { CardioCycle, LiftState, LoggedSession, Mesocycle, RunLog } from '../engine';
+import { dropBadPending, dropBadTemplate } from '../engine';
+import type { CardioCycle, CustomExercise, SavedLocation, LiftState, LoggedSession, Mesocycle, RunLog } from '../engine';
 import { hashOf } from './canon';
 import type { PulledRow } from './transport';
 
-/** Kinds allowed by the `records.kind` check (0001_init.sql plus 0002_cardio_cycle_kind.sql). */
-export const SYNC_KINDS = ['profile', 'settings', 'mesocycle', 'log', 'lift', 'review', 'run', 'cardio_cycle'] as const;
+/** Kinds allowed by the `records.kind` check (0001_init.sql, 0002_cardio_cycle_kind.sql, 0003_custom_exercise_location_kinds.sql). */
+export const SYNC_KINDS = ['profile', 'settings', 'mesocycle', 'log', 'lift', 'review', 'run', 'cardio_cycle', 'custom_exercise', 'location'] as const;
 export type SyncKind = (typeof SYNC_KINDS)[number];
 export const isSyncKind = (k: unknown): k is SyncKind => (SYNC_KINDS as readonly unknown[]).includes(k);
 
@@ -89,7 +90,7 @@ export function makeRecord(kind: SyncKind, data: Json): SyncRecord {
 }
 
 const TABLE_KINDS = [
-  ['mesocycle', 'mesocycles'], ['log', 'logs'], ['lift', 'lifts'], ['review', 'reviews'], ['run', 'runs'], ['cardio_cycle', 'cardioCycles'],
+  ['mesocycle', 'mesocycles'], ['log', 'logs'], ['lift', 'lifts'], ['review', 'reviews'], ['run', 'runs'], ['cardio_cycle', 'cardioCycles'], ['custom_exercise', 'customExercises'], ['location', 'locations'],
 ] as const satisfies readonly (readonly [SyncKind, keyof Snapshot])[];
 
 /** Local data as records, one per syncable record. */
@@ -103,7 +104,7 @@ export function toRecords(d: LocalData): SyncRecord[] {
   return out;
 }
 
-export const emptySnapshot = (): Required<Snapshot> => ({ profile: null, mesocycles: [], logs: [], lifts: [], reviews: [], runs: [], cardioCycles: [] });
+export const emptySnapshot = (): Required<Snapshot> => ({ profile: null, mesocycles: [], logs: [], lifts: [], reviews: [], runs: [], cardioCycles: [], customExercises: [], locations: [] });
 
 /**
  * Records back to local data. Settings get this device's own device-local fields back (`device`). The
@@ -122,6 +123,8 @@ export function fromRecords(recs: readonly { kind: SyncKind; data: Json }[], dev
       case 'review': snapshot.reviews.push(r.data as unknown as Review); break;
       case 'run': snapshot.runs.push(r.data as unknown as RunLog); break;
       case 'cardio_cycle': snapshot.cardioCycles.push(r.data as unknown as CardioCycle); break;
+      case 'custom_exercise': snapshot.customExercises.push(r.data as unknown as CustomExercise); break;
+      case 'location': snapshot.locations.push(r.data as unknown as SavedLocation); break;
     }
   }
   return { snapshot, settings };
@@ -162,6 +165,8 @@ function hasShape(kind: SyncKind, d: Json): boolean {
     case 'log': return arr(d.sets) && str(d.date) && str(d.mesoId) && str(d.plannedSessionId);
     case 'lift': return str(d.track);
     case 'run': return str(d.date) && !!d.structure && typeof d.structure === 'object';
+    case 'custom_exercise': return str(d.name) && str(d.primary) && arr(d.equipment);
+    case 'location': return str(d.name) && !!d.equipment && typeof d.equipment === 'object';
     default: return true;
   }
 }
@@ -185,8 +190,9 @@ export function decodeRow(r: PulledRow): DecodeResult {
   if (!hasShape(r.kind, data)) return bad('bad shape');
   // The row's updated_at passed the server's future-time check; a later time inside `data` did not, so it
   // must not decide newest-wins on other devices.
+  const clean = r.kind === 'mesocycle' ? dropBadTemplate(data) : r.kind === 'profile' ? dropBadPending(data) : data;
   const fixed = hasOwnTime(r.kind) && isoOf(data.updatedAt) !== null && Date.parse(data.updatedAt as string) > Date.parse(updatedAt) + 5 * 60_000
-    ? { ...data, updatedAt } : data;
+    ? { ...clean, updatedAt } : clean;
   return { ok: true, row: { kind: r.kind, id: r.id, key: keyOf(r.kind, r.id), deleted, data: fixed, updatedAt, v: r.v, seq: r.seq, hash: trackHash(r.kind, fixed) } };
 }
 

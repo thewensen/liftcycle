@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { CalendarCheck, Check, Dumbbell, Feather, Footprints, Play, Trophy } from 'lucide-react';
-import { getExercise, isStalled, sessionWarmupMinutes, shouldReactiveDeload } from '../engine';
+import { CalendarCheck, Check, Dumbbell, Feather, Footprints, Play, Trophy, Zap } from 'lucide-react';
+import { getExercise, isMainLift, isStalled, sessionWarmupMinutes, shouldReactiveDeload } from '../engine';
 import type { EquipmentProfile } from '../engine';
 import type { LoggedSession, Mesocycle, PlannedSession, Prescription } from '../engine';
 import {
-  DRAFT_KEY, getActiveMeso, getAllLogs, getLogs, getSettings, isPlanStale, lastLoads, loadEquipment, pickSession, prescribeSession, weekChoices,
+  countsAsSession, DRAFT_KEY, getActiveMeso, getAllLogs, getLogs, getSettings, isExtra, isPlanStale, lastLoads, loadEquipment, pickSession, prescribeSession, weekChoices,
 } from '../data/app';
+import { QuickWorkout } from './quick/QuickWorkout';
 import { getMeta, setMeta } from '../data/db';
 import { db } from '../data/instance';
 import { Badge, Button, Card, Load, EmptyState, ExerciseInfoButton, Notice, OutgrownHint, Segmented, Sheet, Skeleton } from './components';
@@ -56,6 +57,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [backfill, setBackfill] = useState(false);
   const [stale, setStale] = useState(false);
+  const [quick, setQuick] = useState(false);
   const inAccount = useStoredInAccount();
   const offer = useBackfillOffer([logs]);
   const version = usePlanVersion();
@@ -79,7 +81,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
         const l = await getLogs(db, m.id);
         setLogs(l);
         const lifts = await db.lifts.toArray();
-        const stalled = lifts.filter((s) => isStalled(s, getExercise(s.exerciseId).main ? (s.track === 'novice' ? 'lp' : 'dup') : 'dp')).length;
+        const stalled = lifts.filter((s) => isStalled(s, isMainLift(s.exerciseId) ? (s.track === 'novice' ? 'lp' : 'dup') : 'dp')).length;
         const recent = [...l].sort((a, b) => (a.date < b.date ? -1 : 1)).map((x) => x.readiness).filter((r): r is number => r !== undefined);
         const r = shouldReactiveDeload({ stalledLifts: stalled, recentReadiness: recent, painFlaggedExercises: lifts.filter((s) => s.painFlag).length });
         setSuggestion(m.model !== 'lp' ? r.reason : null);
@@ -130,7 +132,9 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
     );
   }
 
-  const doneCount = new Set(logs.map((l) => l.plannedSessionId)).size;
+  // The ring counts planned sessions only: a Quick workout never advances the cycle.
+  const plannedIds = new Set(meso.sessions.map((s) => s.id));
+  const doneCount = new Set(logs.map((l) => l.plannedSessionId).filter((id) => plannedIds.has(id))).size;
   const backupCard = nudge && !inAccount && (
     <div className="mt12"><Notice tone="info" title="Back up your training" action={<div className="row"><a className="btn sm primary" href="#/settings">Back up now</a><Button size="sm" variant="ghost" onClick={dismissNudge}>Not now</Button></div>}>
       Your training is stored only on this phone. A backup file keeps it safe.
@@ -142,7 +146,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
     const done = draft.entries.filter((e) => e.done).length;
     return (
       <main className="app">
-        <p className="eyebrow">Week {draft.session.week} · Day {draft.session.day}</p>
+        <p className="eyebrow">{draft.adhoc ? 'Quick workout' : `Week ${draft.session.week} · Day ${draft.session.day}`}</p>
         <h1>Today</h1>
         <Card hero>
           <p className="eyebrow">Session in progress</p>
@@ -184,7 +188,10 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
   const name = sessionName(effective!);
   const today = week?.now.today ?? localDay(new Date());
   const todayView = week?.days.find((d) => d.date === today);
-  const loggedToday = logs.filter((l) => localDay(l.date) === today);
+  const todayLogs = logs.filter((l) => localDay(l.date) === today);
+  // A Quick workout counted as "An extra" sits on top of the plan: it does not fill today's slot.
+  const loggedToday = todayLogs.filter(countsAsSession);
+  const extrasToday = todayLogs.filter(isExtra);
   const liftDone = loggedToday.length > 0;
   const cardioDone = todayView?.done ?? [];
   const liftPending = !!todayView?.lift && !liftDone;
@@ -212,9 +219,12 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
     </Card>
   );
   const loggedSession = meso.sessions.find((x) => x.id === loggedToday[0]?.plannedSessionId);
+  const quickButton = (
+    <Button block className="mt8" variant={allDone ? 'primary' : undefined} icon={<Zap aria-hidden />} onClick={() => setQuick(true)} data-testid="quick-workout">Quick workout</Button>
+  );
 
   const liftCard = liftDone
-    ? doneCard('lift-done', 'Lifting', <Dumbbell size={22} />, loggedSession ? sessionName(loggedSession) : 'Lifting', `${loggedToday.reduce((a, l) => a + l.sets.filter((x) => !x.warmup).length, 0)} sets logged`)
+    ? doneCard('lift-done', 'Lifting', <Dumbbell size={22} />, loggedSession ? sessionName(loggedSession) : loggedToday[0]?.adhoc ? 'Quick workout' : 'Lifting', `${loggedToday.reduce((a, l) => a + l.sets.filter((x) => !x.warmup).length, 0)} sets logged`)
     : (
       <Card key="lift" className="mt12 session-card" aria-label="Lifting session" data-testid="lift-card">
         <div className="row" style={{ alignItems: 'flex-start' }}>
@@ -270,6 +280,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
               onClick={() => onStart(newDraft({ mesoId: meso.id, session: effective!, prescriptions: rx, readiness: readiness ?? 3, lightDay }, new Date().toISOString()))}>
               Start session
             </Button>
+            {quickButton}
           </>
         )}
       </Card>
@@ -277,7 +288,8 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
   const runCard = cardioDone.length > 0 && !cardioPending
     ? doneCard('run-done', 'Cardio', <Footprints size={22} />, logTitle(cardioDone[cardioDone.length - 1]), `${cardioDone.length} cardio session${cardioDone.length > 1 ? 's' : ''} logged`)
     : (onRun ? <NextRunCard key="run" onOpen={onRun} compact={allDone} /> : null);
-  const cards = runFirst ? [runCard, liftCard] : [liftCard, runCard];
+  const extraCards = extrasToday.map((l) => doneCard(`extra-${l.id}`, 'Quick workout', <Zap size={22} />, 'Quick workout · extra', `${l.sets.filter((x) => !x.warmup).length} sets logged`));
+  const cards = runFirst ? [runCard, liftCard, ...extraCards] : [liftCard, ...extraCards, runCard];
 
   return (
     <main className="app">
@@ -295,6 +307,8 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
       {backfill && <BackfillSheet onClose={() => setBackfill(false)} onDone={() => { setBackfill(false); load(); onChanged(); }} />}
       {allDone && <h2 className="group-title">Next up</h2>}
       {cards}
+      {(allDone || liftDone) && quickButton}
+      {quick && <QuickWorkout counts={liftPending ? 'instead' : 'extra'} onClose={() => setQuick(false)} onStart={(d) => { setQuick(false); onStart(d); }} />}
       {week && <WeekCalendarCard w={week} compact onChanged={reloadWeek} names={names} />}
 
       {!liftDone && !allDone && (

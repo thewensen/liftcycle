@@ -27,7 +27,7 @@ If a secret leaks: rotate it straight away (see Supabase's "rotate leaked API ke
 ## C. Run the SQL
 
 - [ ] 6. Open the SQL editor (**verify in the dashboard**). Create a new query.
-- [ ] 7. Paste the whole of `supabase/migrations/0001_init.sql` and run it. Then do the same with `0002_cardio_cycle_kind.sql` (lets cardio cycles sync). Both are safe to run again if unsure. Section J explains how to check them.
+- [ ] 7. Paste the whole of `supabase/migrations/0001_init.sql` and run it. Then do the same with `0002_cardio_cycle_kind.sql` (lets cardio cycles sync) and `0003_custom_exercise_location_kinds.sql` (lets custom exercises and saved locations sync). All are safe to run again if unsure. Section J explains how to check them.
 - [ ] 8. Expect "Success. No rows returned". If there is an error, stop and copy the error text (not any keys) to whoever is helping.
 - [ ] 9. (Optional) run the checks in section H.
 
@@ -120,7 +120,8 @@ Run these in the SQL editor.
 ### Run the migrations (SQL editor)
 1. Open the SQL editor, New query. Paste all of `supabase/migrations/0001_init.sql`, run it, expect "Success. No rows returned".
 2. New query again. Paste all of `supabase/migrations/0002_cardio_cycle_kind.sql` and run it. **Sync needs 0002**: without it the app shows "Your cloud setup is out of date (a migration is needed)" and holds back cardio plans (everything else still syncs). After running it, open Settings, Account (beta) and tap **Sync now**.
-3. Both are safe to run twice. Check 0002 took effect (expect the list to include `cardio_cycle`):
+3. New query again. Paste all of `supabase/migrations/0003_custom_exercise_location_kinds.sql` and run it. **Sync needs 0003** from the release with custom plans and Quick workout (schema v7): without it the app shows "Your cloud setup is out of date (a migration is needed)" and holds back custom exercises and saved locations (everything else still syncs). It only widens the kind check; it changes no rows and no row level security. After running it, tap **Sync now**.
+4. All three are safe to run twice. Check 0002 and 0003 took effect (expect the list to include `cardio_cycle`, `custom_exercise` and `location`):
    ```sql
    select pg_get_constraintdef(oid) from pg_constraint where conname = 'records_kind_check';
    ```
@@ -132,7 +133,7 @@ Run these in the SQL editor.
 ### Check your data landed
 1. Sign in on the phone, accept the first-sync sheet, and wait for "Synced just now".
 2. Dashboard, Table Editor, `records`. Filter `user_id` equals your user (Authentication, Users shows the id).
-3. Expected rows per `kind` (not deleted): `profile` 1, `settings` 1, `mesocycle` one per plan you have had, `log` one per logged workout, `lift` one per exercise you have lifted, `review` one per review, `run` one per cardio session, `cardio_cycle` one per cardio plan. Or in SQL:
+3. Expected rows per `kind` (not deleted): `profile` 1, `settings` 1, `mesocycle` one per plan you have had, `log` one per logged workout, `lift` one per exercise you have lifted, `review` one per review, `run` one per cardio session, `cardio_cycle` one per cardio plan, `custom_exercise` one per exercise you made, `location` one per saved location. Or in SQL:
    ```sql
    select kind, count(*) filter (where not deleted) as live, count(*) filter (where deleted) as deleted
    from public.records where user_id = '<your user id>' group by kind order by kind;

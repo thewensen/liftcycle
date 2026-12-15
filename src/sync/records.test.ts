@@ -33,7 +33,7 @@ describe('record mapping', () => {
   it('round-trips the real v6 data losslessly, every kind, through JSON', () => {
     const d = v6Data();
     const recs = toRecords(d);
-    expect(new Set(recs.map((r) => r.kind))).toEqual(new Set(SYNC_KINDS.filter((k) => k !== 'review')));
+    expect(new Set(recs.map((r) => r.kind))).toEqual(new Set(SYNC_KINDS.filter((k) => k !== 'review' && k !== 'custom_exercise' && k !== 'location')));
     const back = fromRecords(decodeAll(asRows(d)).map((r) => ({ kind: r.kind, data: r.data! })), d.settings);
     expect(canonical(back)).toBe(canonical(d));
   });
@@ -49,6 +49,8 @@ describe('record mapping', () => {
     s.reviews = [{ id: 'r1', mesoId: 'm1', weaknesses: [], changes: [], nextMesoId: 'm2', createdAt: '2027-02-01T00:00:00.000Z', updatedAt: '2027-02-01T00:00:00.000Z', ...extra }];
     s.runs = s.runs.map((r) => ({ ...r, ...extra }));
     s.cardioCycles = s.cardioCycles.map((c) => ({ ...c, ...extra }));
+    s.customExercises = [{ id: 'x_1', name: 'Band Fly', primary: 'chest', loadType: 'band', equipment: ['band'], pattern: 'isolation', updatedAt: '2027-02-01T00:00:00.000Z', ...extra }];
+    s.locations = [{ id: 'loc1', name: 'Home', equipment: s.profile!.equipment!, updatedAt: '2027-02-01T00:00:00.000Z', ...extra }];
     const recs = toRecords(d);
     expect(new Set(recs.map((r) => r.kind))).toEqual(new Set(SYNC_KINDS));
     const back = fromRecords(decodeAll(asRows(d)).map((r) => ({ kind: r.kind, data: r.data! })), d.settings);
@@ -113,6 +115,15 @@ describe('decoding pulled rows', () => {
     expect(d.ok && d.row.updatedAt).toBe('2027-01-01T00:00:00.000Z');
     const t = decodeRow({ ...ok, data: null, deleted: true });
     expect(t.ok && t.row.deleted && t.row.data).toBe(null);
+  });
+  it('drops an invalid custom template from a pulled cycle and pending template from a pulled profile', () => {
+    const meso = { id: 'm1', sessions: [], status: 'active', createdAt: '2027-01-01T00:00:00Z', updatedAt: '2027-01-01T00:00:00Z', authoring: 'custom', template: { v: 1, weeks: 5, deload: 'auto', days: [{ id: 'd', type: 'full', exercises: [{ exerciseId: 'bench', sets: 99, repMin: null, repMax: null }] }] } };
+    const d = decodeRow({ ...ok, kind: 'mesocycle', id: 'm1', data: meso as never });
+    expect(d.ok && d.row.data).toMatchObject({ id: 'm1' });
+    expect(d.ok && d.row.data && 'template' in d.row.data).toBe(false);
+    expect(d.ok && d.row.data && 'authoring' in d.row.data).toBe(false);
+    const p = decodeRow({ ...ok, kind: 'profile', id: 'profile', data: { createdAt: 'x', updatedAt: '2027-01-01T00:00:00Z', pendingTemplate: { v: 2 } } as never });
+    expect(p.ok && p.row.data && 'pendingTemplate' in p.row.data).toBe(false);
   });
   it.each([
     ['unknown kind', { kind: 'secrets' }],

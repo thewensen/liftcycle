@@ -4,8 +4,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { TransportError } from './transport';
 import type { PulledRow, PushRow, Rejection, SyncTransport } from './transport';
 
-/** Kinds added after 0001_init.sql (0002 widened the `records.kind` check). */
-const KINDS_NEEDING_0002 = ['cardio_cycle'];
+/** Kinds added after 0001_init.sql (0002 and 0003 widened the `records.kind` check). */
+const KINDS_NEEDING_0002 = ['cardio_cycle', 'custom_exercise', 'location'];
 
 export type CloudProblem = 'migration' | 'setup';
 

@@ -6,6 +6,7 @@ import { db } from '../../data/instance';
 import { Button, ExerciseInfoButton, ExerciseInfoSheet, Notice, OptionGroup, Sheet } from '../components';
 import { EQUIPMENT_LABEL, LOAD_TYPE_LABEL, MUSCLE_LABEL, PATTERN_LABEL, setsReps, volumeNote } from '../copy';
 import { useUnits } from '../util';
+import { CustomExerciseSheet } from '../custom/CustomExerciseSheet';
 
 export type SwapScope = 'today' | 'cycle';
 /** `anyway`: the exercise needs equipment the user has not added and they chose to continue. */
@@ -21,11 +22,13 @@ const needs = (id: string, eq: EquipmentProfile) => missingFor(id, eq).map((m) =
  * listed with the reason; then "Choose any exercise" (the whole library, searchable, even where the equipment
  * is missing); then "Today only" or "For the rest of this cycle".
  */
-export function SwapSheet({ planned, session, eq: eqIn, exclude, opts, root, onPick, onEquipment, onClose, cycleOnly }: {
+export function SwapSheet({ planned, session, eq: eqIn, exclude, opts, root, onPick, onEquipment, onClose, cycleOnly, todayOnly }: {
   planned: PlannedExercise; session: PlannedSession; eq: EquipmentProfile; exclude: string[]; opts: { deload?: boolean; lightDay?: boolean };
   /** Planned exercise this one came from in this session (after earlier swaps). */
   root: string;
   onPick: (toId: string, choice: SwapChoice) => void; onEquipment: (eq: EquipmentProfile) => void; onClose: () => void; cycleOnly?: boolean;
+  /** A Quick workout: swaps are for today only (there is no plan to change). */
+  todayOnly?: boolean;
 }) {
   const u = useUnits();
   const [eq, setEq] = useState(eqIn);
@@ -43,6 +46,7 @@ export function SwapSheet({ planned, session, eq: eqIn, exclude, opts, root, onP
   const [warn, setWarn] = useState<string[]>([]);
   const [block, setBlock] = useState<string[]>([]);
   const [confirm, setConfirm] = useState(false);
+  const [create, setCreate] = useState(false);
   const name = getExercise(planned.exerciseId).name;
   const blocked = blockedAlternatives(planned.exerciseId, eq);
   const found = useMemo(
@@ -52,7 +56,7 @@ export function SwapSheet({ planned, session, eq: eqIn, exclude, opts, root, onP
 
   useEffect(() => {
     const now = new Date().toISOString();
-    Promise.all(alternativesFor(planned.exerciseId, eq, exclude).slice(0, 6).map((id) => prescribeSwap(db, planned, id, { ...opts, now, session }))).then(setAlts);
+    Promise.all(alternativesFor(planned.exerciseId, eq, exclude).slice(0, 6).map((id) => prescribeSwap(db, planned, id, { ...opts, now, session, ...(todayOnly ? { equipment: eq } : {}) }))).then(setAlts);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planned.exerciseId]);
 
@@ -61,7 +65,7 @@ export function SwapSheet({ planned, session, eq: eqIn, exclude, opts, root, onP
     if (!chosen) return;
     let live = true;
     const now = new Date().toISOString();
-    prescribeSwap(db, planned, chosen, { ...opts, now, session }).then((r) => live && setRx(r));
+    prescribeSwap(db, planned, chosen, { ...opts, now, session, ...(todayOnly ? { equipment: eq } : {}) }).then((r) => live && setRx(r));
     swapVolumeChanges(db, session, planned.exerciseId, chosen, scope, root).then((c) => live && setNote(volumeNote(c)));
     swapWarnings(db, session, planned.exerciseId, chosen, scope, root).then((w) => { if (live) { setWarn(w.warn); setBlock(w.block); } }).catch(() => undefined);
     return () => { live = false; setRx(null); setNote(null); setWarn([]); setBlock([]); setConfirm(false); };
@@ -76,6 +80,7 @@ export function SwapSheet({ planned, session, eq: eqIn, exclude, opts, root, onP
   };
 
   if (info) return <ExerciseInfoSheet exerciseId={info} onClose={() => setInfo(null)} cancelLabel="Back to swap" />;
+  if (create) return <CustomExerciseSheet onClose={() => setCreate(false)} onSaved={(c) => { setCreate(false); setChosen(c.id); }} />;
 
   if (chosen) {
     const missing = missingFor(chosen, eq);
@@ -98,7 +103,7 @@ export function SwapSheet({ planned, session, eq: eqIn, exclude, opts, root, onP
         <div className="mt12">
           <OptionGroup label="Swap for how long" value={scope} onChange={setScope} options={[
             ...(cycleOnly ? [] : [{ value: 'today' as const, title: 'Today only', desc: `Back to ${name} next session` }]),
-            { value: 'cycle' as const, title: 'For the rest of this cycle', desc: 'Every remaining session uses the swap' },
+            ...(todayOnly ? [] : [{ value: 'cycle' as const, title: 'For the rest of this cycle', desc: 'Every remaining session uses the swap' }]),
           ]} />
         </div>
       </Sheet>
@@ -181,6 +186,7 @@ export function SwapSheet({ planned, session, eq: eqIn, exclude, opts, root, onP
       </ul>
       {found.length === 0 && <p className="muted mt12">Nothing matches. Clear a filter or change the search.</p>}
       {found.length > shown && <p className="mt8"><Button block onClick={() => setShown(shown + PAGE)}>Show more ({found.length - shown} left)</Button></p>}
+      <p className="mt8"><Button block variant="ghost" onClick={() => setCreate(true)}>Create your own exercise</Button></p>
     </Sheet>
   );
 }

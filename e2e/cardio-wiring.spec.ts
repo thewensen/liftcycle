@@ -123,7 +123,7 @@ for (const theme of ['light', 'dark'] as const) {
     await budget.getByLabel('Weekly time budget in minutes').press('Enter');
     await expect(page.getByText('Weekly time budget: 90 min')).toBeVisible();
     await expect(page.getByText('Weekly time budget: 90 min')).toBeHidden({ timeout: 10_000 });
-    await expect(budget.getByLabel('Trim lifting accessories if my weekly time budget is exceeded')).toBeChecked();
+    await expect(budget.getByLabel('Trim accessories if over budget')).toBeChecked();
     await budget.scrollIntoViewIfNeeded();
     await shot(page, '85-settings-time-budget', theme, false);
     await page.getByRole('button', { name: 'Back to plan' }).click();

@@ -1,16 +1,18 @@
 // Backup file format and merge logic. Pure functions, no storage access.
-import { BACKFILL_SOURCE, DEFAULT_EQUIPMENT, estimateFromRelated, hasOwnData, initLiftState, knownLifts, seedLiftState, LEGACY_DEFAULT_EQUIPMENT, migrateLegacyEquipment, migratePlateInventory, prescribe, sanitiseEquipment, swapPlanned, updateLiftState } from '../engine';
+import { BACKFILL_SOURCE, DEFAULT_EQUIPMENT, dropBadPending, dropBadTemplate, hasExercise, withCustomExercises, estimateFromRelated, hasOwnData, initLiftState, knownLifts, seedLiftState, LEGACY_DEFAULT_EQUIPMENT, migrateLegacyEquipment, migratePlateInventory, prescribe, sanitiseEquipment, swapPlanned, updateLiftState } from '../engine';
 import { CARDIO_MODALITIES, migrateLegacyCardio, RUN_SOURCES } from '../engine';
-import type { CardioCycle, RunPlan, CycleChange, EquipmentProfile, LiftState, LoggedSession, Mesocycle, PlannedExercise, Profile, RunLog, Weakness } from '../engine';
+import type { CardioCycle, CustomTemplate, CustomExercise, SavedLocation, RunPlan, CycleChange, EquipmentProfile, LiftState, LoggedSession, Mesocycle, PlannedExercise, Profile, RunLog, Weakness } from '../engine';
 
 /**
+ * v7: custom exercises (`customExercises`) and saved locations (`locations`); optional `adhoc` on logs (Quick
+ * workout) and an optional `template` / `authoring` on cycles (custom plans). Older files get empty arrays.
  * v6: cardio cycles (`cardioCycles`) and optional cardio fields on run logs (modality, incline, cycle and planned
  * session reference, ...). Couch-to-5K state moves into the fixed-id cycle `c25k-legacy` (`migrateLegacyCardio`).
  * v5: run logs (`runs`, Couch-to-5K alongside lifting). Kept apart from lifting logs: they never feed volume, e1RM, progression, weaknesses or replay.
  * v4: plate inventory (`plates` as sizes with optional pair counts) and per-bar weights (`bars`).
  * v3: equipment split (specific machines, Smith, EZ/hex bar, ...) and more exercise ids. v2: profile.equipment, LoggedSession.lightDay.
  */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 /** Equipment for a profile; older profiles without one get commercial-gym defaults. */
 export function getEquipment(profile: Pick<Profile, 'equipment'> | null | undefined): EquipmentProfile {
@@ -31,6 +33,10 @@ export interface StoredProfile extends Profile {
   weeklyBudgetMins?: number;
   /** "Trim lifting accessories if my weekly time budget is exceeded" (absent = on). Main lifts are never trimmed. */
   trimAccessories?: boolean;
+  /** Custom plan being edited (autosaved), or the custom plan kept after switching back to app-built. */
+  customTemplateDraft?: CustomTemplate;
+  /** Custom plan chosen "At my next cycle": the next cycle is generated from it. */
+  pendingTemplate?: CustomTemplate;
 }
 
 export interface Review {
@@ -53,6 +59,10 @@ export interface Snapshot {
   runs?: RunLog[];
   /** Cardio cycles (schema v6). Optional like `runs`; absent means none. */
   cardioCycles?: CardioCycle[];
+  /** Custom exercises (schema v7). Optional like `runs`; absent means none. */
+  customExercises?: CustomExercise[];
+  /** Saved locations (schema v7). Optional; absent means none. */
+  locations?: SavedLocation[];
 }
 
 export interface BackupFile extends Snapshot {
@@ -86,9 +96,11 @@ export function parseBackup(text: string): BackupFile {
   if (!isArr(d.mesocycles) || !isArr(d.logs) || !isArr(d.lifts) || !isArr(d.reviews)) {
     throw new BackupError('The backup is incomplete or damaged.');
   }
-  if ((d.runs !== undefined && !isArr(d.runs)) || (d.cardioCycles !== undefined && !isArr(d.cardioCycles))) throw new BackupError('The backup is incomplete or damaged.');
+  if ((d.runs !== undefined && !isArr(d.runs)) || (d.cardioCycles !== undefined && !isArr(d.cardioCycles))
+    || (d.customExercises !== undefined && !isArr(d.customExercises)) || (d.locations !== undefined && !isArr(d.locations))) throw new BackupError('The backup is incomplete or damaged.');
   if (!d.mesocycles!.every(hasId('id')) || !d.logs!.every(hasId('id')) || !d.reviews!.every(hasId('id')) || !d.lifts!.every(hasId('exerciseId'))
-    || !(d.runs ?? []).every(isRunLog) || !(d.cardioCycles ?? []).every(isCardioCycle)) {
+    || !(d.runs ?? []).every(isRunLog) || !(d.cardioCycles ?? []).every(isCardioCycle)
+    || !(d.customExercises ?? []).every(isCustomExercise) || !(d.locations ?? []).every(isLocation)) {
     throw new BackupError('The backup contains damaged records.');
   }
   return sanitiseBackup(upgradeBackup(d as BackupFile));
@@ -114,6 +126,20 @@ function isCardioCycle(x: unknown): x is CardioCycle {
     && isArr(c.sessions) && c.sessions!.every(hasId('id')) && (c.retired === undefined || (isArr(c.retired) && c.retired.every(hasId('id'))));
 }
 
+/** A custom exercise has an x_ id, a name, a primary muscle, load type, pattern and equipment list. */
+function isCustomExercise(x: unknown): x is CustomExercise {
+  if (!hasId('id')(x)) return false;
+  const c = x as Partial<CustomExercise>;
+  return c.id!.startsWith('x_') && typeof c.name === 'string' && typeof c.primary === 'string' && typeof c.loadType === 'string'
+    && typeof c.pattern === 'string' && isArr(c.equipment) && typeof c.updatedAt === 'string';
+}
+
+function isLocation(x: unknown): x is SavedLocation {
+  if (!hasId('id')(x)) return false;
+  const l = x as Partial<SavedLocation>;
+  return typeof l.name === 'string' && !!l.equipment && typeof l.equipment === 'object' && typeof l.updatedAt === 'string';
+}
+
 /** v1 logs predate `lightDay`: a readiness of 2 or less (outside a deload) was a light day. */
 export function inferLightDay<T extends Pick<LoggedSession, 'lightDay' | 'readiness'>>(log: T, deload: boolean): T {
   if (log.lightDay !== undefined || log.readiness === undefined) return log;
@@ -124,9 +150,10 @@ export function inferLightDay<T extends Pick<LoggedSession, 'lightDay' | 'readin
 function sanitiseBackup(f: BackupFile): BackupFile {
   return {
     ...f,
-    profile: f.profile ? { ...f.profile, equipment: sanitiseEquipment(f.profile.equipment) } : null,
-    mesocycles: f.mesocycles.map((m) => (m.equipmentSnapshot ? { ...m, equipmentSnapshot: sanitiseEquipment(m.equipmentSnapshot) } : m)),
+    profile: f.profile ? dropBadPending({ ...f.profile, equipment: sanitiseEquipment(f.profile.equipment) }) : null,
+    mesocycles: f.mesocycles.map((m) => dropBadTemplate(m.equipmentSnapshot ? { ...m, equipmentSnapshot: sanitiseEquipment(m.equipmentSnapshot) } : m)),
     logs: f.logs.map((l) => (l.equipment ? { ...l, equipment: sanitiseEquipment(l.equipment) } : l)),
+    locations: (f.locations ?? []).map((l) => ({ ...l, equipment: sanitiseEquipment(l.equipment) })),
   };
 }
 
@@ -171,7 +198,11 @@ function upgradeBackup(file: BackupFile): BackupFile {
     const m = migrateLegacyCardio({ runs: f.runs ?? [], cardioCycles: f.cardioCycles ?? [], runPlan: f.profile?.runPlan, profileCreatedAt: f.profile?.createdAt });
     f = { ...f, schemaVersion: 6, runs: m.runs, cardioCycles: m.cardioCycles };
   }
-  return { ...f, runs: f.runs ?? [], cardioCycles: f.cardioCycles ?? [] };
+  if (f.schemaVersion < 7) {
+    // v6 -> v7: custom exercises and saved locations were added; an older file has none.
+    f = { ...f, schemaVersion: 7, customExercises: f.customExercises ?? [], locations: f.locations ?? [] };
+  }
+  return { ...f, runs: f.runs ?? [], cardioCycles: f.cardioCycles ?? [], customExercises: f.customExercises ?? [], locations: f.locations ?? [] };
 }
 
 export interface MergeSummary {
@@ -237,11 +268,16 @@ export function mergeSnapshots(local: Snapshot, incoming: Snapshot): { result: S
   const cardioCycles = keepOneActive(unionRetired(mergeBy(localCardio, incomingCardio, (c) => c.id, summary), [...localCardio, ...incomingCardio]), summary);
 
   const fixed = keepOneActive(mesocycles, summary);
-
+  // Custom exercises and locations: union by id, newest wins. Custom exercises are registered before replay so
+  // logs that use them replay (an exercise not known yet is skipped, never thrown on).
+  const customExercises = mergeBy(local.customExercises ?? [], incoming.customExercises ?? [], (c) => c.id, summary);
+  const locations = mergeBy(local.locations ?? [], incoming.locations ?? [], (l) => l.id, summary);
   let profile = local.profile;
   if (incoming.profile && (!profile || incoming.profile.updatedAt > profile.updatedAt)) profile = incoming.profile;
 
-  return { result: { profile, mesocycles: fixed, logs, lifts: replayLiftStates(lifts, logs, fixed, profile), reviews, runs, cardioCycles }, summary };
+  // Replay needs the merged custom exercises registered; the global registry is restored (the write path sets it once it succeeds).
+  const replayed = withCustomExercises(customExercises, () => replayLiftStates(lifts, logs, fixed, profile));
+  return { result: { profile, mesocycles: fixed, logs, lifts: replayed, reviews, runs, cardioCycles, customExercises, locations }, summary };
 }
 
 /**
@@ -295,9 +331,10 @@ export function replayLiftStates(lifts: LiftState[], logs: LoggedSession[], meso
   const ordered = [...logs].sort((a, b) => (a.date === b.date ? (a.id < b.id ? -1 : 1) : a.date < b.date ? -1 : 1));
   const current = getEquipment(profile);
   // Not replayed (no origin, or a log it can't place): the stored state is kept.
-  const fixed = lifts.map((lift) => !lift.origin);
-  const states = lifts.map((lift) => {
-    if (!lift.origin) return lift;
+  // A custom exercise whose record has not arrived yet (sync) can't be replayed: its stored state stands.
+  const fixed = lifts.map((lift) => !lift.origin || !hasExercise(lift.exerciseId));
+  const states = lifts.map((lift, i) => {
+    if (fixed[i] || !lift.origin) return lift;
     // The baseline was snapped with the equipment of that time: the first log's snapshot is the best record of it.
     const atOrigin = ordered.find((l) => l.equipment && l.date >= lift.origin!.at)?.equipment ?? current;
     return initLiftState(lift.exerciseId, lift.origin.track, lift.origin.baseline, lift.origin.at, atOrigin,
@@ -308,8 +345,11 @@ export function replayLiftStates(lifts: LiftState[], logs: LoggedSession[], meso
     const open = lifts.map((lift, i) => !fixed[i] && log.date >= lift.origin!.at); // replay only from the lift's origin
     if (!open.some(Boolean)) continue;
     const m = mesos.get(log.mesoId);
-    // A rebuilt cycle keeps the sessions it replaced in `retired`, so older logs still replay.
-    const session = m?.sessions.find((x) => x.id === log.plannedSessionId) ?? m?.retired?.find((x) => x.id === log.plannedSessionId);
+    // A rebuilt cycle keeps the sessions it replaced in `retired`, so older logs still replay. A Quick workout
+    // carries its own prescription (`adhoc.planned`) and needs no planned session.
+    const session = log.adhoc
+      ? { id: log.plannedSessionId, deload: false, zones: log.adhoc.zones, exercises: log.adhoc.planned }
+      : m?.sessions.find((x) => x.id === log.plannedSessionId) ?? m?.retired?.find((x) => x.id === log.plannedSessionId);
     // Today-only (and cycle) swaps live on the log: replay what was actually done.
     const swaps = log.swaps ?? {};
     const planned = session?.exercises.map((e) => (swaps[e.exerciseId] ? swapPlanned(e, swaps[e.exerciseId], session) : e)) ?? [];
@@ -318,6 +358,8 @@ export function replayLiftStates(lifts: LiftState[], logs: LoggedSession[], meso
       if (!open[i]) return;
       if (!session) { states[i] = lift; fixed[i] = true; return; }
       const pe = planned.find((e) => e.exerciseId === lift.exerciseId);
+      // A custom exercise whose record has not arrived yet: skip it (its stored state stands), never throw.
+      if (pe && !hasExercise(pe.exerciseId)) { states[i] = lift; fixed[i] = true; return; }
       if (pe) here.push({ i, pe });
     });
     if (!here.length) continue;

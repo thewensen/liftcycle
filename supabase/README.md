@@ -4,6 +4,7 @@ Database setup for optional LiftCycle accounts and sync. The app does not use an
 
 - `migrations/0001_init.sql`: the `records` table, row level security, stale-write guard, tombstone support, quota, `push_records()` and `delete_me()`. Idempotent, so it is safe to run twice.
 - `migrations/0002_cardio_cycle_kind.sql`: adds `cardio_cycle` to the allowed `kind` values (schema v6 cardio cycles). Idempotent.
+- `migrations/0003_custom_exercise_location_kinds.sql`: adds `custom_exercise` and `location` to the allowed `kind` values (schema v7). Idempotent; no RLS change.
 - `tests/rls.test.sql`: pgTAP tests proving the security rules (own rows only, anon blocked, stale writes rejected, tombstones sync, delete account).
 
 ## Run the tests locally (optional)
