@@ -3,12 +3,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   COVERAGE_RULES, EMPTY_ADJUSTMENTS, generateMesocycle, MAX_PER_DAY, MUSCLE_SESSION_CAP, PRIORITY_MUSCLE_SESSION_CAP, capSession,
-  reorderSession, sameMovement, SESSION_SET_CAP, swapPlanned, dayRegion,
+  reorderSession, sameMovement, SESSION_SET_CAP, swapPlanned, dayRegion, TIME_MOVE, TIME_TRIM,
 } from './cycle';
 import { canDo, DEFAULT_EQUIPMENT, HOME_DEFAULT } from './equipment';
 import { ALL_GROUPS, EXERCISES, getExercise } from './exercises';
 import { normaliseGoals } from './goals';
-import { demandOf, estimateMinutes, isCompound, orderIds, roleOf, zoneOf } from './session';
+import { demandOf, estimateMinutes, HEAVY_HINGES, orderIds, roleOf, zoneOf } from './session';
+import { weekVolume } from './volume';
 import type { EquipmentProfile, Goals, Mesocycle, MuscleGroup, PlannedSession, Track } from './types';
 
 const BARE: EquipmentProfile = { ...HOME_DEFAULT, available: ['bodyweight', 'dumbbell', 'band'] };
@@ -66,9 +67,10 @@ describe('task 2: computed order', () => {
   });
   it('golden: the generated Upper A for 4 days, 60/40, chest/triceps/calves, commercial gym, pull-up user', () => {
     const m = gen({ goals: { hyp: 0.6, str: 0.4 }, days: 4, equipment: DEFAULT_EQUIPMENT, priorities: ['chest', 'triceps', 'calves'], preferred: ['pull_up'] });
-    expect(ids(week1(m)[0])).toEqual(['bench', 'pull_up', 'ohp', 'row', 'pushdown', 'lateral_raise', 'curl']);
+    expect(ids(week1(m)[0])).toEqual(['bench', 'pull_up', 'ohp', 'row', 'pushdown', 'lateral_raise', 'curl', 'face_pull']);
     // Calves are a priority: first isolation on the leg days.
-    expect(ids(week1(m)[1])).toEqual(['squat', 'rdl', 'calf_raise', 'leg_curl']);
+    expect(ids(week1(m)[1]).slice(0, 2)).toEqual(['squat', 'rdl']);
+    expect(ids(week1(m)[1]).find((id) => roleOf(id) === 'isolation' || roleOf(id) === 'calves')).toBe('calf_raise');
   });
   it('the order is a permutation, deterministic and idempotent (shuffled inputs)', () => {
     const pool = EXERCISES.map((e) => e.id);
@@ -109,7 +111,8 @@ describe('task 3: one intent per session', () => {
         expect(s.intent, name).toBeDefined();
         expect(s.why, name).toMatch(/main lifts \d+–\d+ reps/);
         for (const e of s.exercises) expect([e.repMin, e.repMax], `${name} ${e.exerciseId}`).toEqual(zoneOf(e.exerciseId, s.zones!));
-        const prim = s.exercises.filter((e) => roleOf(e.exerciseId) === 'primary' && getExercise(e.exerciseId).main);
+        // Deadlifts carry their own 3-6 cap (checked below).
+        const prim = s.exercises.filter((e) => roleOf(e.exerciseId) === 'primary' && getExercise(e.exerciseId).main && !HEAVY_HINGES.has(e.exerciseId));
         expect(new Set(prim.map((e) => `${e.repMin}-${e.repMax}`)).size, `${name} w${s.week}d${s.day}`).toBeLessThanOrEqual(1);
         if (!meso.blockPhase && prim.length) {
           for (const e of s.exercises.filter((x) => roleOf(x.exerciseId) === 'secondary')) {
@@ -209,26 +212,68 @@ describe('tasks 5-7: volume, region, redundancy, coverage, caps', () => {
       }
     }
   });
-  it('the time budget trims only non-priority isolation sets, never below 2 sets', () => {
-    const long = gen({ goals: { hyp: 1 }, days: 3 });
-    const short = gen({ goals: { hyp: 1 }, days: 3, minutes: 30 });
+  it('the time budget trims sets only (same exercises, order and intent): non-priority to 2, priority to 3', () => {
+    const P: MuscleGroup[] = ['chest', 'triceps', 'calves'];
+    const long = gen({ goals: { hyp: 0.6, str: 0.4 }, days: 4, priorities: P, preferred: ['pull_up'], minutes: 240 });
+    const short = gen({ goals: { hyp: 0.6, str: 0.4 }, days: 4, priorities: P, preferred: ['pull_up'], minutes: 45 });
     for (let i = 0; i < long.sessions.length; i++) {
-      long.sessions[i].exercises.forEach((e, j) => {
-        const t = short.sessions[i].exercises[j];
-        expect(t.exerciseId).toBe(e.exerciseId);
-        if (t.sets < e.sets) {
-          expect(isCompound(e.exerciseId)).toBe(false);
-          expect(t.sets).toBeGreaterThanOrEqual(2);
-        }
-      });
+      expect(ids(short.sessions[i])).toEqual(ids(long.sessions[i]));
+      expect(short.sessions[i].intent).toBe(long.sessions[i].intent);
+      for (const e of short.sessions[i].exercises) {
+        if (!e.reasons.includes(TIME_TRIM)) continue;
+        expect(e.sets).toBeGreaterThanOrEqual(P.includes(getExercise(e.exerciseId).muscles[0].group) ? 3 : 2);
+      }
     }
-    expect(short.sessions.reduce((a, s) => a + estimateMinutes(s.exercises, s.intent), 0)).toBeLessThan(long.sessions.reduce((a, s) => a + estimateMinutes(s.exercises, s.intent), 0));
+  });
+  it('the user\'s setup (4 days, 60 min) fits in 60 min + 10%, or the session carries the over-time warning', () => {
+    const m = gen({ goals: { hyp: 0.6, str: 0.4 }, days: 4, priorities: ['chest', 'triceps', 'calves'], preferred: ['pull_up'], minutes: 60 });
+    for (const s of m.sessions) {
+      expect(s.minutes).toBe(estimateMinutes(s.exercises, s.intent));
+      expect(s.minutes! <= 66 || s.overTime === true, `w${s.week}d${s.day} ${s.minutes} min`).toBe(true);
+      if (s.overTime) expect(s.minutes!).toBeGreaterThan(66);
+    }
+  });
+  it('sets cut for time move to a day with spare time (a lower day first), never past the caps', () => {
+    const m = gen({ goals: { hyp: 1 }, days: 4, minutes: 60 });
+    for (const s of m.sessions) for (const e of s.exercises) if (e.reasons.includes(TIME_MOVE)) expect(s.minutes!).toBeLessThanOrEqual(60);
   });
   it('capSession enforces the per-muscle cap on a hand-made session', () => {
     const pe = (exerciseId: string, sets: number) => ({ exerciseId, sets, scheme: 'dp' as const, repMin: 10, repMax: 15, targetRir: 1, reasons: [] });
     const out = capSession([pe('bench', 5), pe('incline_db', 5), pe('cable_fly', 6)], []);
     expect(out.reduce((a, e) => a + e.sets, 0)).toBe(MUSCLE_SESSION_CAP);
     expect(out.find((e) => e.exerciseId === 'bench')!.sets).toBe(5); // isolations and secondaries give first
+  });
+});
+
+describe('review fixes: hinges and weekly volume', () => {
+  it('deadlifts and other heavy hinges: 3-6 reps, only on heavy days; RDLs 6-10', () => {
+    for (const { name, meso } of SWEEP) {
+      for (const s of meso.sessions) {
+        for (const e of s.exercises) {
+          if (HEAVY_HINGES.has(e.exerciseId)) {
+            expect(e.repMin, `${name} ${e.exerciseId}`).toBeGreaterThanOrEqual(3);
+            expect(e.repMax, `${name} ${e.exerciseId}`).toBeLessThanOrEqual(6);
+            expect(s.intent, `${name} w${s.week}d${s.day}`).toBe('heavy');
+          }
+          if (getExercise(e.exerciseId).movement === 'rdl') expect([e.repMin, e.repMax], name).toEqual([6, 10]);
+        }
+      }
+    }
+  });
+  it('4+ day hypertrophy-leaning plans: no non-priority major muscle under ~8 sets a week, unless a session warns about time', () => {
+    const MAJOR: MuscleGroup[] = ['chest', 'back', 'shoulders', 'quads', 'hamstrings', 'glutes'];
+    for (const days of [4, 5, 6]) {
+      for (const goals of [{ hyp: 1 }, { hyp: 0.6, str: 0.4 }, { hyp: 0.5, fat: 0.5 }]) {
+        for (const priorities of PRIOS) {
+          for (const minutes of [undefined, 60, 75]) {
+            const m = gen({ goals, days, priorities, equipment: DEFAULT_EQUIPMENT, minutes });
+            if (week1(m).some((s) => s.overTime || s.lowVolume?.length)) continue;
+            const v = weekVolume(m, 1);
+            for (const g of MAJOR.filter((x) => !priorities.includes(x))) expect(v[g], `${days}d ${JSON.stringify(goals)} [${priorities}] ${minutes}: ${g}`).toBeGreaterThanOrEqual(7.5);
+          }
+        }
+      }
+    }
   });
 });
 

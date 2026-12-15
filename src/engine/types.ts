@@ -165,6 +165,11 @@ export interface PlannedSession {
   intent?: SessionIntent;
   zones?: SessionZones;
   why?: string;
+  /** Engine 1.6+: estimated minutes (R6.3), and whether it is still over the session length + 10% after trimming. */
+  minutes?: number;
+  overTime?: boolean;
+  /** Muscles that fell under the weekly floor (about 8 sets) because sets were cut here for time. */
+  lowVolume?: MuscleGroup[];
 }
 
 export interface Mesocycle {

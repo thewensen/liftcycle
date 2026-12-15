@@ -1051,8 +1051,16 @@ describe('weakness-first first cycle', () => {
     return JSON.stringify({ app: 'Iron Ledger', exported: '2026-11-20T00:00:00.000Z', docs });
   };
   const GOALS = { hyp: 0.6, str: 0.4 };
+  /** Week-1 direct sets per muscle (primary muscle of an exercise only). */
+  const direct = (m: { sessions: { week: number; exercises: { exerciseId: string; sets: number }[] }[] }) => {
+    const v = Object.fromEntries(ALL_GROUPS.map((g) => [g, 0])) as Record<MuscleGroup, number>;
+    for (const s of m.sessions.filter((x) => x.week === 1)) for (const e of s.exercises) for (const x of getExercise(e.exerciseId).muscles) if (x.weight >= 1 && x.group in v) v[x.group] += e.sets;
+    return v;
+  };
   const onboardWith = async (priorities: MuscleGroup[], days = 4) => {
     const db = freshDb();
+    // The balancer on its own: no session-length trim (that has its own tests).
+    await saveSettings(db, { sessionMinutes: 120 });
     await onboard(db, { experienceMonths: 24, goals: GOALS, daysPerWeek: days, baselines: {}, now: day(0), mesoId: 'm1', priorities });
     return (await getActiveMeso(db))!;
   };
@@ -1077,7 +1085,8 @@ describe('weakness-first first cycle', () => {
       .filter((e) => getExercise(e.exerciseId).muscles.some((m) => m.group === p && m.weight >= 1)).every((e) => e.sets >= MAX_SETS.accessory);
     for (const p of priorities) {
       expect(v[p], p).toBeGreaterThanOrEqual(floor + PRIORITY_BONUS);
-      for (const o of others) if (!maxed(p)) expect(v[p], `${p} vs ${o}`).toBeGreaterThanOrEqual(v[o]);
+      // Against other muscles' direct sets: presses spill half sets onto shoulders and triceps.
+      for (const o of others) if (!maxed(p)) expect(v[p], `${p} vs ${o}`).toBeGreaterThanOrEqual(direct(meso)[o]);
     }
     for (const g of ALL_GROUPS) expect(v[g], g).toBeGreaterThanOrEqual(floor); // ramp from the floor, not below
     expect(meso.priorities).toEqual(priorities);
@@ -1087,7 +1096,7 @@ describe('weakness-first first cycle', () => {
     const meso = await onboardWith(['biceps']);
     const v = weekVolume(meso, 1);
     expect(meso.priorities).toEqual(['biceps']);
-    for (const g of ALL_GROUPS) if (g !== 'biceps') expect(v.biceps, `biceps vs ${g}`).toBeGreaterThanOrEqual(Math.min(v[g], blendParams(normaliseGoals(GOALS)).setsBand[1]));
+    for (const g of ALL_GROUPS) if (g !== 'biceps') expect(v.biceps, `biceps vs ${g}`).toBeGreaterThanOrEqual(Math.min(direct(meso)[g], blendParams(normaliseGoals(GOALS)).setsBand[1]));
     // Priorities also weight the next cycle.
     const db = freshDb();
     await onboard(db, { experienceMonths: 24, goals: GOALS, daysPerWeek: 4, baselines: {}, now: day(0), mesoId: 'm1', priorities: ['biceps'] });

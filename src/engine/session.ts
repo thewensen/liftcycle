@@ -153,8 +153,21 @@ export function zonesFor(intent: SessionIntent, goals: Goals, block?: BlockPhase
 /** Exercises that work best with higher reps (R4.2: lateral raises 12-20, kept to a 2-5 wide range). */
 const HIGH_REP = new Set(['lateral_raise', 'rear_delt', 'face_pull']);
 
+/** High-fatigue hinges: never more than 6 reps a set, and only on heavy days (moderate days use an RDL). */
+export const HEAVY_HINGES = new Set(['deadlift', 'hex_deadlift', 'good_morning']);
+export const HINGE_REPS: [number, number] = [3, 6];
+/** Romanian deadlifts (any kit): 6-10 reps on every day. */
+export const RDL_REPS: [number, number] = [6, 10];
+
 /** The rep range an exercise gets on a session with these zones. */
 export function zoneOf(id: string, zones: SessionZones): [number, number] {
+  if (HEAVY_HINGES.has(id)) {
+    const [lo, hi] = id === 'good_morning' ? zones.secondary : zones.primary;
+    const bottom = Math.max(HINGE_REPS[0], Math.min(lo, HINGE_REPS[1] - 2));
+    const top = Math.min(HINGE_REPS[1], Math.max(hi, bottom + 2));
+    return [bottom, top];
+  }
+  if (getExercise(id).movement === 'rdl') return RDL_REPS;
   const r = roleOf(id);
   if (r === 'primary') {
     // A bodyweight pull-up is not a 1-3 rep lift: non-barbell primaries bottom out at 3-5.
