@@ -18,6 +18,8 @@ export interface NextCycleInput {
   equipment?: EquipmentProfile;
   /** Muscles the user wants to bring up; turns on the volume balancer (see volume.ts). */
   priorities?: MuscleGroup[];
+  /** Session length from the settings (minutes); see GenerateInput.sessionMinutes. */
+  sessionMinutes?: number;
 }
 
 /** Best accessory for a muscle that the equipment allows and the program does not already have. */
@@ -85,6 +87,7 @@ export function planNextCycle(input: NextCycleInput): NextCycleResult {
     now: input.now,
     equipment: input.equipment,
     priorities: input.priorities,
+    sessionMinutes: input.sessionMinutes,
   });
 
   const baseline = gen(adj);

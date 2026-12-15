@@ -223,6 +223,9 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
             <p className="eyebrow num">Lifting · Week {session.week} · Day {session.day}</p>
             <h2>{name}</h2>
             <p className="muted small num">{rx.length} exercises · about {minutesFor(rx, warmEnv ? sessionWarmupMinutes(rx.map((p) => ({ exerciseId: p.exerciseId, load: p.load })), warmEnv.eq, warmEnv.general) : 5)} min · {doneCount} of {meso.sessions.length} sessions done</p>
+            {session.why && <p className="muted small" data-testid="session-why">{session.why}</p>}
+            {!!session.lowVolume?.length && <p className="small" role="note" data-testid="low-volume">Trimmed to fit your session length, so {session.lowVolume.join(', ')} {session.lowVolume.length > 1 ? 'get' : 'gets'} under 8 sets this week. A longer session length in Settings brings them back.</p>}
+            {session.overTime && <p className="small" role="note" data-testid="over-time">About {session.minutes} min: longer than your session length even after trimming. Skip the last isolation if you're short on time.</p>}
           </div>
           {effective!.deload && <Badge tone="light" icon={<Feather size={16} aria-hidden />}>Deload</Badge>}
           {lightDay && <Badge tone="light" icon={<Feather size={16} aria-hidden />}>Light day</Badge>}

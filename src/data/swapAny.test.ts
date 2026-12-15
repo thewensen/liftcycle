@@ -134,7 +134,7 @@ describe('swap to any library exercise (data)', () => {
       if (scope === 'swapsCycle') await swapForCycle(a, 'bench', to, day(1), 'bench', { anyway: !canDo(to, getEquipment(await getProfile(a))) });
       const swapped = { ...s1, exercises: s1.exercises.map((e) => (e === from ? { ...e, exerciseId: to } : e)) };
       const rx = await prescribeSession(a, s1, { now: day(1) });
-      rx[s1.exercises.indexOf(from)] = await prescribeSwap(a, from, to, { now: day(1) });
+      rx[s1.exercises.indexOf(from)] = await prescribeSwap(a, from, to, { now: day(1), session: s1 });
       const draft = { mesoId: meso.id, session: swapped, prescriptions: rx, readiness: 3, [scope]: { bench: to } };
       expect((await finishDraft(a, draft, { id: 'x1', sets: asPrescribed(rx), now: day(1) })).ok).toBe(true);
       expect((await a.logs.get('x1'))!.swaps).toEqual({ bench: to });

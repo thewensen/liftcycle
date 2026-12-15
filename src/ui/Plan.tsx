@@ -207,6 +207,9 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
                     <div className="muted">{isDone ? 'Done' : isNext ? 'Next up' : 'Upcoming'} · {s.exercises.length} exercises</div>
                   </div>
                 </summary>
+                {s.why && <p className="muted small" data-testid="session-why" style={{ margin: '0 16px 8px' }}>{s.why}</p>}
+                {!!s.lowVolume?.length && <p className="small" role="note" data-testid="low-volume" style={{ margin: '0 16px 8px' }}>Trimmed for time: {s.lowVolume.join(', ')} under 8 sets this week.</p>}
+                {s.overTime && <p className="small" role="note" data-testid="over-time" style={{ margin: '0 16px 8px' }}>About {s.minutes} min: longer than your session length even after trimming.</p>}
                 {sx.map((p) => {
                   const prev = last[p.exerciseId];
                   const diff = prev !== undefined && p.load > 0 ? Math.round((p.load - prev) * 100) / 100 : null;

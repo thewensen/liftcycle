@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, Feather, Flag, Info, Repeat, Scale } from 'lucide-react';
 import { autoregulate, checkOverride, getExercise, initialTrack, isLoadable, isNewExercise, MAX_REPS_FOR_E1RM, nextLoad, rampSets, swapPlanned } from '../../engine';
-import type { EquipmentProfile, LoggedSet, Prescription } from '../../engine';
+import type { EquipmentProfile, LoggedSet, MuscleGroup, Prescription } from '../../engine';
 import {
   DRAFT_KEY, findPRs, finishDraft, getAllLogs, getProfile, loadEquipment, prescribeExercise, prescribeSwap, setStartingWeight, swapForCycle, weeksSince,
 } from '../../data/app';
@@ -13,7 +13,7 @@ import { explain, extraRepsNote, goUpHint, repsText, setsReps } from '../copy';
 import { uid, useUnits } from '../util';
 import { Dock } from './Dock';
 import type { DockValue } from './Dock';
-import { entriesFor, exerciseDone, rootOf, warmupSetsToLog, withGeneralTick, withRampState, withSwap } from './draft';
+import { entriesFor, exerciseDone, reorderDraft, rootOf, warmupSetsToLog, withGeneralTick, withRampState, withSwap } from './draft';
 import { GeneralWarmupCard, RampSets } from './Warmup';
 import type { Draft } from './draft';
 import { PlateMath } from './PlateMath';
@@ -42,7 +42,7 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
   const toast = useToast();
   const [draft, setDraft] = useState<Draft>(initial);
   const [eq, setEq] = useState<EquipmentProfile | null>(null);
-  const [ctx, setCtx] = useState({ novice: false, weeksInApp: 99 });
+  const [ctx, setCtx] = useState<{ novice: boolean; weeksInApp: number; priorities?: MuscleGroup[] }>({ novice: false, weeksInApp: 99 });
   const [loggedIds, setLoggedIds] = useState<ReadonlySet<string> | null>(null);
   const [painLifts, setPainLifts] = useState<Set<string>>(() => new Set());
   const [edit, setEdit] = useState<number | null>(null);
@@ -59,7 +59,7 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
       setEq(await loadEquipment(db));
       setLoggedIds(new Set((await getAllLogs(db)).flatMap((l) => l.sets.filter((x) => !x.warmup).map((x) => x.exerciseId))));
       const p = await getProfile(db);
-      if (p) setCtx({ novice: initialTrack(p.experienceMonths) === 'novice', weeksInApp: weeksSince(p.createdAt, new Date().toISOString()) });
+      if (p) setCtx({ novice: initialTrack(p.experienceMonths) === 'novice', weeksInApp: weeksSince(p.createdAt, new Date().toISOString()), priorities: p.priorities });
       const lifts = await db.lifts.bulkGet(initial.prescriptions.map((x) => x.exerciseId));
       setPainLifts(new Set(lifts.filter((l) => l?.painFlag).map((l) => l!.exerciseId)));
     })();
@@ -179,17 +179,17 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
     const fromId = p.exerciseId;
     const planned = draft.session.exercises.find((x) => x.exerciseId === fromId) ?? { ...p, reasons: [] };
     const now = new Date().toISOString();
-    const next = await prescribeSwap(db, planned, toId, { deload: draft.session.deload, lightDay: draft.lightDay, now });
+    const next = await prescribeSwap(db, planned, toId, { deload: draft.session.deload, lightDay: draft.lightDay, now, session: draft.session });
     // Future sessions hold fromId (after a cycle swap) or the root (after a today-only swap); both become toId.
     if (scope === 'cycle') await swapForCycle(db, fromId, toId, now, rootOf(draft, fromId), { anyway });
-    update((d) => ({
+    update((d) => reorderDraft({
       ...d,
-      session: { ...d.session, exercises: d.session.exercises.map((x) => (x.exerciseId === fromId ? swapPlanned(x, toId) : x)) },
+      session: { ...d.session, exercises: d.session.exercises.map((x) => (x.exerciseId === fromId ? swapPlanned(x, toId, d.session) : x)) },
       prescriptions: d.prescriptions.map((x) => (x.exerciseId === fromId ? next : x)),
       entries: d.entries.flatMap((x, j) => (x.exerciseId !== fromId ? [x] : d.entries.findIndex((y) => y.exerciseId === fromId) === j ? entriesFor(next) : [])),
       // Both scopes are saved on the log (finishDraft) so merge replay sees what was actually done.
       ...withSwap(d, rootOf(d, fromId), toId, scope),
-    }));
+    }, ctx.priorities));
     toast({ message: `Swapped to ${getExercise(toId).name}${scope === 'cycle' ? ' for the rest of this cycle' : ' for today'}` });
   }
 

@@ -59,3 +59,21 @@ describe('logging prefill with rep ranges', () => {
     expect(entriesFor({ ...rx, scheme: 'dp' })[0].reps).toBe(8);
   });
 });
+
+describe('reorderDraft (R3.8)', () => {
+  it('re-sorts after a swap but never moves an exercise with a logged set, and stays on the same exercise', async () => {
+    const { generateMesocycle, EMPTY_ADJUSTMENTS, normaliseGoals } = await import('../../engine');
+    const { reorderDraft } = await import('./draft');
+    const m = generateMesocycle({ id: 'm', index: 1, goals: normaliseGoals({ hyp: 0.6, str: 0.4 }), daysPerWeek: 4, liftTracks: {}, defaultTrack: 'main', adjustments: EMPTY_ADJUSTMENTS, liftStates: [], now: 'x' });
+    const session = { ...m.sessions[0], exercises: [...m.sessions[0].exercises].reverse() };
+    const rx = session.exercises.map((e) => ({ ...e, load: 10, reps: e.repMin, reasons: [] })) as never[];
+    const ids = session.exercises.map((e) => e.exerciseId);
+    const entries = ids.map((exerciseId, i) => ({ exerciseId, target: 10, targetReps: 8, load: 10, reps: 8, done: i === 0 }));
+    const d = { mesoId: 'm', session, prescriptions: rx, readiness: 3, entries, startedAt: 'x', current: 2 };
+    const out = reorderDraft(d);
+    expect(out.session.exercises[0].exerciseId).toBe(ids[0]); // logged: stays first
+    expect(out.prescriptions.map((p: { exerciseId: string }) => p.exerciseId)).toEqual(out.session.exercises.map((e) => e.exerciseId));
+    expect((out.prescriptions[out.current] as { exerciseId: string }).exerciseId).toBe(ids[2]);
+    expect(out.entries.map((e) => e.exerciseId)).toEqual(out.session.exercises.map((e) => e.exerciseId));
+  });
+});

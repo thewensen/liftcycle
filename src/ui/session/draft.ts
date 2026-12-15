@@ -1,4 +1,5 @@
-import type { LoggedSet, Prescription } from '../../engine';
+import { reorderSession } from '../../engine';
+import type { LoggedSet, MuscleGroup, Prescription } from '../../engine';
 import type { SessionDraftRef } from '../../data/app';
 
 export interface SetEntry {
@@ -37,6 +38,23 @@ export interface Draft extends SessionDraftRef {
   stopped?: string[];
   /** Absent in drafts saved before warm-ups existed. */
   warm?: WarmState;
+}
+
+/**
+ * After a swap, put the session back in computed order (R3.8): exercises with a logged set (or stopped)
+ * keep their place, the screen stays on the same exercise. Plans from before engine 1.6 are left as they are.
+ */
+export function reorderDraft(d: Draft, priorities: readonly MuscleGroup[] = []): Draft {
+  if (!d.session.intent) return d;
+  const fixed = new Set([...d.entries.filter((e) => e.done).map((e) => e.exerciseId), ...(d.stopped ?? [])]);
+  const session = reorderSession(d.session, priorities, fixed);
+  const pos = new Map(session.exercises.map((e, i) => [e.exerciseId, i]));
+  const at = (id: string) => pos.get(id) ?? Number.MAX_SAFE_INTEGER;
+  const prescriptions = d.prescriptions.map((p, i) => ({ p, i })).sort((a, b) => at(a.p.exerciseId) - at(b.p.exerciseId) || a.i - b.i).map((x) => x.p);
+  const entries = d.entries.map((e, i) => ({ e, i })).sort((a, b) => at(a.e.exerciseId) - at(b.e.exerciseId) || a.i - b.i).map((x) => x.e);
+  const currentId = d.prescriptions[d.current]?.exerciseId;
+  const current = Math.max(0, prescriptions.findIndex((p) => p.exerciseId === currentId));
+  return { ...d, session, prescriptions, entries, current };
 }
 
 export function entriesFor(p: Prescription): SetEntry[] {

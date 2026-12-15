@@ -8,6 +8,7 @@ import { canDo, DEFAULT_EQUIPMENT } from './equipment';
 import { ACCESSORY_FOR, ALL_GROUPS, getExercise } from './exercises';
 import { blendParams, normaliseGoals } from './goals';
 import type { GenerateInput } from './cycle';
+import { roleOf } from './session';
 import type { Goals, Mesocycle, MuscleGroup } from './types';
 
 /** Extra priority volume may grow the weekly total at most this much over the unbalanced plan. */
@@ -59,7 +60,9 @@ export function volumeTargets(goals: Goals, priorities: MuscleGroup[]): Record<M
   return Object.fromEntries(ALL_GROUPS.map((m) => [m, priorities.includes(m) ? lo + PRIORITY_BONUS : grow ? lo : 0])) as Record<MuscleGroup, number>;
 }
 
-const maxSets = (id: string) => (id === 'deadlift' ? MAX_SETS.deadlift : getExercise(id).main ? MAX_SETS.main : MAX_SETS.accessory);
+/** Main lifts and heavy vertical pulls (primary role) are never trimmed as accessories. */
+const primary = (id: string) => getExercise(id).main || roleOf(id) === 'primary';
+const maxSets = (id: string) => (id === 'deadlift' ? MAX_SETS.deadlift : primary(id) ? MAX_SETS.main : MAX_SETS.accessory);
 
 export function balanceVolume(input: GenerateInput, build: (i: GenerateInput) => Mesocycle): Mesocycle {
   const priorities = input.priorities ?? [];
@@ -70,7 +73,8 @@ export function balanceVolume(input: GenerateInput, build: (i: GenerateInput) =>
   let adjustments = input.adjustments;
   const weekSets = (m: Mesocycle) => m.sessions.filter((s) => s.week === 1).reduce((a, s) => a + s.exercises.reduce((b, e) => b + e.sets, 0), 0);
   // Caps are measured against the plan as the template made it, before any balancing.
-  const original = weekSets(build({ ...input, balance: {} }));
+  // The frequency floor for priority muscles (more exercises) still has to fit these caps.
+  const original = weekSets(build({ ...input, priorities: [], balance: {} }));
   const cap = Math.round(original * SETS_CAP_FACTOR);
   const hardCap = Math.floor(original * HARD_CAP_FACTOR);
 
@@ -121,7 +125,7 @@ export function balanceVolume(input: GenerateInput, build: (i: GenerateInput) =>
     const trimOne = (g?: MuscleGroup): boolean => {
       const surplus = (id: string) => Math.min(...getExercise(id).muscles.filter((m) => m.group in V)
         .map((m) => V[m.group] - occ[id] * m.weight - target[m.group]));
-      const c = ids.filter((id) => !getExercise(id).main && lowOf(id) > 2 && surplus(id) >= 0
+      const c = ids.filter((id) => !primary(id) && lowOf(id) > 2 && surplus(id) >= 0
         && !getExercise(id).muscles.some((m) => m.weight >= 1 && (isPrio(m.group) || m.group === g)))
         .sort((a, b) => surplus(b) - surplus(a) || (a < b ? -1 : 1));
       if (!c.length) return false;
@@ -130,7 +134,7 @@ export function balanceVolume(input: GenerateInput, build: (i: GenerateInput) =>
     };
     const addFor = (g: MuscleGroup): string | null => {
       const options = ids.filter((id) => setsOf(id) < maxSets(id) && direct(id, g))
-        .sort((a, b) => (getExercise(a).main ? 10 : 0) + spill(a, g) + setsOf(a) * 0.01 - ((getExercise(b).main ? 10 : 0) + spill(b, g) + setsOf(b) * 0.01) || (a < b ? -1 : 1));
+        .sort((a, b) => (primary(a) ? 10 : 0) + spill(a, g) + setsOf(a) * 0.01 - ((primary(b) ? 10 : 0) + spill(b, g) + setsOf(b) * 0.01) || (a < b ? -1 : 1));
       return options[0] ?? null;
     };
 
@@ -163,18 +167,26 @@ export function balanceVolume(input: GenerateInput, build: (i: GenerateInput) =>
         if (trimOne(p)) continue;
         const id = addFor(p);
         if (id && total + occ[id] <= cap && V[p] + occ[id] <= bandTop + 1e-9) { step(id, 1); continue; }
+        // At the cap: borrow a set from a priority that is well ahead of this one (never below its own target).
+        if (id && V[p] + occ[id] <= bandTop + 1e-9) {
+          const donor = ids.filter((x) => !primary(x) && lowOf(x) > 2 && !direct(x, p)
+            && getExercise(x).muscles.every((m) => !(m.group in V) || (V[m.group] - occ[x] * m.weight >= target[m.group] - 1e-9 && (!isPrio(m.group) || m.weight < 1 || V[m.group] - occ[x] * m.weight >= V[p] + occ[id] - 1e-9))))
+            .sort((a, b) => topVol(b) - topVol(a) || (a < b ? -1 : 1))[0];
+          if (donor && total - occ[donor] + occ[id] <= cap) { step(donor, -1); step(id, 1); continue; }
+        }
         if (!id) maxed.push(p);
         done.add(p);
       }
       // A priority still behind because its exercises are maxed gets another exercise.
       const extra = maxed.map(extraFor).filter((x): x is string => !!x);
-      if (extra.length && pass < 4 && total < cap) { adjustments = { ...adjustments, added: [...adjustments.added, ...extra] }; continue; }
+      // Up to the hard cap: steps 4-5 then trim non-priority accessories back towards the soft cap.
+      if (extra.length && pass < 4 && total < hardCap) { adjustments = { ...adjustments, added: [...adjustments.added, ...extra] }; continue; }
     }
 
     // 3. Non-priority muscles above the top of the band give sets back (their accessories only).
     for (let i = 0; i < 100; i++) {
       const over = ALL_GROUPS.filter((g) => !isPrio(g) && V[g] > bandTop + 1e-9);
-      const id = ids.filter((x) => !getExercise(x).main && lowOf(x) > 2
+      const id = ids.filter((x) => !primary(x) && lowOf(x) > 2
         && getExercise(x).muscles.some((m) => m.weight >= 1 && over.includes(m.group))
         && !getExercise(x).muscles.some((m) => m.weight >= 1 && isPrio(m.group))
         && getExercise(x).muscles.every((m) => !(m.group in V) || V[m.group] - occ[x] * m.weight >= target[m.group] - 1e-9)).sort()[0];
@@ -188,14 +200,15 @@ export function balanceVolume(input: GenerateInput, build: (i: GenerateInput) =>
     // 5. Hard cap, guaranteed: trim any accessory (most-trained muscle first, priorities last); if that
     // is not enough (e.g. exercises added in a later pass), fall back to the unbalanced template.
     while (total > hardCap) {
-      const id = ids.filter((x) => !getExercise(x).main && lowOf(x) > 2)
+      const id = ids.filter((x) => !primary(x) && lowOf(x) > 2)
         .sort((a, b) => (feedsPrio(a) ? 1 : 0) - (feedsPrio(b) ? 1 : 0) || topVol(b) - topVol(a) || (a < b ? -1 : 1))[0];
       if (!id) break;
       step(id, -1);
     }
     for (const id of Object.keys(bal)) if (bal[id] === 0) delete bal[id];
     const out = build({ ...input, adjustments, balance: bal });
-    const chosen = weekSets(out) <= hardCap ? out : build({ ...input, balance: {} });
+    const plain = build({ ...input, balance: {} });
+    const chosen = weekSets(out) <= hardCap ? out : weekSets(plain) <= hardCap ? plain : build({ ...input, balance: {}, frequencyOnlyForGoals: true });
     // Exercises the balancer added are part of this plan only: the stored adjustments stay the user's /
     // review's own, so the next generation (rebuild, next cycle) balances from scratch, not on top.
     return { ...chosen, adjustments: input.adjustments };

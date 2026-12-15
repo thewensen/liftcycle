@@ -146,12 +146,30 @@ export interface PlannedExercise {
   reasons: string[];
 }
 
+/** One intensity intent per session (engine 1.6+): all main lifts of the day share it. */
+export type SessionIntent = 'heavy' | 'moderate';
+/** Rep range per exercise tier on a session (engine 1.6+). Swaps re-derive their range from these. */
+export interface SessionZones {
+  primary: [number, number];
+  secondary: [number, number];
+  isolation: [number, number];
+}
+
 export interface PlannedSession {
   id: string;
   week: number; // 1-based
   day: number; // 1-based
   deload: boolean;
   exercises: PlannedExercise[];
+  /** Engine 1.6+: the day's intent, its rep zones and a one-line why. Absent on older plans (kept as they were). */
+  intent?: SessionIntent;
+  zones?: SessionZones;
+  why?: string;
+  /** Engine 1.6+: estimated minutes (R6.3), and whether it is still over the session length + 10% after trimming. */
+  minutes?: number;
+  overTime?: boolean;
+  /** Muscles that fell under the weekly floor (about 8 sets) because sets were cut here for time. */
+  lowVolume?: MuscleGroup[];
 }
 
 export interface Mesocycle {
