@@ -13,6 +13,8 @@ export interface SetEntry {
   rir?: number;
   pain?: boolean;
   override?: boolean;
+  /** The user said "Yes, it's right" to the outlier check: the set counts at once. */
+  confirmed?: boolean;
   done: boolean;
 }
 

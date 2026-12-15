@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, Feather, Flag, Info, Repeat, Scale } from 'lucide-react';
-import { autoregulate, checkOverride, getExercise, initialTrack, isLoadable, isNewExercise, MAX_REPS_FOR_E1RM, nextLoad, rampSets, swapPlanned } from '../../engine';
+import { autoregulate, checkOverride, getExercise, initialTrack, isLoadable, isOutlierSet, isNewExercise, MAX_REPS_FOR_E1RM, nextLoad, rampSets, swapPlanned } from '../../engine';
 import type { EquipmentProfile, LoggedSet, MuscleGroup, Prescription } from '../../engine';
 import {
   DRAFT_KEY, findPRs, finishDraft, getAllLogs, getProfile, loadEquipment, prescribeExercise, prescribeSwap, setStartingWeight, swapForCycle, weeksSince,
@@ -30,6 +30,7 @@ type Note = { kind: 'down'; exerciseId: string; load: number; undo: Draft['entri
 type SheetState =
   | { kind: 'over'; idx: number; pct: number; pain: boolean }
   | { kind: 'blocked'; idx: number; message: string }
+  | { kind: 'outlier'; idx: number; pain: boolean; value: DockValue }
   | { kind: 'pain' } | { kind: 'swap' } | { kind: 'info' } | { kind: 'start'; load: number; reps: number; error?: string; confirm?: string } | { kind: 'finish'; missing: number } | { kind: 'stale'; message: string } | null;
 
 const restFor = (id: string, s: Settings) => (getExercise(id).main ? s.restDefaults.main : s.restDefaults.accessory);
@@ -48,6 +49,7 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
   const [ctx, setCtx] = useState<{ novice: boolean; weeksInApp: number; priorities?: MuscleGroup[] }>({ novice: false, weeksInApp: 99 });
   const [loggedIds, setLoggedIds] = useState<ReadonlySet<string> | null>(null);
   const [painLifts, setPainLifts] = useState<Set<string>>(() => new Set());
+  const [e1rms, setE1rms] = useState<Map<string, number>>(() => new Map());
   const [edit, setEdit] = useState<number | null>(null);
   const [dock, setDock] = useState<DockValue>({ load: 0, reps: 0 });
   const [note, setNote] = useState<Note>(null);
@@ -65,6 +67,7 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
       if (p) setCtx({ novice: initialTrack(p.experienceMonths) === 'novice', weeksInApp: weeksSince(p.createdAt, new Date().toISOString()), priorities: p.priorities });
       const lifts = await db.lifts.bulkGet(initial.prescriptions.map((x) => x.exerciseId));
       setPainLifts(new Set(lifts.filter((l) => l?.painFlag).map((l) => l!.exerciseId)));
+      setE1rms(new Map(lifts.flatMap((l) => (l && l.e1rm !== null ? [[l.exerciseId, l.e1rm] as [string, number]] : []))));
     })();
   }, [initial.prescriptions]);
 
@@ -128,10 +131,10 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
     return any >= 0 ? { ...d, current: any } : d;
   }, []);
 
-  function commit(idx: number, override: boolean, pain: boolean, value: DockValue = dock) {
+  function commit(idx: number, override: boolean, pain: boolean, value: DockValue = dock, confirmed = false) {
     const e = draft.entries[idx];
     if (edit !== null) {
-      update((d) => ({ ...d, entries: d.entries.map((x, j) => (j === idx ? { ...x, ...value, override, pain: pain || x.pain } : x)) }));
+      update((d) => ({ ...d, entries: d.entries.map((x, j) => (j === idx ? { ...x, ...value, override, pain: pain || x.pain, confirmed: confirmed || undefined } : x)) }));
       setEdit(null);
       toast({ message: 'Set updated' });
       return;
@@ -139,7 +142,7 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
     const adj = eq ? autoregulate({ exerciseId: e.exerciseId, load: e.target, reps: e.targetReps, targetRir: p.targetRir }, { reps: value.reps, rir: value.rir }, eq) : { kind: 'none' as const, load: e.target };
     update((d) => {
       const before = d.entries;
-      let entries = before.map((x, j) => (j === idx ? { ...x, ...value, done: true, override: override || undefined, pain: pain || undefined } : x));
+      let entries = before.map((x, j) => (j === idx ? { ...x, ...value, done: true, override: override || undefined, pain: pain || undefined, confirmed: confirmed || undefined } : x));
       if (adj.kind === 'down' && adj.load < e.target) {
         entries = entries.map((x, j) => (x.exerciseId === e.exerciseId && !x.done && j > idx ? { ...x, target: adj.load, load: adj.load } : x));
         setNote({ kind: 'down', exerciseId: e.exerciseId, load: adj.load, undo: before.map((x, j) => (j === idx ? entries[j] : x)) });
@@ -163,6 +166,8 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
     const check = checkOverride(e.target, dock.load, { ...ctx, painFlag: painLifts.has(e.exerciseId) });
     if (check.status === 'blocked') return setSheet({ kind: 'blocked', idx: active, message: check.message! });
     if (check.status === 'confirm' && check.pct > 0) return setSheet({ kind: 'over', idx: active, pct: check.pct, pain });
+    // Outlier guard (G2): far above this lift's estimated max. Ask now, so a real set counts today.
+    if (isOutlierSet(e1rms.get(e.exerciseId) ?? null, p, { ...dock })) return setSheet({ kind: 'outlier', idx: active, pain, value: { ...dock } });
     commit(active, false, pain);
   }
 
@@ -172,7 +177,7 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
 
   function deleteSet(i: number) {
     const before = draft;
-    update((d) => ({ ...d, entries: d.entries.map((x, j) => (j === i ? { ...x, done: false, load: x.target, reps: x.reps, pain: undefined, override: undefined } : x)) }));
+    update((d) => ({ ...d, entries: d.entries.map((x, j) => (j === i ? { ...x, done: false, load: x.target, reps: x.reps, pain: undefined, override: undefined, confirmed: undefined } : x)) }));
     setEdit(null);
     toast({ message: 'Set removed', undo: () => setDraft(before) });
   }
@@ -235,7 +240,7 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
     setSaving(true);
     const done = draft.entries.filter((e) => e.done);
     const sets: LoggedSet[] = done.map((e) => ({
-      exerciseId: e.exerciseId, load: e.load, reps: e.reps, rir: e.rir, pain: e.pain || undefined, override: e.override || undefined,
+      exerciseId: e.exerciseId, load: e.load, reps: e.reps, rir: e.rir, pain: e.pain || undefined, override: e.override || undefined, confirmed: e.confirmed || undefined,
     }));
     // Each exercise's warm-up sets come before its work sets. They carry warmup: true and never count as work.
     const warmLogged = warmupSetsToLog(draft);
@@ -413,6 +418,15 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
             <Button block onClick={() => { const v = { ...dock, load: draft.entries[sheet.idx].target }; setDock(v); setSheet(null); commit(sheet.idx, false, sheet.pain, v); }}>Use {u.fmt(draft.entries[sheet.idx].target)}</Button>
           </>}>
           <p className="muted">Heavier sets than planned don't count towards your estimated max, so one big day can't push the plan too far.</p>
+        </Sheet>
+      )}
+      {sheet?.kind === 'outlier' && (
+        <Sheet title={`${u.fmt(sheet.value.load)} × ${sheet.value.reps} is well above what you've done on ${ex.name}. Is that right?`} onClose={() => setSheet(null)} hideCancel
+          actions={<>
+            <Button variant="primary" block onClick={() => { setSheet(null); commit(sheet.idx, false, sheet.pain, sheet.value, true); }}>Yes, it's right</Button>
+            <Button block onClick={() => setSheet(null)}>Fix it</Button>
+          </>}>
+          <p className="muted">If it's right, it counts from today and your plan catches up. If it was a typo, fix the weight or reps first.</p>
         </Sheet>
       )}
       {sheet?.kind === 'blocked' && (

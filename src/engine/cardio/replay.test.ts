@@ -329,15 +329,17 @@ describe('session floors and easier run/walk after pain', () => {
     }
   });
 
-  it('a pain-flagged run/walk comes back with shorter runs, then repeats at full length when pain-free', () => {
+  it('a pain-flagged run/walk comes back one level lower, then repeats the level that hurt when pain-free', () => {
     const cycle = c25k();
     const { rxs } = simulate(cycle, 21, (n) => (n === 3 ? { rpe: 5, pain: true } : { rpe: 5 }));
     const flagged = rxs[3].rx;
     const eased = rxs[4].rx;
     expect(eased.sessionId).toBe(flagged.sessionId);
-    expect(runningSecs(eased.structure!)).toBeLessThanOrEqual(Math.floor(runningSecs(flagged.structure!) * 0.75));
+    // one level back: each run interval a minute shorter (never under a minute), walks the same
+    expect(eased.structure!.blocks.map((b) => b.run)).toEqual(flagged.structure!.blocks.map((b) => Math.max(60, b.run - 60)));
+    expect(runningSecs(eased.structure!)).toBeLessThan(runningSecs(flagged.structure!));
     expect(eased.structure!.blocks.map((b) => b.walk)).toEqual(flagged.structure!.blocks.map((b) => b.walk));
-    expect(eased.reasons.join(' ')).toMatch(/Shorter runs/);
+    expect(eased.reasons.join(' ')).toMatch(/One level back until a pain-free run/);
     expect(rxs[5].rx.sessionId).toBe(flagged.sessionId); // pain-free on the shorter version: repeat at full length
     expect(rxs[5].rx.structure).toEqual(flagged.structure);
     expect(rxs[6].rx.sessionId).not.toBe(flagged.sessionId);

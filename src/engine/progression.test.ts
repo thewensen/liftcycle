@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
+import { isOutlierSet,
   autoregulate, repRange, checkOverride, initLiftState, isStalled, OUTGROWN_ADVICE_REPS, OUTGROWN_REASON, prescribe, shouldGraduate,
   nextStep, shouldReactiveDeload, updateLiftState, performanceLoad,
 } from './progression';
@@ -696,6 +696,24 @@ describe('performance-led progression (no % caps)', () => {
     expect(again.e1rm!).toBeGreaterThan(80);
     // a load over 2x the plan is held the same way
     expect(updateLiftState(s, rx, sets('row', 150, [10, 10, 10], 2), ctx).workingLoad).toBe(60);
+  });
+
+  it('typo guard: a set the user confirmed ("Yes, it\'s right") counts at once, with no second session', () => {
+    const s: LiftState = { ...at('row', 60), e1rm: 80, e1rmHistory: [{ date: NOW, value: 80 }, { date: NOW, value: 80 }, { date: NOW, value: 80 }] };
+    const rx = prescribe(rowPlan, s);
+    expect(isOutlierSet(80, rx, { load: 100, reps: 10, rir: 2 })).toBe(true);
+    expect(isOutlierSet(80, rx, { load: 60, reps: 10, rir: 2 })).toBe(false);
+    expect(isOutlierSet(null, rx, { load: 100, reps: 10, rir: 2 })).toBe(false); // no data of its own yet: calibration
+    expect(isOutlierSet(80, rx, { load: 100, reps: 10, rir: 2, warmup: true })).toBe(false);
+    const confirmed = sets('row', 100, [10, 10, 10], 2).map((x) => ({ ...x, confirmed: true }));
+    const done = updateLiftState(s, rx, confirmed, ctx);
+    expect(done.pendingE1rm).toBeUndefined();
+    expect(done.e1rm!).toBeGreaterThan(80);
+    // only some outlying sets confirmed: still held for a second session
+    const partly = sets('row', 100, [10, 10, 10], 2).map((x, i) => (i === 0 ? { ...x, confirmed: true } : x));
+    const held = updateLiftState(s, rx, partly, ctx);
+    expect(held.e1rm).toBe(80);
+    expect(held.pendingE1rm).toBeGreaterThan(120);
   });
 
   it('override: confirm only above +20% or below -30%; never blocked unless pain-flagged', () => {

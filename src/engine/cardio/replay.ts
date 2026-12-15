@@ -6,7 +6,7 @@
 // Autoregulation (scope 3.4): completed at or under the target RPE progresses; 1 over holds; 2 or more over,
 // stopped early or cut short counts as hard, and twice in a row steps back (run/walk: repeat the session,
 // then the week). A pain flag stops progression for that session type until a completed pain-free session and
-// suggests rest. Missed sessions never move anyone ahead: half or more of a week missed repeats the week, a
+// suggests rest (run/walk: one level back, each run interval a minute shorter, until pain-free). Missed sessions never move anyone ahead: half or more of a week missed repeats the week, a
 // 14-day gap steps back a week and a 28-day gap two (with a re-check).
 import { cloneStructure, runningSecs, totalSecs } from '../runs';
 import type { RunStructure } from '../runs';
@@ -14,20 +14,20 @@ import { addDays, mondayOf, weekdayOf } from '../runSchedule';
 import { CONSISTENT_WEEKS, longRunAdvice, longestRecentRunSecs, recoveryWeekDue, weeklyRampCap } from './caps';
 import { cycleLadder, plannedStep, RECOVERY_FACTOR, weekFactor, weekSessions } from './generate';
 import { modalityOf } from './legacy';
-import { buildSegments, CARDIO_ZONES, fitSegments, fitStructure, MIN_SESSION_MINS, RUNWALK_RPE, segmentsSecs, sessionTargetRpe, sessionZone, structureSegments } from './prescription';
+import { buildSegments, CARDIO_ZONES, fitSegments, MIN_SESSION_MINS, RUNWALK_RPE, segmentsSecs, sessionTargetRpe, sessionZone, structureSegments } from './prescription';
 import type { CardioCycle, CardioLog, CardioModality, CardioSessionType, CardioZone, PlannedCardioSession, Segment } from './types';
 
 /** A session counts as completed at 90% of its planned time or more (and not stopped early). */
 export const COMPLETE_FRACTION = 0.9;
 export const GAP_STEP_BACK_DAYS = 14;
-/** Run/walk after a pain flag: the run intervals at 75%. */
-export const PAIN_RUNWALK_FACTOR = 0.75;
 export const GAP_STEP_BACK_TWO_DAYS = 28;
 /** Couch to 5K follows the user: after a good level each run interval grows by this many seconds (one level). */
 export const FOLLOW_STEP_SECS = 60;
 /** ... and by this many when the last run felt easy (RPE at or under `FEELS_EASY_RPE`). */
 export const FOLLOW_EASY_STEP_SECS = 120;
 export const FEELS_EASY_RPE = 3;
+/** Run/walk after a pain flag: one level back (each run interval this much shorter, walks unchanged) until pain-free. */
+export const PAIN_STEP_BACK_SECS = FOLLOW_STEP_SECS;
 /** Shortest run interval a step back leaves. */
 const MIN_INTERVAL_SECS = 60;
 /** Logs kept in the state for the 30-day longest run, the weekly average and the pace hint. */
@@ -258,10 +258,10 @@ function applyDraft(s: CardioState, cycle: CardioCycle, log: CardioLog, index: M
 
   if (type === 'runwalk') {
     let to: { week: number; slot: number } | null = { week: session.week, slot: session.slot };
-    if (kind === 'progress' && wasHeld) { s.hardStreak[type] = 0; reason = 'Pain-free on the shorter version: repeat this session at full length.'; }
+    if (kind === 'progress' && wasHeld) { s.hardStreak[type] = 0; reason = 'Pain-free one level back: repeat this session at the full level.'; }
     else if (kind === 'progress') { s.hardStreak[type] = 0; to = nextAfter(cycle, session); reason = 'Done: on to the next session.'; }
     else if (kind === 'hold') { s.hardStreak[type] = 0; reason = 'Felt a little harder than planned: repeat this session.'; }
-    else if (kind === 'pain') reason = 'Pain flagged: no progression; rest, then repeat this session with shorter runs.';
+    else if (kind === 'pain') reason = 'Pain flagged: no progression; rest, then one level back until a pain-free run.';
     else {
       const streak = (s.hardStreak[type] ?? 0) + 1;
       if (streak >= 2) {
@@ -412,15 +412,18 @@ export type FollowKind = 'up' | 'repeat' | 'back';
  * last program run (within 14 days), the program follows that run's structure (walks and rounds kept):
  * - a new program week (the week rule moved the user on) after a good run (RPE at or under the target, no pain,
  *   completed): each run interval +1 minute, +2 when it felt easy (RPE 3 or less);
- * - the same week (level not done yet at the user's runs a week) or a hard run (RPE over the target): repeat it;
- * - stopped early or cut short: back one level (each run interval -1 minute); pain: the same level, eased by the pain rule.
+ * - the same week after an easy run (RPE 3 or less, completed, no pain): on to the next level (+1 minute) now,
+ *   without waiting for the rest of the week's runs (GUESS: +1 minute, the size of one level);
+ * - the same week otherwise (level not done yet at the user's runs a week) or a hard run (RPE over the target): repeat it;
+ * - stopped early, cut short or pain: back one level (each run interval -1 minute; `pain` marks the pain case).
+ *   After a pain-free run one level back on the same session, the level that hurt is repeated.
  * Returns null when the template stands (it is harder, or no recent run).
  */
-export function followUser(cycle: CardioCycle, state: CardioState, template: RunStructure, today: string, week?: number): { structure: RunStructure; last: RunStructure; kind: FollowKind; why: string } | null {
+export function followUser(cycle: CardioCycle, state: CardioState, template: RunStructure, today: string, week?: number): { structure: RunStructure; last: RunStructure; kind: FollowKind; why: string; pain?: boolean; weekly?: boolean } | null {
   const idx = sessionIndex(cycle);
   const program = state.logs.filter((l) => modalityOf(l) === 'run' && !l.mixed && l.cycleId === cycle.id && idx.get(l.plannedSessionId ?? '')?.type === 'runwalk' && runningSecs(l.structure) > 0);
   const latest = program[program.length - 1];
-  // A pain-free repeat of a shorter (pain-eased) session goes back to the level that hurt, not the eased one.
+  // A pain-free repeat of a session stepped back for pain goes back to the level that hurt, not the lower one.
   const before = program[program.length - 2];
   const last = latest && before && before.pain && latest.plannedSessionId === before.plannedSessionId ? before : latest;
   if (!last || daysBetween(last.date.slice(0, 10), today) > GAP_STEP_BACK_DAYS) return null;
@@ -431,18 +434,25 @@ export function followUser(cycle: CardioCycle, state: CardioState, template: Run
   const out = cloneStructure(was);
   const shift = (d: number) => { for (const b of out.blocks) b.run = Math.max(MIN_INTERVAL_SECS, b.run + d); };
   const rpeTxt = rpe !== null ? ` (RPE ${rpe})` : '';
-  // Pain: the same level, eased by the pain rule below (run intervals about a quarter shorter) until pain-free.
-  if (last === latest && latest.pain) return { structure: out, last: was, kind: 'repeat', why: 'you flagged pain, so the runs are eased' };
+  // Pain: one level back (each run interval a minute shorter, walks the same) until a pain-free run.
+  if (last === latest && latest.pain) {
+    shift(-PAIN_STEP_BACK_SECS);
+    return { structure: out, last: was, kind: 'back', why: 'you flagged pain, so one level back', pain: true };
+  }
   if (last === latest && (latest.stoppedEarly || dur < COMPLETE_FRACTION * totalSecs(was))) {
     shift(-FOLLOW_STEP_SECS);
     return { structure: out, last: was, kind: 'back', why: 'your last run was cut short, so one level back' };
   }
-  if (last !== latest || (rpe !== null && rpe > RUNWALK_RPE)) return { structure: out, last: was, kind: 'repeat', why: `repeat: your last run felt hard${rpeTxt}` };
+  if (last !== latest) return { structure: out, last: was, kind: 'repeat', why: 'pain-free one level back, so back to the level that hurt' };
+  if (rpe !== null && rpe > RUNWALK_RPE) return { structure: out, last: was, kind: 'repeat', why: `repeat: your last run felt hard${rpeTxt}` };
   const lastWeek = idx.get(last.plannedSessionId ?? '')?.week ?? 0;
-  if (week === undefined || week <= lastWeek) return { structure: out, last: was, kind: 'repeat', why: 'same level until you have done this week\'s runs' };
   const easy = rpe !== null && rpe <= FEELS_EASY_RPE;
+  if (week === undefined || week <= lastWeek) {
+    if (easy) { shift(FOLLOW_STEP_SECS); return { structure: out, last: was, kind: 'up', why: `your last run felt easy${rpeTxt}, so on to the next level now` }; }
+    return { structure: out, last: was, kind: 'repeat', why: 'same level until you have done this week\'s runs' };
+  }
   shift(easy ? FOLLOW_EASY_STEP_SECS : FOLLOW_STEP_SECS);
-  return { structure: out, last: was, kind: 'up', why: `last week's runs felt ${easy ? 'easy' : 'good'}${rpeTxt}` };
+  return { structure: out, last: was, kind: 'up', why: `last week's runs felt ${easy ? 'easy' : 'good'}${rpeTxt}`, weekly: true };
 }
 
 function paceHint(state: CardioState): number | null {
@@ -488,9 +498,9 @@ export function prescribeCardio(cycle: CardioCycle, stateIn: CardioState, today:
     followed = followUser(cycle, state, structure, today, week);
     if (followed) structure = followed.structure;
     if (state.painHold.runwalk) {
-      // Easier while a pain flag holds: run intervals cut by a quarter, walks unchanged.
-      structure = fitStructure(structure, Math.floor(runningSecs(structure) * PAIN_RUNWALK_FACTOR));
-      reasons.push('Shorter runs until a pain-free session: each run interval is cut by about a quarter, walks stay the same.');
+      // One level back while a pain flag holds (followUser already stepped back from the run that hurt).
+      if (!followed?.pain) structure = { ...structure, blocks: structure.blocks.map((b) => ({ ...b, run: Math.max(MIN_INTERVAL_SECS, b.run - PAIN_STEP_BACK_SECS) })) };
+      reasons.push('One level back until a pain-free run: each run interval is a minute shorter, walks stay the same.');
     }
     segments = structureSegments(structure);
   } else {
@@ -551,7 +561,7 @@ export function prescribeCardio(cycle: CardioCycle, stateIn: CardioState, today:
 
   if (followed && structure && !rest) {
     const n = followed.structure.blocks[0]?.reps ?? 1;
-    reasons.push(`Following your progress: ${n}x${fmtRunMins(longestInterval(structure))}-min runs${followed.kind === 'up' ? '' : followed.kind === 'repeat' ? ' again' : ''} (last week ${fmtRunMins(longestInterval(followed.last))}): ${followed.why}.`);
+    reasons.push(`Following your progress: ${n}x${fmtRunMins(longestInterval(structure))}-min runs${followed.kind === 'up' ? '' : followed.kind === 'repeat' ? ' again' : ''} (last ${followed.weekly ? 'week' : 'run'} ${fmtRunMins(longestInterval(followed.last))}): ${followed.why}.`);
   }
 
   const targetRpe = structure ? RUNWALK_RPE : sessionTargetRpe(segments);
