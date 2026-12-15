@@ -208,8 +208,9 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
             const sx = rx[s.id] ?? [];
             const future = s.week > nowWeek;
             return (
-              <details key={s.id} className="card day" open={isNext} style={{ padding: 0 }}>
-                <summary>
+              <div key={s.id} className="day-wrap" style={{ position: 'relative' }}>
+              <details className="card day" open={isNext} style={{ padding: 0 }}>
+                <summary style={{ paddingRight: 56 }}>
                   <span className={`dot${isDone ? ' ok' : isNext ? ' next' : ''}`} aria-hidden>{isDone ? '✓' : s.day}</span>
                   <div className="grow">
                     <b>Day {s.day} · {sessionName(s)}</b>
@@ -221,15 +222,6 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
                       </div>
                     )}
                   </div>
-                  {(s.why || !!s.lowVolume?.length || s.overTime) && (
-                    <span onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}>
-                      <InfoButton about={`Day ${s.day}`} title={DAY_INFO_TITLE(s.day, sessionName(s).toLowerCase())} testId="session-why" rows={[
-                        ...(s.why ? [{ label: 'Why this day', text: s.why }] : []),
-                        ...(s.lowVolume?.length ? [{ label: 'Trimmed for time', text: `${s.lowVolume.join(', ')} under 8 sets this week.` }] : []),
-                        ...(s.overTime ? [{ label: 'Longer than planned', text: `About ${s.minutes} min, longer than your session length even after trimming.` }] : []),
-                      ]} />
-                    </span>
-                  )}
                 </summary>
                 {sx.map((p) => {
                   const prev = last[p.exerciseId];
@@ -246,6 +238,16 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
                   );
                 })}
               </details>
+                {(s.why || !!s.lowVolume?.length || s.overTime) && (
+                  <span style={{ position: 'absolute', top: 8, right: 8 }}>
+                      <InfoButton about={`Day ${s.day}`} title={DAY_INFO_TITLE(s.day, sessionName(s).toLowerCase())} testId="session-why" rows={[
+                        ...(s.why ? [{ label: 'Why this day', text: s.why }] : []),
+                        ...(s.lowVolume?.length ? [{ label: 'Trimmed for time', text: `${s.lowVolume.join(', ')} under 8 sets this week.` }] : []),
+                        ...(s.overTime ? [{ label: 'Longer than planned', text: `About ${s.minutes} min, longer than your session length even after trimming.` }] : []),
+                      ]} />
+                  </span>
+                )}
+              </div>
             );
           })}
         </div>
