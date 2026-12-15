@@ -101,12 +101,15 @@ describe('custom plan: block vs warn', () => {
     const chest = tpl([[auto('bench', { sets: 6 }), auto('incline_db', { sets: 6 }), auto('cable_fly', { sets: 6 })], lower]);
     // session-sets: 8 x 4-6 sets
     const lots = tpl([['bench', 'row', 'ohp', 'pulldown', 'lateral_raise', 'curl', 'pushdown', 'face_pull'].map((id) => auto(id, { sets: 4 })), lower]);
-    const rules = [heavyPair, hinge, exSets, chest, lots].map((t) => auditTemplate(t, input()).blockers.map((b) => b.rule));
-    expect(rules[0]).toContain('heavy-pair');
+    // Only the heavy-hinge rule blocks; set limits and the heavy pair are quality warnings.
+    const audits = [heavyPair, hinge, exSets, chest, lots].map((t) => auditTemplate(t, input()));
+    const rules = audits.map((a) => a.blockers.map((b) => b.rule));
+    const warned = audits.map((a) => a.warnings.map((b) => b.rule));
     expect(rules[1]).toContain('hinge');
-    expect(rules[2]).toContain('exercise-sets');
-    expect(rules[3]).toContain('muscle-session-sets');
-    expect(rules[4]).toContain('session-sets');
+    expect(warned[0]).toContain('heavy-pair');
+    expect(warned[2]).toContain('exercise-sets');
+    expect(warned[3]).toContain('muscle-session-sets');
+    expect(warned[4]).toContain('session-sets');
     for (const r of rules.flat()) expect([...SAFETY_RULES, 'template']).toContain(r);
   });
 

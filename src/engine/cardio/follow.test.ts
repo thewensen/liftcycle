@@ -20,53 +20,57 @@ const next = (logs: CardioLog[], today: string, c = cycle) => nextCardio(c, logs
 const runs = (rx: { structure?: RunStructure }) => rx.structure!.blocks.map((b) => b.run);
 
 describe('Couch to 5K follows the user', () => {
-  it("the user's case: week 1 was 5' runs, week 2 is not the 1:30 template; same walks and rounds", () => {
+  const s6: RunStructure = { warmup: 300, blocks: [{ run: 360, walk: 120, reps: 4 }], cooldown: 300 };
+
+  it("the user's case: week 1 was 4x5' runs, so week 2 is 5' + 4x(6' run + 2' walk) + 5', with no trim", () => {
     const rx = next(wk1, '2026-12-08');
     expect([rx.week, rx.slot]).toEqual([2, 1]);
-    const b = rx.structure!.blocks;
-    expect(b).toHaveLength(1);
-    expect(b[0].walk).toBe(120);
-    expect(b[0].reps).toBe(4);
-    expect(b[0].run).toBeGreaterThan(300); // longer than last week, never the 90 s template
-    expect(rx.reasons.join(' ')).toMatch(/Following your progress: .*-min runs \(last week 5\)/);
+    expect(rx.structure).toEqual(s6);
+    expect(rx.capped).toEqual([]);
+    expect(rx.needsConfirm).toBe(false);
+    expect(rx.reasons.join(' ')).toContain("Following your progress: 4x6-min runs (last week 5): last week's runs felt good (RPE 5).");
   });
 
-  it('with room under the caps the run interval is last week + 1 minute', () => {
-    const longer = log(1, 2, '2026-12-05', { rpe: 5, structure: { warmup: 300, blocks: [{ run: 300, walk: 120, reps: 4 }], cooldown: 300 } });
-    // a long run in the window lifts the single-run cap
-    const big = log(1, 1, '2026-12-01', { source: 'manual', planned: undefined, cycleId: undefined, plannedSessionId: undefined, structure: { warmup: 0, blocks: [{ run: 2400, walk: 0, reps: 1 }], cooldown: 0 }, durationSecs: 2400 });
-    const rx = next([big, wk1[0], longer], '2026-12-08');
-    expect(runs(rx)).toEqual([360]);
-    expect(rx.reasons.join(' ')).toContain('Following your progress: 6-min runs (last week 5)');
+  it('an easy week (RPE 3 or less) adds 2 minutes per run interval', () => {
+    const easy = [log(1, 1, '2026-12-03', { rpe: 3 }), log(1, 2, '2026-12-05', { rpe: 3 })];
+    expect(runs(next(easy, '2026-12-08'))).toEqual([420]);
   });
 
-  it('after a hard or painful run the same level repeats, never a step up', () => {
-    const s6: RunStructure = { warmup: 300, blocks: [{ run: 360, walk: 120, reps: 4 }], cooldown: 300 };
+  it('2 runs a week: the level holds for the 2nd run of the week, then moves on after 2 good sessions', () => {
     const w2 = log(2, 1, '2026-12-08', { rpe: 5, structure: s6 });
-    for (const bad of [{ rpe: 8 }, { stoppedEarly: true }] as Partial<CardioLog>[]) {
-      const rx = next([...wk1, w2, log(2, 2, '2026-12-10', { structure: s6, ...bad })], '2026-12-12');
-      expect(rx.week).toBe(2);
-      expect(runs(rx)).toEqual([360]);
-      expect(rx.reasons.join(' ')).toContain('Following your progress: 6-min runs again (last week 6)');
-    }
-    // a little over target (RPE 6): the program moves on, but the run intervals are held, not raised
-    const held = next([...wk1, w2, log(2, 2, '2026-12-10', { structure: s6, rpe: 6 })], '2026-12-12');
-    expect(runs(held)).toEqual([360]);
-    const painful = next([...wk1, w2, log(2, 2, '2026-12-10', { structure: s6, rpe: 5, pain: true })], '2026-12-12');
-    expect(runs(painful)[0]).toBeLessThan(360); // pain: shorter runs, as before
+    const second = next([...wk1, w2], '2026-12-10');
+    expect([second.week, second.slot]).toEqual([2, 2]);
+    expect(runs(second)).toEqual([360]);
+    const w3 = next([...wk1, w2, log(2, 2, '2026-12-10', { rpe: 5, structure: s6 })], '2026-12-15');
+    expect(w3.week).toBe(3);
+    expect(runs(w3)).toEqual([420]);
   });
 
-  it('the caps still win', () => {
-    const rx = next(wk1, '2026-12-08');
-    expect(runningSecs(rx.structure!)).toBeLessThanOrEqual(Math.floor(runningSecs(USER_WEEK1) * 1.1));
-    expect(rx.capped).toContain('single-run');
+  it('a hard run repeats; pain eases; an early stop goes back one level', () => {
+    const w2 = log(2, 1, '2026-12-08', { rpe: 5, structure: s6 });
+    const hard = next([...wk1, w2, log(2, 2, '2026-12-10', { structure: s6, rpe: 7 })], '2026-12-12');
+    expect(runs(hard)).toEqual([360]);
+    expect(hard.reasons.join(' ')).toMatch(/4x6-min runs again .*felt hard \(RPE 7\)/);
+    const painful = next([...wk1, w2, log(2, 2, '2026-12-10', { structure: s6, rpe: 5, pain: true })], '2026-12-12');
+    expect(runs(painful)[0]).toBeLessThan(360);
+    const stopped = next([...wk1, w2, log(2, 2, '2026-12-10', { structure: s6, rpe: 5, stoppedEarly: true })], '2026-12-12');
+    expect(runs(stopped)).toEqual([300]);
+    expect(stopped.reasons.join(' ')).toMatch(/cut short, so one level back/);
+  });
+
+  it('never easier than the last completed level after a good run', () => {
+    for (const rpe of [1, 2, 3, 4, 5]) {
+      const done = [log(1, 1, '2026-12-03', { rpe }), log(1, 2, '2026-12-05', { rpe })];
+      expect(runningSecs(next(done, '2026-12-08').structure!)).toBeGreaterThan(runningSecs(USER_WEEK1));
+    }
   });
 
   it('the template takes over once it is harder than the user level', () => {
-    const early = [log(1, 1, '2026-12-03', { rpe: 5 }), log(1, 2, '2026-12-05', { rpe: 5 })];
-    // a user who did week 5 run 3 (20 min continuous) gets week 6 run 1 as the table says
-    const w5 = log(5, 2, '2026-12-05', { rpe: 5, structure: { warmup: 300, blocks: [{ run: 1200, walk: 0, reps: 1 }], cooldown: 300 } });
-    const rx = nextCardio(cycle, [...early.slice(0, 1), w5], '2026-12-08').rx!;
+    // a user who ran 4 x 1' in week 1 gets week 2's harder template (6 x 90 s) as the table says
+    const small: RunStructure = { warmup: 300, blocks: [{ run: 60, walk: 120, reps: 4 }], cooldown: 300 };
+    const done = [log(1, 1, '2026-12-03', { rpe: 5, structure: small }), log(1, 2, '2026-12-05', { rpe: 5, structure: small })];
+    const rx = nextCardio(cycle, done, '2026-12-08').rx!;
+    expect(rx.structure).toEqual(cycle.sessions.find((x) => x.week === 2)!.structure);
     expect(rx.reasons.join(' ')).not.toContain('Following your progress');
   });
 
@@ -91,7 +95,7 @@ describe('Couch to 5K follows the user', () => {
     const w2b = log(2, 2, '2026-12-10', { rpe: 5, structure: { warmup: 300, blocks: [{ run: 360, walk: 120, reps: 4 }], cooldown: 300 } });
     const rx = nextCardio(cycle, [...wk1, w2, w2b], '2026-12-15').rx!;
     expect(rx.week).toBe(3);
-    expect(runs(rx)[0]).toBeGreaterThan(360 - 1);
+    expect(runs(rx)).toEqual([420]);
     expect(rx.reasons.join(' ')).toContain('Following your progress');
   });
 });

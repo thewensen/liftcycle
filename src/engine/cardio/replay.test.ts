@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { C25K, runningSecs } from '../runs';
 import { addDays, mondayOf, weekdayOf } from '../runSchedule';
-import { longestRecentRunSecs, MIN_RUN_CAP_SECS, SINGLE_RUN_CAP, weeklyRampCap } from './caps';
+import { CONSISTENT_WEEKS, LONG_RUN_CONFIRM, longestRecentRunSecs, weeklyRampCap } from './caps';
 import { CARDIO_GOALS, generateCardioCycle, weekSessions } from './generate';
 import type { CardioGoal } from './generate';
 import { continuousStructure } from './legacy';
@@ -221,14 +221,13 @@ describe('property sweep: prescriptions always respect the caps', () => {
       for (const weeks of [4, 6, 9, 12]) for (const per of [1, 2, 3, 4, 5]) for (const [bi, behave] of behaviours.entries()) for (const withPrior of [false, true]) {
         const cycle = generateCardioCycle({ id: 'p', at: at(START), goal, modality, weeks, sessionsPerWeek: per, rampPct: bi === 2 ? 0 : undefined }).cycle;
         const perWeek = weekSessions(cycle, 1).length;
-        const entry = Math.min(...weekSessions(cycle, 1).map((s) => (s.structure ? runningSecs(s.structure) : segmentsSecs(s.segments!))));
-        const { logs, rxs } = simulate(cycle, weeks * 7 + 21, behave, perWeek, withPrior ? prior : []);
+                const { logs, rxs } = simulate(cycle, weeks * 7 + 21, behave, perWeek, withPrior ? prior : []);
         for (const { day, rx, state } of rxs) {
           finite(rx);
           if (rx.modality === 'run') {
             const longest = longestRecentRunSecs(logs.filter((l) => l.date.slice(0, 10) < day).map((l) => ({ day: l.date.slice(0, 10), runSecs: logRunSecs(l) })), day);
-            const cap = Math.max(MIN_RUN_CAP_SECS, longest > 0 ? Math.floor(longest * SINGLE_RUN_CAP) : entry);
-            expect(rx.runSecs).toBeLessThanOrEqual(cap);
+            // Long-run advice: a continuous run over +10% on the 30-day longest asks for a confirm; run/walk never does.
+            expect(rx.needsConfirm).toBe(!rx.structure && longest > 0 && rx.runSecs > longest * LONG_RUN_CONFIRM);
             expect(rx.structure ? runningSecs(rx.structure) : segmentsSecs(rx.segments)).toBe(rx.runSecs);
           }
           expect(state.week).toBeGreaterThanOrEqual(1);
@@ -243,7 +242,7 @@ describe('property sweep: prescriptions always respect the caps', () => {
             if (!first) continue;
             const firstFull = weekdayOf(first) === 1 ? first : addDays(mondayOf(first), 7);
             const prev = [3, 2, 1].map((k) => addDays(monday, -7 * k)).filter((m) => m >= firstFull).map((m) => byWeek.get(m) ?? 0);
-            const cap = weeklyRampCap({ recentWeeksMins: prev, rampPct: cycle.rampPct, baselineWeeklyMins: cycle.origin.baselineWeeklyMins, floorMins: weekSessions(cycle, rx.week).length * MIN_SESSION_MINS }).capMins;
+            const cap = weeklyRampCap({ recentWeeksMins: prev, rampPct: cycle.rampPct, baselineWeeklyMins: cycle.origin.baselineWeeklyMins, floorMins: weekSessions(cycle, rx.week).length * MIN_SESSION_MINS, consistent: (Date.parse(day) - Date.parse(first)) / 86400000 >= CONSISTENT_WEEKS * 7 }).capMins;
             if (cap === null) continue;
             const doneBefore = rxs.filter((x) => mondayOf(x.day) === monday && x.day < day).reduce((a, x) => a + (logs.find((l) => l.plannedSessionId === x.rx.sessionId && l.date.slice(0, 10) === x.day)?.durationSecs ?? 0) / 60, 0);
             expect(doneBefore + rx.totalSecs / 60).toBeLessThanOrEqual(Math.max(cap, doneBefore) + 1e-9);
@@ -305,7 +304,7 @@ describe('late and merged logs', () => {
   }, 30_000);
 });
 
-describe('cap floors and easier run/walk after pain', () => {
+describe('session floors and easier run/walk after pain', () => {
   it('a run with no entry level in the plan still gets a valid session', () => {
     // A mixed cycle whose first week is a ride: the run sessions have no entry run to take a cap from.
     const ride = cyc('base', 'cycle', 6, 2);
@@ -317,7 +316,6 @@ describe('cap floors and easier run/walk after pain', () => {
     expect(rx.modality).toBe('run');
     expect(rx.segments.length).toBeGreaterThan(0);
     expect(rx.runSecs).toBeGreaterThanOrEqual(1);
-    expect(rx.runSecs).toBeLessThanOrEqual(MIN_RUN_CAP_SECS);
   });
 
   it('incline walk and cycling plans never come back empty, even after very short sessions', () => {

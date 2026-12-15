@@ -1,24 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RAMP_PCT, longestRecentRunSecs, rampPctOf, recoveryWeekDue, singleRunCap, weeklyRampCap } from './caps';
+import { DEFAULT_RAMP_PCT, longestRecentRunSecs, rampPctOf, recoveryWeekDue, longRunAdvice, RAMP_WARN_PCT, weeklyRampCap } from './caps';
 
-describe('single-run cap (hard)', () => {
-  it('is 110% of the longest run in the last 30 days, today included', () => {
+describe('long-run advice (continuous runs, confirm not trim)', () => {
+  it('looks at the longest run in the last 30 days, today included', () => {
     const runs = [{ day: '2027-01-01', runSecs: 3000 }, { day: '2027-01-20', runSecs: 1200 }, { day: '2027-01-30', runSecs: 1500 }];
     expect(longestRecentRunSecs(runs, '2027-01-31')).toBe(3000); // 30 days back is the edge
     expect(longestRecentRunSecs(runs, '2027-02-01')).toBe(1500);
-    expect(longestRecentRunSecs(runs, '2027-01-25')).toBe(3000);
     expect(longestRecentRunSecs([{ day: '2027-01-26', runSecs: 999 }], '2027-01-25')).toBe(0); // the future does not count
-    const cap = singleRunCap({ longestSecs: 1500, entrySecs: 600 });
-    expect(cap).toMatchObject({ capSecs: 1650, basis: 'history' });
-    expect(cap.reason).toMatch(/110%.*25 min/);
   });
 
-  it('falls back to the plan entry level with no recent run, and never returns NaN', () => {
-    expect(singleRunCap({ longestSecs: 0, entrySecs: 1200 })).toMatchObject({ capSecs: 1200, basis: 'entry' });
-    expect(singleRunCap({ longestSecs: NaN, entrySecs: NaN }).capSecs).toBe(600); // floor: a valid 10-min session
-    expect(singleRunCap({ longestSecs: 0, entrySecs: 0 }).capSecs).toBe(600);
-    expect(singleRunCap({ longestSecs: 60, entrySecs: 0 }).capSecs).toBe(600);
-    expect(singleRunCap({ longestSecs: 1234, entrySecs: 0 }).reason).toMatch(/20:34 min/);
+  it('asks for a confirm above +10% with the reason; never below, never NaN', () => {
+    expect(longRunAdvice({ runSecs: 1650, longestSecs: 1500 }).needsConfirm).toBe(false);
+    const a = longRunAdvice({ runSecs: 1770, longestSecs: 1500 });
+    expect(a).toMatchObject({ needsConfirm: true, pct: 18 });
+    expect(a.reason).toMatch(/longest run this month \(25 min, \+18%\): fine if you feel good/);
+    for (const x of [{ runSecs: NaN, longestSecs: NaN }, { runSecs: 9999, longestSecs: 0 }]) expect(longRunAdvice(x).needsConfirm).toBe(false);
   });
 });
 
@@ -27,6 +23,13 @@ describe('weekly ramp (default only)', () => {
     const c = weeklyRampCap({ recentWeeksMins: [50, 100, 120, 130] });
     expect(c).toMatchObject({ capMins: Math.floor((350 / 3) * 1.1), rampPct: DEFAULT_RAMP_PCT });
     expect(c.reason).toMatch(/\+10%/);
+    expect(c.warning).toBeNull();
+  });
+
+  it('defaults to +15% once consistent and warns above 30%', () => {
+    expect(weeklyRampCap({ recentWeeksMins: [100], consistent: true })).toMatchObject({ capMins: 115, rampPct: 15 });
+    expect(weeklyRampCap({ recentWeeksMins: [100], rampPct: RAMP_WARN_PCT }).warning).toBeNull();
+    expect(weeklyRampCap({ recentWeeksMins: [100], rampPct: 40 }).warning).toMatch(/over 30%/);
   });
 
   it('can be changed or held at 0, and starts from the baseline when there is no history', () => {

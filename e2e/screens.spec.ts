@@ -210,14 +210,8 @@ for (const theme of ['light', 'dark'] as const) {
     await page.reload();
     await expect(btn(page, /Start session/)).toBeVisible();
     await shot(page, '12-today-with-history', theme);
-    // Strict cap: a lift held at max reps shows the "outgrown" hint linking to Settings -> Equipment.
-    const hint = page.getByTestId('outgrown-hint');
-    await expect(hint).toBeVisible();
-    await expect(hint).toContainText("You've outgrown this weight");
-    await expect(hint.getByRole('button', { name: 'Edit equipment' })).toBeVisible();
-    await hint.scrollIntoViewIfNeeded();
-    await page.evaluate(() => window.scrollBy(0, 120));
-    await shot(page, '13-today-outgrown-hint', theme, false);
+    // No % cap: the seed's lifts progress from their sets, so none needs the "outgrown" advice (unit-tested in progression).
+    await expect(page.getByTestId('outgrown-hint')).toHaveCount(0);
     // Four tabs. The old Cycle and Cardio routes land on Plan.
     await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText([/Today/, /Plan/, /Progress/, /Settings/]);
     await page.goto('./#/cycle');

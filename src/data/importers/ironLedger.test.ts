@@ -3,7 +3,7 @@ import fixture from './fixtures/iron-ledger-export.json?raw';
 import { convertIronLedger, IMPORT_MESO_ID, ImportError, isIronLedger, mapExercise, parseIronLedger, recentBest } from './ironLedger';
 import { mergeSnapshots } from '../backup';
 import type { Snapshot } from '../backup';
-import { CALIBRATION_E1RM_GROWTH, loadJumpCap } from '../../engine';
+import { OUTLIER_E1RM_FACTOR } from '../../engine';
 
 const NOW = '2026-12-10T00:00:00.000Z';
 const file = parseIronLedger(fixture);
@@ -85,11 +85,10 @@ describe('Iron Ledger importer: conversion', () => {
     const bench = result.lifts.find((l) => l.exerciseId === 'bench')!;
     expect(squat.e1rm).toBeGreaterThan(90);
     expect(bench.e1rmHistory.length).toBeGreaterThan(3);
-    // Per-session growth never exceeds the calibration cap, then the trend cap.
+    // Per-session growth stays under the outlier guard (a > 1.5x jump needs a second session).
     for (const lift of [squat, bench]) {
       const h = lift.e1rmHistory.map((x) => x.value);
-      for (let i = 1; i < h.length; i++) expect(h[i] / h[i - 1]).toBeLessThanOrEqual(CALIBRATION_E1RM_GROWTH + 1e-9);
-      for (let i = 4; i < h.length; i++) expect(h[i] / h[i - 1]).toBeLessThanOrEqual(1 + loadJumpCap(lift.exerciseId === 'squat') + 0.05);
+      for (let i = 1; i < h.length; i++) expect(h[i] / h[i - 1]).toBeLessThanOrEqual(OUTLIER_E1RM_FACTOR + 1e-9);
     }
   });
 
