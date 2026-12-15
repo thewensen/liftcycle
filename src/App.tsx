@@ -52,6 +52,8 @@ export function applyTheme(theme: AppSettings['theme']) {
   });
 }
 
+let booted = false;
+
 export function App() {
   const [view, setView] = useState<View>({ kind: 'loading' });
   const [route, setRoute] = useState<Route>(routeFromHash);
@@ -63,7 +65,7 @@ export function App() {
   const [onboarded, setOnboarded] = useState(0);
 
   const refresh = useCallback(async () => {
-    await customReady;
+    if (!booted) { await customReady; booted = true; } // custom exercises resolve before the first screen
     const [profile, s, d, run] = await Promise.all([getProfile(db), getSettings(db), getMeta<Draft>(db, DRAFT_KEY), getRunDraft(db)]);
     setSettings(s);
     applyTheme(s.theme);
