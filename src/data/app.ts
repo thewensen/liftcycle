@@ -1,6 +1,6 @@
 // Application services: glue between the pure engine and IndexedDB.
 import {
-  ALL_GROUPS, BACKFILL_SOURCE, generateFromTemplate, hasExercise, backfillCandidates, backfillMarker, blendParams, canDo, currentWeek, gapSessions, matchBackfill, weekStartIso, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
+  ALL_GROUPS, BACKFILL_SOURCE, auditTemplate, generateFromTemplate, hasExercise, isMainLift, isValidTemplate, backfillCandidates, backfillMarker, blendParams, canDo, currentWeek, gapSessions, matchBackfill, weekStartIso, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
   checkStartingWeight, estimateFromRelated, hasOwnData, isLoadable, knownLifts, loadableLoads, seedLiftState,
   auditSwap, SAFETY_RULES, explainPlan, profileOf, missingFor, suggestedPriorities, weekVolume, weekVolumeChange, normaliseEquipment, normaliseGoals, planNextCycle, nextStep, prescribe, reorderSession, substitute, swapPlanned, updateLiftState,
   advanceRun, planLink, suggestLink, normaliseRunPlan, repeatWeekRef, structureError,
@@ -63,7 +63,7 @@ export interface OnboardInput {
 }
 
 const tracksOf = (lifts: LiftState[]) =>
-  Object.fromEntries(lifts.filter((l) => getExercise(l.exerciseId).main).map((l) => [l.exerciseId, l.track])) as Record<string, Track>;
+  Object.fromEntries(lifts.filter((l) => isMainLift(l.exerciseId)).map((l) => [l.exerciseId, l.track])) as Record<string, Track>;
 
 export async function onboard(db: LiftCycleDB, input: OnboardInput): Promise<Mesocycle> {
   const goals = normaliseGoals(input.goals);
@@ -305,6 +305,16 @@ export interface ReviewDraft {
   weaknesses: Weakness[];
   changes: CycleChange[];
   next: Mesocycle;
+  /** Set when the custom plan could not carry over and the app built the next cycle. */
+  notice?: string;
+}
+
+export const TEMPLATE_FALLBACK_NOTICE = "Your custom plan didn't pass the safety checks, so the app built this plan instead. You can edit your plan in Plan settings.";
+
+/** A custom plan that is well formed and passes the audit's hard rules, else null (the app's plan is used). */
+function usableTemplate(t: CustomTemplate | undefined | null, input: GenerateInput): CustomTemplate | null {
+  if (!t || !isValidTemplate(t)) return null;
+  return auditTemplate(t, input).blockers.length ? null : t;
 }
 
 /**
@@ -318,7 +328,7 @@ export async function draftReview(db: LiftCycleDB, opts: { goals?: Goals; now: s
   const goals = normaliseGoals(opts.goals ?? profile.goals);
   const logs = await getLogs(db, prev.id);
   const lifts = await db.lifts.toArray();
-  const mainTracks = lifts.filter((l) => getExercise(l.exerciseId).main).map((l) => l.track);
+  const mainTracks = lifts.filter((l) => isMainLift(l.exerciseId)).map((l) => l.track);
   const novice = mainTracks.filter((t) => t === 'main').length < 3 && initialTrack(profile.experienceMonths) === 'novice';
   const weaknesses = detectWeaknesses({ meso: prev, logs, liftStates: lifts, goals, novice });
   const { meso: next, changes } = planNextCycle({
@@ -333,8 +343,10 @@ export async function draftReview(db: LiftCycleDB, opts: { goals?: Goals; now: s
   const template = profile.pendingTemplate ?? (!opts.appBuilt && prev.authoring === 'custom' ? prev.template : undefined);
   if (template) {
     const input = await planInput(db, next, { ...profile, goals }, next.id, opts.now);
-    const custom = generateFromTemplate(template, { ...input, index: next.index, blockPhase: next.blockPhase, adjustments: next.adjustments });
-    return { prev, weaknesses, changes, next: { ...custom, startE1rm: next.startE1rm } };
+    const gen = { ...input, index: next.index, blockPhase: next.blockPhase, adjustments: next.adjustments };
+    const ok = usableTemplate(template, gen);
+    if (ok) return { prev, weaknesses, changes, next: { ...generateFromTemplate(ok, gen), startE1rm: next.startE1rm } };
+    return { prev, weaknesses, changes, next, notice: TEMPLATE_FALLBACK_NOTICE };
   }
   return { prev, weaknesses, changes, next };
 }
@@ -669,14 +681,14 @@ export async function restoreEquipmentSwap(db: LiftCycleDB, fromId: string, now:
     restored.push(from);
     delete substitutions[from];
   }
-  const tag = (from: string) => `Equipment swap: replaces ${getExercise(from).name}`;
+  const tag = (from: string) => `Equipment swap: replaces ${hasExercise(from) ? getExercise(from).name : 'an exercise'}`;
   const sessions = meso.sessions.map((s) => {
     if (done.has(s.id)) return s;
     const exercises = s.exercises.map((pe) => {
       const from = restored.find((f) => pe.reasons.includes(tag(f)));
       if (!from) return pe;
       const reasons = pe.reasons.filter((r) => r !== tag(from));
-      if (getExercise(from).main) return { ...swapPlanned(pe, from, s), reasons };
+      if (isMainLift(from)) return { ...swapPlanned(pe, from, s), reasons };
       return { ...pe, exerciseId: from, scheme: 'dp' as const, repMin: acc[0], repMax: acc[1], reasons };
     });
     return { ...s, exercises };
@@ -731,6 +743,8 @@ export async function detectedPriorities(db: LiftCycleDB): Promise<MuscleGroup[]
 }
 
 export interface RebuildPreview {
+  /** Set when the custom plan failed the safety checks and the app's plan is shown instead. */
+  notice?: string;
   meso: Mesocycle;
   /** Week the rebuild starts from. */
   week: number;
@@ -820,7 +834,9 @@ export async function previewRebuild(db: LiftCycleDB, now: string, token: string
   const k = (meso.rebuilds ?? 0) + 1;
   const input = await planInput(db, meso, profile, `${meso.id}-r${k}-${token}`, now);
   const { priorities = [] } = input;
-  const template = opts.template !== undefined ? opts.template : meso.template ?? null;
+  const wanted = opts.template !== undefined ? opts.template : meso.template ?? null;
+  const template = usableTemplate(wanted, input);
+  const notice = wanted && !template ? TEMPLATE_FALLBACK_NOTICE : undefined;
   const fresh = template ? generateFromTemplate(template, input) : generateMesocycle(input);
   const kept = meso.sessions.filter((s) => done.has(s.id));
   const replaced = meso.sessions.filter((s) => !done.has(s.id));
@@ -853,6 +869,7 @@ export async function previewRebuild(db: LiftCycleDB, now: string, token: string
     preview: {
       meso: rebuilt, week, compareWeek, before: weekVolume(meso, compareWeek), after: weekVolume(rebuilt, compareWeek), priorities,
       added: [...afterIds].filter((id) => !beforeIds.has(id)), removed: [...beforeIds].filter((id) => !afterIds.has(id)),
+      ...(notice ? { notice } : {}),
     },
   };
 }

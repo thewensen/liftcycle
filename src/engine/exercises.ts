@@ -188,6 +188,16 @@ export function customToExercise(c: CustomExercise): Exercise {
   };
 }
 
+/** Run `fn` with this custom list registered, then put the previous registry back (a merge must not change global state). */
+export function withCustomExercises<T>(list: readonly CustomExercise[], fn: () => T): T {
+  const prev = [new Map(CUSTOM), new Set(ARCHIVED)] as const;
+  setCustomExercises(list);
+  try { return fn(); } finally {
+    CUSTOM.clear(); ARCHIVED.clear();
+    prev[0].forEach((v, k) => CUSTOM.set(k, v)); prev[1].forEach((v) => ARCHIVED.add(v));
+  }
+}
+
 /** Replace the registered custom exercises (archived ones stay resolvable for history). */
 export function setCustomExercises(list: readonly CustomExercise[]): void {
   CUSTOM.clear();

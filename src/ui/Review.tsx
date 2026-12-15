@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Check } from 'lucide-react';
-import { getExercise, isMainLift, runStats } from '../engine';
+import { getExercise, isAdhocId, isMainLift, runStats } from '../engine';
 import type { CycleChange, Goals, LiftState, LoggedSession, MuscleGroup, RunLog, Weakness } from '../engine';
 import { acceptReview, draftReview, getLogs, getProfile, listRuns, setsTarget, weeklySetsByMuscle } from '../data/app';
 import type { ReviewDraft } from '../data/app';
@@ -74,7 +74,7 @@ export function Review({ onDone, onCancel }: { onDone: () => void; onCancel: () 
   }
 
   const planned = draft.prev.sessions.length;
-  const done = new Set(logs.map((l) => l.plannedSessionId)).size;
+  const done = new Set(logs.map((l) => l.plannedSessionId).filter((id) => !isAdhocId(id))).size;
   const from = draft.prev.createdAt;
   const span = logs.length ? logs[logs.length - 1].date : new Date().toISOString();
   const vol = weeklySetsByMuscle(logs, from, new Date(Math.max(Date.parse(span) + 86400000, Date.parse(from) + 7 * 86400000)).toISOString());
@@ -184,6 +184,7 @@ export function Review({ onDone, onCancel }: { onDone: () => void; onCancel: () 
       {step === 3 && (
         <section className="stack">
           <h1>Start cycle {draft.next.index}</h1>
+          {draft.notice && <Notice tone="warn" title="Using the app's plan">{draft.notice}</Notice>}
           <Card className="stack">
             <p><b>{MODEL_PLAIN[draft.next.model]}</b></p>
             <p className="muted">{draft.next.weeks} weeks · {goalBlend(draft.next.goals)}</p>

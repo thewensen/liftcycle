@@ -135,6 +135,62 @@ describe('custom plan (data layer)', () => {
   });
 });
 
+describe('custom plan safety (data layer)', () => {
+  const pending = (db: LiftCycleDB, t: unknown) => getProfile(db).then((p) => db.kv.put({ key: 'profile', value: { ...p!, pendingTemplate: t, updatedAt: day(1) } }));
+
+  it('a lift state of an unknown or tombstoned custom exercise does not crash the review', async () => {
+    const db = await setup();
+    const lift = (await db.lifts.toArray())[0];
+    await db.lifts.put({ ...lift, exerciseId: 'x_ghost', painFlag: true, graduatedAt: day(1) });
+    const draft = await draftReview(db, { now: day(40), nextId: 'm2' });
+    expect(draft?.next.id).toBe('m2');
+  });
+
+  it('an invalid or unsafe pending template falls back to the app plan with a notice', async () => {
+    const db = await setup();
+    const huge = template();
+    huge.days[0].exercises[0].sets = 99;
+    await pending(db, huge);
+    let draft = (await draftReview(db, { now: day(40), nextId: 'm2' }))!;
+    expect(draft.next.authoring).toBeUndefined();
+    expect(draft.notice).toBeTruthy();
+    // well formed but breaks a safety rule (three heavy lifts on a day)
+    const heavy = template();
+    heavy.days[1].exercises = [auto('squat'), auto('deadlift'), auto('front_squat'), auto('leg_curl')];
+    await pending(db, heavy);
+    draft = (await draftReview(db, { now: day(40), nextId: 'm2' }))!;
+    expect(draft.next.authoring).toBeUndefined();
+    expect(draft.notice).toBeTruthy();
+    await pending(db, template());
+    draft = (await draftReview(db, { now: day(40), nextId: 'm2' }))!;
+    expect(draft.next.authoring).toBe('custom');
+    expect(draft.notice).toBeUndefined();
+  });
+
+  it('Rebuild falls back to the app plan when the stored template is unsafe', async () => {
+    const db = await setup();
+    await applyCustomPlan(db, template(), 'now', day(0));
+    const bad = template();
+    bad.days[0].exercises[0].sets = 99;
+    const res = await previewRebuild(db, day(1), 't', { template: bad });
+    expect(res.ok && res.preview.notice).toBeTruthy();
+    expect(res.ok && res.preview.meso.authoring).toBeUndefined();
+  });
+
+  it('parseBackup drops an invalid template and pendingTemplate; merge leaves the registry alone', async () => {
+    const raw = JSON.parse(backupV7);
+    raw.mesocycles[0].template.days[0].exercises[0].sets = 99;
+    raw.profile = { ...(raw.profile ?? {}), pendingTemplate: { v: 1, weeks: 5, deload: 'auto', days: 'x' } };
+    const file = parseBackup(JSON.stringify(raw));
+    expect(file.mesocycles[0].template).toBeUndefined();
+    expect(file.mesocycles[0].authoring).toBeUndefined();
+    expect(file.profile?.pendingTemplate).toBeUndefined();
+    setCustomExercises([]);
+    mergeSnapshots({ ...file, customExercises: [], mesocycles: [], logs: [], lifts: [], reviews: [] }, file);
+    expect(hasExercise('x_3f2c1a')).toBe(false);
+  });
+});
+
 describe('Quick workout (data layer)', () => {
   it("as today's session: logs normally, the planned session slides to the next training day, the ring counts planned only", async () => {
     const db = await setup();

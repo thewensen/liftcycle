@@ -116,6 +116,15 @@ describe('decoding pulled rows', () => {
     const t = decodeRow({ ...ok, data: null, deleted: true });
     expect(t.ok && t.row.deleted && t.row.data).toBe(null);
   });
+  it('drops an invalid custom template from a pulled cycle and pending template from a pulled profile', () => {
+    const meso = { id: 'm1', sessions: [], status: 'active', createdAt: '2027-01-01T00:00:00Z', updatedAt: '2027-01-01T00:00:00Z', authoring: 'custom', template: { v: 1, weeks: 5, deload: 'auto', days: [{ id: 'd', type: 'full', exercises: [{ exerciseId: 'bench', sets: 99, repMin: null, repMax: null }] }] } };
+    const d = decodeRow({ ...ok, kind: 'mesocycle', id: 'm1', data: meso as never });
+    expect(d.ok && d.row.data).toMatchObject({ id: 'm1' });
+    expect(d.ok && d.row.data && 'template' in d.row.data).toBe(false);
+    expect(d.ok && d.row.data && 'authoring' in d.row.data).toBe(false);
+    const p = decodeRow({ ...ok, kind: 'profile', id: 'profile', data: { createdAt: 'x', updatedAt: '2027-01-01T00:00:00Z', pendingTemplate: { v: 2 } } as never });
+    expect(p.ok && p.row.data && 'pendingTemplate' in p.row.data).toBe(false);
+  });
   it.each([
     ['unknown kind', { kind: 'secrets' }],
     ['bad id', { id: '' }],

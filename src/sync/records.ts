@@ -5,6 +5,7 @@
 // cycles, `exerciseId` for lift states, and the fixed ids `profile` and `settings`.
 import { APP_ID, parseBackup, SCHEMA_VERSION } from '../data/backup';
 import type { Review, Snapshot, StoredProfile } from '../data/backup';
+import { dropBadPending, dropBadTemplate } from '../engine';
 import type { CardioCycle, CustomExercise, SavedLocation, LiftState, LoggedSession, Mesocycle, RunLog } from '../engine';
 import { hashOf } from './canon';
 import type { PulledRow } from './transport';
@@ -189,8 +190,9 @@ export function decodeRow(r: PulledRow): DecodeResult {
   if (!hasShape(r.kind, data)) return bad('bad shape');
   // The row's updated_at passed the server's future-time check; a later time inside `data` did not, so it
   // must not decide newest-wins on other devices.
+  const clean = r.kind === 'mesocycle' ? dropBadTemplate(data) : r.kind === 'profile' ? dropBadPending(data) : data;
   const fixed = hasOwnTime(r.kind) && isoOf(data.updatedAt) !== null && Date.parse(data.updatedAt as string) > Date.parse(updatedAt) + 5 * 60_000
-    ? { ...data, updatedAt } : data;
+    ? { ...clean, updatedAt } : clean;
   return { ok: true, row: { kind: r.kind, id: r.id, key: keyOf(r.kind, r.id), deleted, data: fixed, updatedAt, v: r.v, seq: r.seq, hash: trackHash(r.kind, fixed) } };
 }
 

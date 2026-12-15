@@ -1,5 +1,5 @@
 // Backup file format and merge logic. Pure functions, no storage access.
-import { BACKFILL_SOURCE, DEFAULT_EQUIPMENT, hasExercise, setCustomExercises, estimateFromRelated, hasOwnData, initLiftState, knownLifts, seedLiftState, LEGACY_DEFAULT_EQUIPMENT, migrateLegacyEquipment, migratePlateInventory, prescribe, sanitiseEquipment, swapPlanned, updateLiftState } from '../engine';
+import { BACKFILL_SOURCE, DEFAULT_EQUIPMENT, dropBadPending, dropBadTemplate, hasExercise, withCustomExercises, estimateFromRelated, hasOwnData, initLiftState, knownLifts, seedLiftState, LEGACY_DEFAULT_EQUIPMENT, migrateLegacyEquipment, migratePlateInventory, prescribe, sanitiseEquipment, swapPlanned, updateLiftState } from '../engine';
 import { CARDIO_MODALITIES, migrateLegacyCardio, RUN_SOURCES } from '../engine';
 import type { CardioCycle, CustomTemplate, CustomExercise, SavedLocation, RunPlan, CycleChange, EquipmentProfile, LiftState, LoggedSession, Mesocycle, PlannedExercise, Profile, RunLog, Weakness } from '../engine';
 
@@ -150,8 +150,8 @@ export function inferLightDay<T extends Pick<LoggedSession, 'lightDay' | 'readin
 function sanitiseBackup(f: BackupFile): BackupFile {
   return {
     ...f,
-    profile: f.profile ? { ...f.profile, equipment: sanitiseEquipment(f.profile.equipment) } : null,
-    mesocycles: f.mesocycles.map((m) => (m.equipmentSnapshot ? { ...m, equipmentSnapshot: sanitiseEquipment(m.equipmentSnapshot) } : m)),
+    profile: f.profile ? dropBadPending({ ...f.profile, equipment: sanitiseEquipment(f.profile.equipment) }) : null,
+    mesocycles: f.mesocycles.map((m) => dropBadTemplate(m.equipmentSnapshot ? { ...m, equipmentSnapshot: sanitiseEquipment(m.equipmentSnapshot) } : m)),
     logs: f.logs.map((l) => (l.equipment ? { ...l, equipment: sanitiseEquipment(l.equipment) } : l)),
     locations: (f.locations ?? []).map((l) => ({ ...l, equipment: sanitiseEquipment(l.equipment) })),
   };
@@ -272,12 +272,12 @@ export function mergeSnapshots(local: Snapshot, incoming: Snapshot): { result: S
   // logs that use them replay (an exercise not known yet is skipped, never thrown on).
   const customExercises = mergeBy(local.customExercises ?? [], incoming.customExercises ?? [], (c) => c.id, summary);
   const locations = mergeBy(local.locations ?? [], incoming.locations ?? [], (l) => l.id, summary);
-  setCustomExercises(customExercises);
-
   let profile = local.profile;
   if (incoming.profile && (!profile || incoming.profile.updatedAt > profile.updatedAt)) profile = incoming.profile;
 
-  return { result: { profile, mesocycles: fixed, logs, lifts: replayLiftStates(lifts, logs, fixed, profile), reviews, runs, cardioCycles, customExercises, locations }, summary };
+  // Replay needs the merged custom exercises registered; the global registry is restored (the write path sets it once it succeeds).
+  const replayed = withCustomExercises(customExercises, () => replayLiftStates(lifts, logs, fixed, profile));
+  return { result: { profile, mesocycles: fixed, logs, lifts: replayed, reviews, runs, cardioCycles, customExercises, locations }, summary };
 }
 
 /**

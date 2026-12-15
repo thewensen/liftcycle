@@ -37,6 +37,7 @@ export function RebuildSheet({ onClose, onDone }: { onClose: () => void; onDone:
         onDone();
       }}>Rebuild from week {p.week}</Button>}>
       <div data-testid="rebuild-preview" className="stack">
+        {p.notice && <Notice tone="warn" title="Using the app's plan">{p.notice}</Notice>}
         <p className="muted">Uses your current goals, days, equipment and priority muscles. Your logged sessions, estimated maxes and weights stay. Sessions you haven't done are replaced from week {p.week}; you keep your place in the cycle.</p>
         {p.priorities.length > 0 && <p className="small"><b>Priority:</b> {p.priorities.map(muscleName).join(', ')}</p>}
         <h3>Weekly sets, week {p.compareWeek}</h3>

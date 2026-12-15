@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { auditTemplate, blankTemplate, generateFromTemplate, PICK_REASON, templateFromMeso, templateProblems, validRepRange } from './custom';
+import { detectWeaknesses } from './weakness';
+import { auditPlan } from './audit';
+import { isValidTemplate, auditTemplate, blankTemplate, generateFromTemplate, PICK_REASON, templateFromMeso, templateProblems, validRepRange } from './custom';
 import { EMPTY_ADJUSTMENTS, generateMesocycle, swapPlanned } from './cycle';
 import type { GenerateInput } from './cycle';
 import { DEFAULT_EQUIPMENT } from './equipment';
@@ -144,5 +146,50 @@ describe('custom exercises in the engine', () => {
     expect(relationFor('x_b')).toEqual({ anchor: 'bench', ratio: 0.27, confidence: 'low' });
     const m = generateFromTemplate(tpl([[auto('bench'), auto('x_a'), auto('row')], lower]), input());
     expect(m.sessions[0].exercises[1].scheme).toBe('dp');
+  });
+});
+
+describe('custom plan: safety caps at generation', () => {
+  const evil = tpl([
+    [auto('squat', { sets: 99 }), auto('deadlift', { sets: 6, repMin: 8, repMax: 12 }), auto('front_squat', { sets: 6 }), auto('leg_curl', { sets: 6 }), auto('calf_raise', { sets: -3, repMin: 1, repMax: 50 })],
+    [...['bench', 'incline_db', 'cable_fly'].map((id) => auto(id, { sets: 6 })), auto('bench', { sets: 6 })],
+    ['bench', 'row', 'ohp', 'pulldown', 'lateral_raise', 'curl', 'pushdown', 'face_pull'].map((id) => auto(id, { sets: 6 })),
+  ]);
+
+  it('clamps sets, reps, heavy pairs and session and muscle caps whatever the template says', () => {
+    const meso = generateFromTemplate(evil, input());
+    expect(auditPlan(meso, {}).findings.filter((f) => SAFETY_RULES.includes(f.rule))).toEqual([]);
+    for (const s of meso.sessions) {
+      for (const e of s.exercises) expect(e.sets).toBeGreaterThanOrEqual(1);
+      expect(s.exercises.filter((e) => e.exerciseId === 'deadlift').every((e) => e.repMax <= 6 && s.intent === 'heavy')).toBe(true);
+    }
+    expect(meso.sessions[0].exercises.find((e) => e.exerciseId === 'calf_raise')!.sets).toBeLessThanOrEqual(6);
+    expect(meso.sessions[1].exercises.map((e) => e.exerciseId)).toEqual(['bench', 'incline_db', 'cable_fly']); // no duplicate
+  });
+
+  it('auditTemplate still reports the raw template so the editor can block saving', () => {
+    expect(auditTemplate(evil, input()).blockers.length).toBeGreaterThan(0);
+  });
+
+  it('isValidTemplate rejects malformed or out-of-range templates and accepts good ones', () => {
+    expect(isValidTemplate(tpl([upper, lower]))).toBe(true);
+    for (const bad of [null, 'x', {}, tpl([upper], { weeks: 99 }), tpl([upper], { deload: 'maybe' as never }), tpl([[auto('bench', { sets: 99 }), auto('row'), auto('ohp')]]),
+      tpl([[auto('bench', { repMin: 1, repMax: 40 }), auto('row'), auto('ohp')]]), tpl([[auto('bench'), auto('row')]]), { ...tpl([upper]), days: 'x' }]) {
+      expect(isValidTemplate(bad)).toBe(false);
+    }
+  });
+
+  it('a duplicate of an unknown custom id does not throw in templateProblems', () => {
+    expect(() => templateProblems(tpl([[auto('x_ghost'), auto('x_ghost'), auto('bench')]]))).not.toThrow();
+  });
+});
+
+describe('weakness: Quick workouts are not planned sessions', () => {
+  it('adhoc logs do not count toward adherence', () => {
+    const meso = generateMesocycle(input());
+    const log = { id: 'l', mesoId: meso.id, plannedSessionId: 'adhoc:q1', date: '2027-01-02', sets: [], updatedAt: '2027-01-02' } as never;
+    const logs = Array.from({ length: meso.sessions.length }, () => log);
+    const w = detectWeaknesses({ meso, logs, liftStates: [], goals: { hyp: 1, str: 0, fit: 0, fat: 0 }, novice: false });
+    expect(w.find((x) => x.type === 'adherence')?.evidence).toMatch(/^Completed 0 of /);
   });
 });
