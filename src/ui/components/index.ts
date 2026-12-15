@@ -13,3 +13,4 @@ export * from './ExerciseInfo';
 export * from './CadenceRing';
 export * from './Load';
 export * from './Lockup';
+export * from './InfoButton';
