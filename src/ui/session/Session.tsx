@@ -9,7 +9,7 @@ import type { Settings } from '../../data/db';
 import { setMeta } from '../../data/db';
 import { db } from '../../data/instance';
 import { Badge, Button, Card, ExerciseInfoButton, ExerciseInfoSheet, Notice, OutgrownHint, Sheet, Stepper, useToast } from '../components';
-import { explain, extraRepsNote, goUpHint, repsText, setsReps } from '../copy';
+import { aimOf, explain, extraRepsNote, goUpHint, repsText, setsReps } from '../copy';
 import { uid, useUnits } from '../util';
 import { Dock } from './Dock';
 import type { DockValue } from './Dock';
@@ -254,7 +254,7 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
       });
       onFinished({
         minutes: Math.max(1, Math.round((Date.parse(now) - Date.parse(draft.startedAt)) / 60000)),
-        sets: sets.length, planned: draft.entries.length, prs: findPRs(previous, logged), below,
+        sets: sets.length, planned: draft.entries.length, prs: findPRs(previous, logged), below, next: res.steps,
         lightDay: !!draft.lightDay, deload: draft.session.deload,
       });
     } catch {
@@ -377,7 +377,7 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
           <h3>Sets</h3>
           <div className="sets num">
             {idxs.map((i, k) => (
-              <SetRow key={i} n={k + 1} e={draft.entries[i]} range={repsLabel} current={i === nextIdx && edit === null} editing={edit === i} bodyweight={bodyweight}
+              <SetRow key={i} n={k + 1} e={draft.entries[i]} range={repsLabel} aim={aimOf(p)} rir={p.targetRir} current={i === nextIdx && edit === null} editing={edit === i} bodyweight={bodyweight}
                 onEdit={() => setEdit(edit === i ? null : i)} onDelete={() => deleteSet(i)} />
             ))}
           </div>
@@ -396,7 +396,7 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
           onAdjust={(s) => update((d) => ({ ...d, restEndsAt: new Date(Math.max(Date.now(), Date.parse(d.restEndsAt!) + s * 1000)).toISOString() }))} />
       ) : active !== undefined && eq ? (
         <Dock exerciseId={p.exerciseId} eq={eq} value={dock} onChange={setDock} onLog={() => logSet()}
-          note={`${setsReps(p)}${hint ? ` · ${hint}` : ''}`}
+          note={`${setsReps(p)} · ${effort}${hint ? ` · ${hint}` : ''}`}
           label={edit !== null ? `Update set ${setNo}` : `Log set ${setNo}`}
           extra={edit !== null ? <Button block className="mt8" style={{ marginBottom: 8 }} onClick={() => setEdit(null)}>Cancel edit</Button> : undefined} />
       ) : null}

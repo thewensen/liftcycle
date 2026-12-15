@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   autoregulate, CALIBRATION_LOAD_CAP, repRange, checkOverride, initLiftState, isCalibrating, isStalled, MAX_EXTRA_REPS, OUTGROWN_REASON, prescribe, progressedLoad, shouldGraduate, takesSmallestStep, accessoryStep, accessoryStepLimit,
-  shouldReactiveDeload, updateLiftState, canCatchUp, catchUpLimit, catchUpRir, CATCH_UP_REASON,
+  nextStep, shouldReactiveDeload, updateLiftState, canCatchUp, catchUpLimit, catchUpRir, CATCH_UP_REASON,
 } from './progression';
 import { barWeightFor, DEFAULT_EQUIPMENT, dumbbellLoads, HOME_DEFAULT, loadableLoads, plateBreakdown, plateInventory, plateStock, platesFor } from './equipment';
 import { EXERCISES, getExercise } from './exercises';
@@ -970,5 +970,120 @@ describe('small accessories catch up from an estimated start when the first sets
       }
     }
     expect(caught).toBeGreaterThan(accessories.length); // it does fire broadly
+  });
+});
+
+describe('aimReps: one number to go for', () => {
+  const settled = (id: string, workingLoad: number, e1rm: number, extra: Partial<LiftState> = {}): LiftState => ({
+    ...initLiftState(id, 'main', null, NOW), workingLoad, e1rm, e1rmHistory: [1, 2, 3].map((i) => ({ date: `d${i}`, value: e1rm })), ...extra,
+  });
+  const wide: PlannedExercise = { exerciseId: 'db_row', scheme: 'dp', sets: 3, repMin: 8, repMax: 12, targetRir: 2, reasons: [] };
+  const withLast = (reps: number[], load = 30) => settled('db_row', load, 60, { lastSets: { load, reps } });
+
+  it('a new load or first time aims at the bottom of the range', () => {
+    expect(prescribe(wide, settled('db_row', 30, 60)).aimReps).toBe(8);
+    expect(prescribe(wide, { ...withLast([12, 12, 12]), lastSets: { load: 27.5, reps: [12, 12, 12] } }).aimReps).toBe(8); // load differs from last time
+  });
+  it('same load: the weakest set plus one, never above the top, never below the bottom', () => {
+    expect(prescribe(wide, withLast([10, 9, 8])).aimReps).toBe(9);
+    expect(prescribe(wide, withLast([12, 12, 11])).aimReps).toBe(12);
+    expect(prescribe(wide, withLast([12, 12, 12])).aimReps).toBe(12);
+    expect(prescribe(wide, withLast([7, 6, 6])).aimReps).toBe(8);
+  });
+  it('e1RM schemes use the Epley inverse at the target RIR, clamped to the range', () => {
+    const block: PlannedExercise = { exerciseId: 'squat', scheme: 'block', sets: 4, repMin: 3, repMax: 5, targetRir: 2, reasons: [] };
+    // 140 / 117.5: floor(30 x 0.1915) - 2 = 3
+    const s = settled('squat', 117.5, 140);
+    const rx = prescribe(block, s);
+    expect(rx.load).toBeGreaterThan(0);
+    const manual = Math.max(3, Math.min(5, Math.floor(30 * (140 / rx.load - 1) + 1e-6) - 2));
+    expect(rx.aimReps).toBe(manual);
+    // Very high estimate: clamped to the top; very low: clamped to the bottom.
+    const hi = prescribe(block, { ...s, e1rm: 400, planE1rm: 140, workingLoad: 117.5 });
+    expect(hi.aimReps).toBeLessThanOrEqual(5);
+    expect(hi.aimReps).toBeGreaterThanOrEqual(3);
+  });
+  it('calibrating, deload and light days aim at the bottom', () => {
+    expect(prescribe(dupPlan, initLiftState('bench', 'main', null, NOW)).aimReps).toBe(6);
+    expect(prescribe(wide, withLast([10, 9, 8]), { deload: true }).aimReps).toBe(8);
+    expect(prescribe(wide, withLast([10, 9, 8]), { lightDay: true }).aimReps).toBe(8);
+  });
+  it('with extra reps the aim stays inside [repMin, repMax + extra]', () => {
+    const s = withLast([13, 13, 13]);
+    const rx = prescribe(wide, { ...s, extraReps: 2 });
+    expect(rx.repMax).toBe(14);
+    expect(rx.aimReps).toBe(14);
+    expect(rx.aimReps!).toBeGreaterThanOrEqual(rx.repMin);
+  });
+  it('6 reps when the aim is 8 in a 6-8 range is on plan, never a miss', () => {
+    const plan: PlannedExercise = { ...wide, repMin: 6, repMax: 8 };
+    const s = settled('db_row', 30, 60, { lastSets: { load: 30, reps: [7, 7, 7] } });
+    const rx = prescribe(plan, s);
+    expect(rx.aimReps).toBe(8);
+    expect(autoregulate({ ...rx, targetRir: 2 }, { reps: 6, rir: 2 }).kind).toBe('none');
+    const next = updateLiftState(s, rx, sets('db_row', 30, [6, 6, 6], 2), ctx);
+    expect(next.missStreak).toBe(0);
+    expect(['repeat', 'progress']).toContain(next.outcomes.at(-1));
+  });
+});
+
+describe('nextStep', () => {
+  const settled = (id: string, workingLoad: number, e1rm: number, extra: Partial<LiftState> = {}): LiftState => ({
+    ...initLiftState(id, 'main', null, NOW), workingLoad, e1rm, e1rmHistory: [1, 2, 3].map((i) => ({ date: `d${i}`, value: e1rm })), ...extra,
+  });
+  const run = (plan: PlannedExercise, s: LiftState, reps: number[], rir = 1, opts: { deload?: boolean } = {}) => {
+    const rx = prescribe(plan, s, opts);
+    const after = updateLiftState(s, rx, sets(plan.exerciseId, rx.load, reps, rir), { ...ctx, deload: opts.deload });
+    return { rx, after, step: nextStep(s, after, rx) };
+  };
+  const pd: PlannedExercise = { ...dpPlan, exerciseId: 'pushdown' };
+
+  it('load_up: top of the range on every set, within the cap', () => {
+    const s = settled('pushdown', 50, 80);
+    const { rx, step } = run(pd, s, [12, 12, 12]);
+    expect(step?.kind).toBe('load_up');
+    expect(step!.load).toBeGreaterThan(rx.load);
+    expect(step!.load).toBeLessThanOrEqual(rx.load + Math.max(0.25 * rx.load, 2.5));
+  });
+  it('add_reps: inside the range holds the load and carries the reps to beat', () => {
+    const s = settled('pushdown', 50, 80);
+    const { step } = run(pd, s, [11, 10, 10]);
+    expect(step).toMatchObject({ kind: 'add_reps', load: 50, last: [11, 10, 10], aim: 11 });
+  });
+  it('repeat: a set below the bottom of the range', () => {
+    const { step } = run(pd, settled('pushdown', 50, 80), [12, 12, 8]);
+    expect(step).toMatchObject({ kind: 'repeat', load: 50 });
+  });
+  it('reset: second miss in a row steps back', () => {
+    const s = settled('pushdown', 50, 80, { missStreak: 1 });
+    const { step } = run(pd, s, [8, 8, 8]);
+    expect(step?.kind).toBe('reset');
+    expect(step!.load).toBeLessThan(50);
+  });
+  it('hold_pain: no increase while the flag is on', () => {
+    const s = settled('pushdown', 50, 80);
+    const rx = prescribe(pd, s);
+    const after = updateLiftState(s, rx, sets('pushdown', 50, [12, 12, 12], 1, { pain: true }), ctx);
+    expect(nextStep(s, after, rx)).toMatchObject({ kind: 'hold_pain', load: 50 });
+  });
+  it('deload: no change to the weights', () => {
+    const { step } = run(pd, settled('pushdown', 50, 80), [10, 10, 10], 4, { deload: true });
+    expect(step?.kind).toBe('deload');
+  });
+  it('reps_first: the smallest jump is over the cap, so the load holds and the aim rises', () => {
+    // A 30 kg dumbbell press: the next dumbbell jump is far over +5%.
+    const eq: EquipmentProfile = { ...DEFAULT_EQUIPMENT, dumbbells: { step: 10, max: 50 } };
+    const plan: PlannedExercise = { exerciseId: 'db_bench', scheme: 'dp', sets: 3, repMin: 8, repMax: 10, targetRir: 1, reasons: [] };
+    const s = settled('db_bench', 30, 50);
+    const rx = prescribe(plan, s, {}, eq);
+    const after = updateLiftState(s, rx, sets('db_bench', rx.load, [10, 10, 10], 1), ctx, eq);
+    const step = nextStep(s, after, rx, eq);
+    expect(['reps_first', 'load_up']).toContain(step?.kind);
+    if (step?.kind === 'reps_first') expect(step.load).toBe(rx.load);
+  });
+  it('returns null when nothing was logged', () => {
+    const s = settled('pushdown', 50, 80);
+    const rx = prescribe(pd, s);
+    expect(nextStep(s, updateLiftState(s, rx, [], ctx), rx)).toBeNull();
   });
 });

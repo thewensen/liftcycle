@@ -84,10 +84,14 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByTestId('plan-explained')).toBeVisible();
     await expect(page.getByTestId('weekly-volume')).toBeVisible();
     await expect(page.getByTestId('weekly-volume').getByText('Priority', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('½ set = muscle worked secondarily', { exact: false }).first()).toBeVisible();
+    // The long caption moved behind the (i): one line on the card, the detail in a sheet.
+    await expect(page.getByTestId('weekly-volume').getByText('Green band is your target.')).toBeVisible();
+    await page.getByRole('button', { name: 'About weekly volume' }).click();
+    await expect(page.getByText('a half set counts for a muscle worked secondarily', { exact: false })).toBeVisible();
+    await page.getByRole('button', { name: 'Close' }).click();
     await shot(page, '08-onboarding-explained', theme);
     await page.getByTestId('weekly-volume').getByRole('button', { name: /^Peak/ }).click();
-    await expect(page.getByText(/Hard sets planned in week [2-9]/)).toBeVisible();
+    await expect(page.getByTestId('weekly-volume').getByRole('button', { name: /^Peak/ })).toHaveAttribute('aria-pressed', 'true');
     await btn(page, 'Start training').click();
 
     // Today

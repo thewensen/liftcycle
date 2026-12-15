@@ -60,9 +60,8 @@ export function reorderDraft(d: Draft, priorities: readonly MuscleGroup[] = []):
 export function entriesFor(p: Prescription): SetEntry[] {
   return Array.from({ length: p.sets }, () => ({
     exerciseId: p.exerciseId, target: p.load, targetReps: p.reps, load: p.load,
-    // Prefill at the bottom of the range, or last time's reps at this load (startReps). Drafts saved
-    // before rep ranges have no startReps.
-    reps: p.startReps ?? (p.scheme === 'dp' ? p.repMax : p.reps), rir: p.targetRir, done: false,
+    // Prefill today's aim (aimReps). Drafts saved before aims have startReps, and before rep ranges neither.
+    reps: p.aimReps ?? p.startReps ?? (p.scheme === 'dp' ? p.repMax : p.reps), rir: p.targetRir, done: false,
   }));
 }
 

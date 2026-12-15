@@ -8,8 +8,8 @@ import { db } from '../data/instance';
 import { LiftDays } from './LiftDays';
 import { PriorityPicker } from './PriorityPicker';
 import { RebuildSheet, StalePlanNotice } from './RebuildSheet';
-import { Button, Card, openEquipmentSettings, Segmented, Sheet, Skeleton, useToast } from './components';
-import { goalBlend } from './copy';
+import { Badge, Button, Card, InfoButton, openEquipmentSettings, Segmented, Sheet, Skeleton, useToast } from './components';
+import { goalBlend, PLAN_INFO } from './copy';
 import { PlanCheck } from './PlanCheck';
 import { SESSION_LENGTHS } from '../engine';
 import { CardioPlanSettings } from './runs/CardioPlanSettings';
@@ -35,8 +35,7 @@ function TimeBudget({ profile, onSaved }: { profile: StoredProfile; onSaved: (p:
   };
   return (
     <Card className="stack" data-testid="time-budget">
-      <h3>Weekly time budget</h3>
-      <p className="muted">Lifting and cardio together, in minutes. Leave it blank for no budget.</p>
+      <div className="row between"><h3>Weekly time budget</h3><InfoButton about="the time budget" title="Weekly time budget" rows={[{ label: 'Lifting and cardio together', text: 'Leave it blank for no budget.' }, { label: 'Trimming', text: PLAN_INFO.budget }]} /></div>
       <div className="row">
         <input id="time-budget" aria-label="Weekly time budget in minutes" className="text-input num" inputMode="numeric" autoComplete="off" placeholder="e.g. 300" value={text}
           onChange={(e) => setText(e.target.value)} onBlur={saveBudget} onKeyDown={(e) => { if (e.key === 'Enter') saveBudget(); }} />
@@ -46,8 +45,7 @@ function TimeBudget({ profile, onSaved }: { profile: StoredProfile; onSaved: (p:
       <label className="check card"><input type="checkbox" checked={profile.trimAccessories !== false} onChange={async (e) => {
         const p = await saveTimeBudget(db, { trimAccessories: e.target.checked }, new Date().toISOString());
         if (p) onSaved(p);
-      }} /><span>Trim lifting accessories if my weekly time budget is exceeded</span></label>
-      <p className="muted small">Only accessories lose a set or two, with the reason shown on the session. Main lifts are never trimmed. With no budget or the switch off, cardio never changes your lifting.</p>
+      }} /><span>Trim accessories if over budget</span></label>
     </Card>
   );
 }
@@ -83,8 +81,7 @@ export function PlanSettings({ settings, onChanged, onReview, onBack }: { settin
 
       <p className="eyebrow group-title">Lifting</p>
       <Card className="stack">
-        <h3>Goals</h3>
-        <p className="muted">Now: {goalBlend(profile.goals)}</p>
+        <div className="row between"><h3>Goals</h3><Badge tone="accent">{goalBlend(profile.goals)}</Badge></div>
         <div className="pill-row">
           {GOAL_CHOICES.map(([l, g]) => (
             <button type="button" key={l} className="chip" aria-pressed={goalBlend(g) === goalBlend(profile.goals)} onClick={() => setGoalSheet(g)}>{l}</button>
@@ -92,8 +89,7 @@ export function PlanSettings({ settings, onChanged, onReview, onBack }: { settin
         </div>
       </Card>
       <Card className="stack mt12">
-        <h3>Priority muscles</h3>
-        <p className="muted">What do you want to bring up? Applies from your next cycle.</p>
+        <div className="row between"><h3>Priority muscles</h3><InfoButton about="priority muscles" title="Priority muscles" rows={[{ label: 'Bring a muscle up', text: PLAN_INFO.priority }]} /></div>
         <PriorityPicker value={profile.priorities ?? []} onChange={async (priorities) => {
           setProfile(await updateProfile(db, { priorities }, new Date().toISOString()));
         }} />
@@ -105,10 +101,9 @@ export function PlanSettings({ settings, onChanged, onReview, onBack }: { settin
         <LiftDays onSaved={onChanged} />
       </Card>
       <Card className="stack mt12">
-        <h3>Session length</h3>
+        <div className="row between"><h3>Session length</h3><InfoButton about="session length" title="Session length" rows={[{ label: 'When it applies', text: PLAN_INFO.length }]} /></div>
         <Segmented label="Session length" value={settings.sessionMinutes} scroll options={SESSION_LENGTHS.map((d) => ({ value: d, label: `${d} min` }))}
           onChange={async (m) => { await chooseSessionLength(db, { use: m }); setChecked((n) => n + 1); onChanged(); }} />
-        <p className="muted small">A new length applies when you rebuild your plan.</p>
       </Card>
       <div className="mt12"><PlanCheck refresh={checked} onChanged={() => { setChecked((n) => n + 1); onChanged(); }} /></div>
 
@@ -124,18 +119,16 @@ export function PlanSettings({ settings, onChanged, onReview, onBack }: { settin
       </button></li></ul></Card>
 
       <p className="eyebrow group-title">Plan actions</p>
-      <Card className="stack">
-        <h3>Rebuild plan</h3>
-        <p className="muted">Regenerates the sessions you haven't done with your current settings. Your logged sessions and weights stay.</p>
-        <Button block icon={<RefreshCw aria-hidden />} onClick={() => setRebuild(true)}>Rebuild plan</Button>
-      </Card>
-      {review !== 'none' && (
-        <Card className="stack mt12" data-testid="review-entry">
-          <h3>Cycle review</h3>
-          <p className="muted">{review === 'ready' ? 'Your cycle is finished. The review covers lifting and cardio and builds your next cycle.' : 'Ends this cycle now and reviews it, lifting and cardio, to build your next one. Nothing changes until you confirm.'}</p>
-          <Button block onClick={() => (review === 'ready' ? onReview() : setEndEarly(true))}>{review === 'ready' ? 'See your review' : 'End cycle early and review'}</Button>
-        </Card>
-      )}
+      <Card flush><ul className="list">
+        <li><button type="button" className="list-row" onClick={() => setRebuild(true)}>
+          <RefreshCw size={20} aria-hidden /><span className="grow">Rebuild plan<span className="row-sub">Redo days you haven't done</span></span><ChevronRight className="chev" aria-hidden />
+        </button></li>
+        {review !== 'none' && (
+          <li data-testid="review-entry"><button type="button" className="list-row" onClick={() => (review === 'ready' ? onReview() : setEndEarly(true))}>
+            <span className="grow">{review === 'ready' ? 'See your review' : 'End cycle early and review'}<span className="row-sub">Cycle review</span></span><ChevronRight className="chev" aria-hidden />
+          </button></li>
+        )}
+      </ul></Card>
 
       {rebuild && <RebuildSheet onClose={() => setRebuild(false)} onDone={() => { setRebuild(false); onChanged(); }} />}
       {endEarly && (

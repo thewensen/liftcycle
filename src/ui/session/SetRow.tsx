@@ -1,19 +1,23 @@
 import { Check, Flag, Trash2 } from 'lucide-react';
 import type { SetEntry } from './draft';
+import { aimDetail } from '../copy';
 import { useUnits } from '../util';
 
 /** 56 px set row: number dot, "72.5 kg × 6", reps-left meta. Done rows can be edited or deleted. */
-export function SetRow({ n, e, range, current, editing, onEdit, onDelete, bodyweight }: {
-  /** Planned reps as shown, e.g. "6–8". */
-  n: number; e: SetEntry; range?: string; current: boolean; editing: boolean; onEdit: () => void; onDelete: () => void; bodyweight: boolean;
+export function SetRow({ n, e, range, aim, rir, current, editing, onEdit, onDelete, bodyweight }: {
+  /** Planned reps as shown, e.g. "6–8", today's aim and the target RIR. */
+  n: number; e: SetEntry; range?: string; aim?: number; rir?: number; current: boolean; editing: boolean; onEdit: () => void; onDelete: () => void; bodyweight: boolean;
 }) {
   const u = useUnits();
   const what = bodyweight ? `${e.reps} reps` : `${u.fmt(e.load)} × ${e.reps}`;
-  const plan = bodyweight ? `${range ?? e.targetReps} reps` : `${u.fmt(e.target)} × ${range ?? e.reps}`;
   if (!e.done) {
+    // "117.5 kg × 3 (3–5) · 2 left": the aim up front, the range and reps left as the muted detail.
+    const shown = aim ?? e.reps;
+    const detail = range !== undefined && rir !== undefined ? aimDetail(range, shown, rir) : null;
+    const plan = bodyweight ? `${shown} reps` : `${u.fmt(e.target)} × ${shown}`;
     return (
       <div className={`set${current ? ' cur' : ''}`} aria-current={current ? 'step' : undefined}>
-        <span className="n">{n}</span><span>{plan}</span>{current && <span className="meta">now</span>}
+        <span className="n">{n}</span><span>{plan}{detail && <> <span className="muted">{detail}</span></>}</span>{current && <span className="meta">now</span>}
       </div>
     );
   }

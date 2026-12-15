@@ -1,5 +1,5 @@
 // Plain-English copy (spec section 4). Engine reason strings are rewritten here, not in the engine.
-import type { BlockPhase, Equipment, Goals, Mesocycle, Model, MuscleGroup, Pattern, Prescription } from '../engine';
+import type { BlockPhase, Equipment, Goals, Mesocycle, Model, MuscleGroup, NextStep, Pattern, Prescription } from '../engine';
 import { GOAL_KEYS, isLoadable } from '../engine';
 
 export const GOAL_SHORT: Record<keyof Goals, string> = { hyp: 'Muscle', str: 'Strength', fit: 'Fitness', fat: 'Lean out' };
@@ -109,6 +109,34 @@ export function goUpHint(p: Pick<Prescription, 'exerciseId' | 'repMin' | 'repMax
   return isLoadable(p.exerciseId) ? `Hit ${p.repMax} on every set to go up` : `Hit ${p.repMax} on every set, then aim for more`;
 }
 
+/** Rep aim of a prescription: today's aim, or the bottom for drafts saved before aims existed. */
+export function aimOf(p: Pick<Prescription, 'reps' | 'aimReps' | 'startReps'>): number {
+  return p.aimReps ?? p.startReps ?? p.reps;
+}
+
+/** Set-row detail after the aim, e.g. "(3–5) · 2 left". The range is dropped when it is a single number. */
+export function aimDetail(range: string, aim: number, rir: number): string {
+  const left = `${rir >= 4 ? '4+' : rir} left`;
+  return String(aim) === range ? left : `(${range}) · ${left}`;
+}
+
+/** The one "Next time" line per exercise in the session summary. */
+export function nextStepCopy(n: NextStep, fmt: (kg: number) => string): string {
+  const range = n.repMax > n.repMin ? `${n.repMin}–${n.repMax}` : String(n.repMax);
+  const kg = n.load > 0 ? fmt(n.load) : '';
+  const beat = n.last.length ? `beat ${n.last.join('·')}` : `aim ${n.aim ?? n.repMin}`;
+  const sep = kg ? `${kg}, ` : '';
+  switch (n.kind) {
+    case 'load_up': return `Next time: ${kg} × ${range} (${n.reason})`;
+    case 'add_reps': return `Next time: ${sep}${beat}`;
+    case 'reps_first': return `Next time: ${sep}aim ${n.aim ?? n.repMax}: ${n.reason}`;
+    case 'repeat': return `Next time: ${kg ? `${kg} again` : 'same again'} (${n.reason})`;
+    case 'reset': return `Next time: ${kg ? `${kg}: ` : ''}${n.reason}`;
+    case 'hold_pain': return `Next time: ${kg ? `${kg}, ` : ''}${n.reason}`;
+    case 'deload': return `Next time: ${kg ? `${kg} ` : ''}${n.reason}`;
+  }
+}
+
 /** Short note shown with a held lift's target ("+3 reps while the weight holds"). */
 export function extraRepsNote(p: Pick<Prescription, 'extraReps'>): string | null {
   return p.extraReps ? `+${p.extraReps} rep${p.extraReps > 1 ? 's' : ''} while the weight holds` : null;
@@ -177,4 +205,26 @@ const sets = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 export function volumeNote(changes: { group: MuscleGroup; before: number; after: number }[]): string | null {
   if (!changes.length) return null;
   return changes.slice(0, 1).map((c) => `${MUSCLE_LABEL[c.group]} volume this week: ${sets(c.before)} → ${sets(c.after)} sets`).join('. ');
+}
+
+/** One short line behind each (i) on the Plan tab. Cards show at most one line of muted text; the reasons live here. */
+export const PLAN_INFO = {
+  goals: 'Your goals set the rep ranges and weekly sets.',
+  progression: 'Reps first, then weight, never more than 5% (upper) or 7.5% (lower) in a session.',
+  deload: 'Half the sets, a bit lighter, so you recover. A review follows.',
+  beginner: 'Add 2.5 kg each session while you hit your reps.',
+  learning: 'Weights firm up after your first sessions.',
+  volume: 'Green band is your target. Hard sets planned each week; a half set counts for a muscle worked secondarily.',
+  progress: 'Tell us how many reps you had left; the plan learns from it.',
+  recovery: 'Sets rise through the cycle, then a short review sets up the next one.',
+  length: 'A new length applies when you rebuild your plan.',
+  priority: 'Applies from your next cycle.',
+  budget: 'Only accessories lose a set or two, with the reason shown on the session. Main lifts are never trimmed. With no budget or the switch off, cardio never changes your lifting.',
+} as const;
+
+export const DAY_INFO_TITLE = (day: number, name: string) => `Why Day ${day} is ${name}`;
+
+/** "Next up · 4 exercises · ~45 min": the day card's one muted line. */
+export function dayMeta(status: string, exercises: number, minutes?: number): string {
+  return `${status} · ${exercises} exercises${minutes ? ` · ~${Math.round(minutes)} min` : ''}`;
 }
