@@ -66,3 +66,11 @@ Run `npm test` and `npm run build` before every commit.
 - Ship with `scripts/ship.sh <pr-number>` from the PR's worktree (merges main, tests, builds, pushes, merges, waits for the deploy; `--no-merge` stops after the push).
 - Reports are 3–5 lines: PR number, what changed, real test output, anything skipped.
 - Model guide: Sonnet for UI, copy, assets and glue. Opus only for engine/progression logic and data migrations. Reviewer only for engine or saved-data changes; UI-only PRs rely on tests. Bundle small requests into one PR.
+
+## Token budget (standing rules)
+- CI runs the full e2e suite on every PR (`.github/workflows/ci.yml`) and `scripts/ship.sh` waits for it. Agents run `npm test`, `npm run build` and only the e2e specs their change touches; never the full e2e suite locally unless asked.
+- Never leave background processes or long waits running after reporting. Finish, report once, stop.
+- Read only the files the task needs (grep first). Don't paste large files or logs into reports.
+- Reports: at most 5 short lines, no tables of everything done. Put detail in the PR body.
+- Follow-up fixes: a fresh agent with a short brief is cheaper than resuming an agent whose context is already large.
+- Reviews only for engine, saved-data, sync and security changes. Implement on Sonnet by default; use Opus for engine and migration logic, or as the reviewer for risky changes.
