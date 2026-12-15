@@ -4,6 +4,7 @@ import { LiftCycleDB } from './db';
 import { getActiveMeso, onboard, swapForCycle } from './app';
 import { orderIds } from '../engine/session';
 import type { Mesocycle } from '../engine';
+import { ENGINE_VERSION } from '../engine';
 
 let n = 0;
 const freshDb = () => new LiftCycleDB(`session-rules-${++n}`);
@@ -23,7 +24,7 @@ const sorted = (m: Mesocycle) => m.sessions.every((s) => {
 describe('session rules in the data layer', () => {
   it('a new plan carries an intent, zones and a why line on every session', async () => {
     const m = (await getActiveMeso(await setup()))!;
-    expect(m.engineVersion).toBe('1.6.0');
+    expect(m.engineVersion).toBe(ENGINE_VERSION);
     for (const s of m.sessions) expect(s.why).toMatch(/^(Deload week: .*)?(Heavy|Moderate) day: main lifts \d+–\d+ reps/);
   });
 

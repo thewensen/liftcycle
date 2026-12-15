@@ -41,6 +41,7 @@ const RULES: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^Heavy day: deadlift 2 sets after the squat$/, () => 'Deadlift for 2 heavy sets after the squat: enough to keep it strong without doubling the fatigue.'],
   [/^Fewer sets: your priority muscles come first$/, () => 'A set fewer here so the muscles you chose to bring up get the most work.'],
   [/^Fewer sets: fits your session length$/, () => 'A set fewer here so the session fits the session length in your settings.'],
+  [/^Fewer sets: this muscle is at the top of its weekly range$/, () => 'A set fewer here: this muscle already gets as many sets a week as still pay off.'],
   [/^One set more: moved from a day short on time$/, () => 'One set added here: it moved from a day that was short on time.'],
   [/^Moderate day: RDL instead of (.+)$/, (m) => `A Romanian deadlift instead of the ${m[1].toLowerCase()} today: heavy hinges stay on heavy days.`],
   [/^Fewer sets: these muscles are already ahead$/, () => 'A set fewer here: these muscles already get plenty, so the time goes to the ones behind.'],

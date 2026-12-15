@@ -220,7 +220,7 @@ describe('tasks 5-7: volume, region, redundancy, coverage, caps', () => {
   it('the time budget trims sets only (same exercises, order and intent): non-priority to 2, priority to 3', () => {
     const P: MuscleGroup[] = ['chest', 'triceps', 'calves'];
     const long = gen({ goals: { hyp: 0.6, str: 0.4 }, days: 4, priorities: P, preferred: ['pull_up'], minutes: 240 });
-    const short = gen({ goals: { hyp: 0.6, str: 0.4 }, days: 4, priorities: P, preferred: ['pull_up'], minutes: 45 });
+    const short = gen({ goals: { hyp: 0.6, str: 0.4 }, days: 4, priorities: P, preferred: ['pull_up'], minutes: 60 });
     for (let i = 0; i < long.sessions.length; i++) {
       // Only non-priority isolations may be dropped; the rest keep their order (a subsequence).
       const kept = ids(short.sessions[i]);

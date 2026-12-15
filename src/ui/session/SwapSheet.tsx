@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { alternativesFor, blockedAlternatives, ALL_GROUPS, EQUIPMENT_GROUPS, getExercise, missingFor, searchLibrary } from '../../engine';
 import type { Equipment, EquipmentProfile, MuscleGroup, Pattern, PlannedExercise, PlannedSession, Prescription } from '../../engine';
-import { addMissingEquipment, prescribeSwap, swapVolumeChanges } from '../../data/app';
+import { addMissingEquipment, prescribeSwap, swapVolumeChanges, swapWarnings } from '../../data/app';
 import { db } from '../../data/instance';
 import { Button, ExerciseInfoButton, ExerciseInfoSheet, Notice, OptionGroup, Sheet } from '../components';
 import { EQUIPMENT_LABEL, LOAD_TYPE_LABEL, MUSCLE_LABEL, PATTERN_LABEL, setsReps, volumeNote } from '../copy';
@@ -40,6 +40,9 @@ export function SwapSheet({ planned, session, eq: eqIn, exclude, opts, root, onP
   const [shown, setShown] = useState(PAGE);
   const [rx, setRx] = useState<Prescription | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [warn, setWarn] = useState<string[]>([]);
+  const [block, setBlock] = useState<string[]>([]);
+  const [confirm, setConfirm] = useState(false);
   const name = getExercise(planned.exerciseId).name;
   const blocked = blockedAlternatives(planned.exerciseId, eq);
   const found = useMemo(
@@ -60,7 +63,8 @@ export function SwapSheet({ planned, session, eq: eqIn, exclude, opts, root, onP
     const now = new Date().toISOString();
     prescribeSwap(db, planned, chosen, { ...opts, now, session }).then((r) => live && setRx(r));
     swapVolumeChanges(db, session, planned.exerciseId, chosen, scope, root).then((c) => live && setNote(volumeNote(c)));
-    return () => { live = false; setRx(null); setNote(null); };
+    swapWarnings(db, session, planned.exerciseId, chosen, scope, root).then((w) => { if (live) { setWarn(w.warn); setBlock(w.block); } }).catch(() => undefined);
+    return () => { live = false; setRx(null); setNote(null); setWarn([]); setBlock([]); setConfirm(false); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chosen, scope, eq]);
 
@@ -77,7 +81,9 @@ export function SwapSheet({ planned, session, eq: eqIn, exclude, opts, root, onP
     const missing = missingFor(chosen, eq);
     return (
       <Sheet key="chosen" title={`Use ${getExercise(chosen).name}`} onClose={() => setChosen(null)} cancelLabel="Back"
-        actions={<Button variant="primary" block onClick={() => onPick(chosen, { scope, anyway: missing.length > 0 })}>{missing.length ? 'Use anyway' : 'Swap'}</Button>}>
+        actions={<Button variant="primary" block disabled={block.length > 0}
+          onClick={() => { if (warn.length && !confirm) { setConfirm(true); return; } onPick(chosen, { scope, anyway: missing.length > 0 }); }}>
+          {block.length ? "Can't swap" : warn.length && !confirm ? 'Review and swap' : warn.length ? 'Swap anyway' : missing.length ? 'Use anyway' : 'Swap'}</Button>}>
         {missing.length > 0 && (
           <Notice tone="warn" title={`Needs: ${needs(chosen, eq)}. You haven't added it`}
             action={<Button size="sm" onClick={async () => { const next = await addMissingEquipment(db, chosen, new Date().toISOString()); setEq(next); onEquipment(next); }}>I have this</Button>}>
@@ -86,6 +92,8 @@ export function SwapSheet({ planned, session, eq: eqIn, exclude, opts, root, onP
         )}
         <p className="muted mt12">{rx ? `Starts at ${startLine(rx)}. How long for?` : 'How long for?'}</p>
         {note && <p className="small mt8" role="status">{note}</p>}
+        {block.length > 0 && <p className="small mt8 warn-text" role="alert" data-testid="swap-blocked">This swap would break a safety limit: {block.slice(0, 2).join(' ')} Pick another exercise.</p>}
+        {!block.length && warn.length > 0 && <p className="small mt8 warn-text" role="note" data-testid="swap-warning">{confirm ? 'Are you sure? ' : 'Heads up: '}{warn.slice(0, 2).join(' ')}</p>}
         <p className="mt8"><Button size="sm" variant="ghost" onClick={() => setInfo(chosen)}>How to do {getExercise(chosen).name}</Button></p>
         <div className="mt12">
           <OptionGroup label="Swap for how long" value={scope} onChange={setScope} options={[

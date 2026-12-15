@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft, Check, Dumbbell, FileUp, Flame, HeartPulse, Scale, Shield, Smartphone, Sparkles, Target, Trophy,
 } from 'lucide-react';
-import { DEFAULT_EQUIPMENT, GOAL_KEYS, GOAL_LABELS, getExercise, initialTrack, isLoadable, nextLoad, normaliseGoals, snapLoad } from '../../engine';
+import { DEFAULT_EQUIPMENT, EMPTY_ADJUSTMENTS, recommendedSessionMins, SESSION_LENGTHS, GOAL_KEYS, GOAL_LABELS, getExercise, initialTrack, isLoadable, nextLoad, normaliseGoals, snapLoad } from '../../engine';
 import type { EquipmentProfile, Goals, Mesocycle, MuscleGroup } from '../../engine';
 import { applyIronLedger, baselineLifts, onboard, readIronLedger, saveSettings, weaknessesFromImport } from '../../data/app';
 import { ImportError, recentBest } from '../../data/importers/ironLedger';
@@ -46,6 +46,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const [months, setMonths] = useState<number | null>(null);
   const [days, setDays] = useState(3);
   const [minutes, setMinutes] = useState(60);
+  const [minutesTouched, setMinutesTouched] = useState(false);
   const [bw, setBw] = useState<number | null>(null);
   const [mode, setMode] = useState<BaselineMode | null>(null);
   const [lifts, setLifts] = useState<Record<string, Lift>>({});
@@ -58,6 +59,19 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const goals: Goals | null = preset === 'mix' ? (GOAL_KEYS.some((k) => mix[k] > 0) ? mix : null) : PRESETS.find((p) => p.value === preset)?.goals ?? null;
   const novice = months !== null && initialTrack(months) === 'novice';
   const liftIds = baselineLifts(eq).filter((id) => isLoadable(id));
+
+  // The session length the plan needs for these goals, days and equipment, pre-filled until the user picks one.
+  const recommended = useMemo(() => {
+    if (step !== 4 || !goals) return null;
+    try {
+      return recommendedSessionMins({
+        id: 'onboarding', index: 1, goals: normaliseGoals(goals), daysPerWeek: days, liftTracks: {}, defaultTrack: novice ? 'novice' : 'main',
+        adjustments: EMPTY_ADJUSTMENTS, liftStates: [], now: '', equipment: eq, priorities,
+      }).recommendedSessionMins;
+    } catch { return null; }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, JSON.stringify(goals), days, eq, novice, priorities]);
+  useEffect(() => { if (recommended && !minutesTouched) setMinutes(Math.min(recommended, SESSION_LENGTHS[SESSION_LENGTHS.length - 1])); }, [recommended, minutesTouched]);
 
   useEffect(() => { window.scrollTo(0, 0); }, [step]);
   useEffect(() => {
@@ -76,13 +90,14 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
       if (mode === 'known') for (const id of liftIds) baselines[id] = lifts[id] && !lifts[id].skip ? { load: lifts[id].load, reps: lifts[id].reps } : null;
       // Imported history replaces baseline testing: start from the best recent set of each lift.
       if (mode === 'import' && il) Object.assign(baselines, recentBest(il, liftIds));
+      // The plan is generated for the chosen session length, so save it first.
+      await saveSettings(db, { sessionMinutes: minutes });
       const meso = await onboard(db, {
         experienceMonths: months ?? 0, goals: goals!, daysPerWeek: days, bodyweight: bw ?? undefined,
         baselines, now: new Date().toISOString(), mesoId: uid(), equipment: eq,
         preferred: mode === 'import' && il ? il.preview.mapped.map((m) => m.id) : undefined,
         priorities,
       });
-      await saveSettings(db, { sessionMinutes: minutes });
       if (mode === 'import' && il) await applyIronLedger(db, il, new Date(Date.now() + 1).toISOString());
       await new Promise((r) => setTimeout(r, Math.max(0, 600 - (Date.now() - started))));
       setPlan({ status: 'done', meso });
@@ -180,7 +195,8 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           <h3 className="mt12">Days per week</h3>
           <Segmented label="Days per week" value={days} onChange={setDays} options={[2, 3, 4, 5, 6].map((d) => ({ value: d, label: String(d) }))} />
           <h3 className="mt12">Session length</h3>
-          <Segmented label="Session length" value={minutes} onChange={setMinutes} options={[45, 60, 75, 90].map((d) => ({ value: d, label: `${d} min` }))} />
+          <Segmented label="Session length" value={minutes} scroll onChange={(m) => { setMinutes(m); setMinutesTouched(true); }} options={SESSION_LENGTHS.map((d) => ({ value: d, label: `${d} min` }))} />
+          {recommended && <p className="muted small" data-testid="recommended-length">Your goals and days need about {recommended} min a session.{minutes < recommended ? ' Shorter works too: a few muscles get less than their target, and your plan says which.' : ''}</p>}
           <h3 className="mt12">Bodyweight <span className="muted">(optional)</span></h3>
           {bw === null ? <Button onClick={() => setBw(75)}>Add bodyweight</Button> : (
             <>

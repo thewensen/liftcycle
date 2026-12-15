@@ -17,7 +17,15 @@ export const SETS_CAP_FACTOR = 1.15;
 export const HARD_CAP_FACTOR = 1.3;
 /** Extra sets a priority muscle starts with above the band floor. */
 export const PRIORITY_BONUS = 2;
-export const MAX_SETS = { main: 5, deadlift: 3, accessory: 6 };
+export const MAX_SETS = { main: 5, deadlift: 3, accessory: 6, hinge: 4 };
+/** Most sets of one exercise in one session: a loaded hinge accessory (DB RDL, good morning) stops at 4. */
+export function maxSetsFor(id: string): number {
+  if (id === 'deadlift') return MAX_SETS.deadlift;
+  const ex = getExercise(id);
+  if (ex.main || roleOf(id) === 'primary') return MAX_SETS.main;
+  if (ex.movement === 'rdl' || id === 'good_morning') return MAX_SETS.hinge;
+  return MAX_SETS.accessory;
+}
 
 /** Hard sets per tracked muscle in one week of a cycle (primary 1, secondary 0.5). */
 export function weekVolume(meso: Pick<Mesocycle, 'sessions'>, week = 1): Record<MuscleGroup, number> {
@@ -62,7 +70,7 @@ export function volumeTargets(goals: Goals, priorities: MuscleGroup[]): Record<M
 
 /** Main lifts and heavy vertical pulls (primary role) are never trimmed as accessories. */
 const primary = (id: string) => getExercise(id).main || roleOf(id) === 'primary';
-const maxSets = (id: string) => (id === 'deadlift' ? MAX_SETS.deadlift : primary(id) ? MAX_SETS.main : MAX_SETS.accessory);
+const maxSets = maxSetsFor;
 
 export function balanceVolume(input: GenerateInput, build: (i: GenerateInput) => Mesocycle): Mesocycle {
   const priorities = input.priorities ?? [];

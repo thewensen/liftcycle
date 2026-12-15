@@ -1,19 +1,21 @@
 import { blendParams, chooseModel, normaliseGoals } from './goals';
 import { canDo, DEFAULT_EQUIPMENT, preferredVariant, substitute } from './equipment';
-import { ACCESSORY_FOR, ALL_GROUPS, getExercise } from './exercises';
+import { ACCESSORY_FOR, ALL_GROUPS, EXERCISES, getExercise } from './exercises';
 import { dayIntents, demandOf, estimateMinutes, HEAVY_HINGES, orderIds, orderSession, roleOf, sessionWhy, zoneOf, zonesFor } from './session';
-import { MAX_SETS, weekVolume } from './volume';
+import { HARD_CAP_FACTOR, maxSetsFor, volumeTargets, weekVolume } from './volume';
 import type {
   Adjustments, BlockPhase, EquipmentProfile, Goals, LiftState, Mesocycle, Model, MuscleGroup, Pattern, PlannedExercise, PlannedSession, Scheme, SessionIntent, Track,
 } from './types';
 import { balanceVolume } from './volume';
+import { repairPlan, sessionLengthAdvice, type SessionLengthAdvice } from './quality';
 
 /**
  * 1.6.0: session construction rules (computed order, one intent per session, region-aware additions,
  * frequency and pattern coverage, per-session caps). Plans made by older versions keep their sessions
  * until Rebuild plan or the next cycle.
+ * 1.7.0: every generated plan is audited (audit.ts) and soft findings are repaired (quality.ts).
  */
-export const ENGINE_VERSION = '1.6.0';
+export const ENGINE_VERSION = '1.7.0';
 
 export const EMPTY_ADJUSTMENTS: Adjustments = { swaps: {}, added: [], extraSets: {}, repShift: [] };
 
@@ -22,7 +24,7 @@ export const TEMPLATES: Record<number, string[][]> = {
   // Full body A / B: both days push, pull, knee and hip (R2.3); the frequency repair adds the small muscles.
   2: [
     ['squat', 'bench', 'pulldown', 'rdl', 'lateral_raise', 'curl'],
-    ['deadlift', 'ohp', 'incline_db', 'row', 'leg_press', 'pushdown'],
+    ['deadlift', 'ohp', 'incline_db', 'row', 'leg_press', 'pushdown', 'calf_raise'],
   ],
   3: [
     ['squat', 'bench', 'row', 'leg_curl', 'lateral_raise'],
@@ -43,14 +45,16 @@ export const TEMPLATES: Record<number, string[][]> = {
     ['deadlift', 'row', 'pulldown', 'face_pull', 'curl'],
     ['squat', 'rdl', 'leg_press', 'leg_curl', 'calf_raise'],
     ['bench', 'row', 'ohp', 'pulldown', 'lateral_raise', 'curl'],
-    ['squat', 'rdl', 'leg_curl', 'calf_raise'],
+    // Not a copy of day 3: single-leg and glute work, the squat is the only repeat.
+    ['squat', 'hip_thrust', 'split_squat', 'leg_ext', 'leg_curl', 'calf_raise'],
   ],
   6: [
     ['bench', 'ohp', 'incline_db', 'lateral_raise', 'pushdown'],
     ['deadlift', 'row', 'pulldown', 'face_pull', 'curl'],
     ['squat', 'rdl', 'leg_press', 'leg_curl', 'calf_raise'],
-    ['bench', 'ohp', 'incline_db', 'lateral_raise', 'pushdown'],
-    ['row', 'pulldown', 'db_row', 'face_pull', 'curl'],
+    // The B days use other variants than the A days (no near-identical days).
+    ['bench', 'db_ohp', 'cable_fly', 'lateral_raise', 'pushdown'],
+    ['cable_row', 'pulldown', 'db_row', 'db_rear_delt_fly', 'cable_curl'],
     ['squat', 'hip_thrust', 'leg_ext', 'leg_curl', 'calf_raise'],
   ],
 };
@@ -71,16 +75,30 @@ export function dayRegion(day: readonly string[]): Region {
   return lower === 0 ? 'upper' : lower === day.length ? 'lower' : 'full';
 }
 /** An upper exercise never goes on a pure lower day, nor a lower one on a pure upper day (R1.2). */
-const regionFits = (lower: boolean, day: readonly string[]) => {
+const regionFits = (lower: boolean, day: readonly string[], g?: MuscleGroup) => {
   if (!day.length) return true;
   const r = dayRegion(day);
-  return r === 'full' || r === (lower ? 'lower' : 'upper');
+  return (r === 'full' || r === (lower ? 'lower' : 'upper')) && directionFits(g, day);
 };
 /** Same exercise or the same movement on other kit (R2.4). */
 export const sameMovement = (a: string, b: string) => {
   if (a === b) return true;
   const ma = getExercise(a).movement;
-  return !!ma && ma === getExercise(b).movement;
+  return (!!ma && ma === getExercise(b).movement) || (hingeFamily(a) && hingeFamily(b));
+};
+/** Loaded hip hinges (deadlifts, RDLs, good mornings): one per session, whatever the kit. */
+const HINGE_FAMILY = new Set(['deadlift', 'rdl']);
+export const hingeFamily = (id: string) => HINGE_FAMILY.has(getExercise(id).movement ?? '') || id === 'good_morning';
+/** Upper days whose compounds all push (or all pull): no biceps work on a push day, no triceps on a pull day. */
+export function dayDirection(day: readonly string[]): 'push' | 'pull' | null {
+  const comp = day.filter((id) => !getExercise(id).lower && (roleOf(id) === 'primary' || roleOf(id) === 'secondary'));
+  if (comp.length < 2 || day.some((id) => getExercise(id).lower)) return null;
+  const push = comp.filter((id) => ['h_push', 'v_push'].includes(getExercise(id).pattern)).length;
+  return push === comp.length ? 'push' : push === 0 ? 'pull' : null;
+}
+const directionFits = (g: MuscleGroup | undefined, day: readonly string[]) => {
+  const d = dayDirection(day);
+  return !(d === 'push' && g === 'biceps') && !(d === 'pull' && g === 'triceps');
 };
 /** A day trains a muscle when its exercises add up to a full set-equivalent per set (1 direct, or 2 x 0.5). */
 const trains = (day: readonly string[], g: MuscleGroup) =>
@@ -157,7 +175,7 @@ export function planDays(
     const ex = getExercise(id);
     const g = ex.muscles[0].group;
     const order = days.map((_, i) => i)
-      .filter((i) => days[i].length < MAX_PER_DAY && regionFits(ex.lower, days[i]))
+      .filter((i) => days[i].length < MAX_PER_DAY && regionFits(ex.lower, days[i], g))
       .sort((a, b) => directSets(days[a], g) - directSets(days[b], g) || days[a].length - days[b].length || a - b);
     for (const i of order) {
       const used = place(id, days[i], unique ? days.flat() : days[i]);
@@ -174,7 +192,7 @@ export function planDays(
     for (const g of ALL_GROUPS.filter((x) => repair.includes(x))) {
       for (let guard = 0; guard < 3 && days.filter((d) => trains(d, g)).length < 2; guard++) {
         const lower = LOWER_GROUPS.includes(g);
-        const day = days.map((_, i) => i).filter((i) => !trains(days[i], g) && days[i].length < MAX_PER_DAY && regionFits(lower, days[i]))
+        const day = days.map((_, i) => i).filter((i) => !trains(days[i], g) && days[i].length < MAX_PER_DAY && regionFits(lower, days[i], g))
           .sort((a, b) => days[a].length - days[b].length || a - b)[0];
         if (day === undefined) break;
         const id = ACCESSORY_FOR[g].find((x) => canDo(x, eq) && !days[day].some((y) => sameMovement(y, x)) && roleOf(x) !== 'primary');
@@ -199,8 +217,53 @@ export function planDays(
   }
   // Additions come after the hard frequency and coverage repairs, into the room that is left.
   for (const id of adj.added) addTo(id, true);
+  if (repair) varyDays(days, eq);
   return { days, substitutions, dropped: [...dropped], usual };
 }
+
+/** Share of the smaller day's exercises that the other day also has. */
+export function dayOverlap(a: readonly string[], b: readonly string[]): number {
+  const n = Math.min(a.length, b.length);
+  return n ? a.filter((id) => b.includes(id)).length / n : 0;
+}
+/** Two days this alike are near-identical (spec review: vary the days). */
+export const NEAR_IDENTICAL = 0.8;
+/** A non-barbell exercise on this many days a week is varied (no goblet squats three days running). */
+export const MAX_SAME_DAYS = 3;
+
+/**
+ * Vary the week (in place): a later day that is near-identical to an earlier one, or a non-barbell
+ * exercise on 3+ days, gets another exercise of the same pattern and muscle that the kit allows.
+ */
+export function varyDays(days: string[][], eq: EquipmentProfile): void {
+  const swapIn = (d: string[], id: string, avoid: readonly string[]): boolean => {
+    const ex = getExercise(id);
+    // Same muscle and role, a compatible pattern (squat and lunge are both knee-dominant); another movement
+    // first, else the same movement on other kit.
+    const pats = KNEE.includes(ex.pattern) ? KNEE : [ex.pattern];
+    const alt = EXERCISES.filter((e) => pats.includes(e.pattern)).map((e) => e.id)
+      .filter((x) => x !== id && canDo(x, eq) && roleOf(x) === roleOf(id) && getExercise(x).muscles[0].group === ex.muscles[0].group
+        && !avoid.includes(x) && !d.some((y) => y !== id && sameMovement(y, x)))
+      .sort((a, b) => (sameMovement(a, id) ? 1 : 0) - (sameMovement(b, id) ? 1 : 0))[0];
+    if (!alt) return false;
+    d[d.indexOf(id)] = alt;
+    return true;
+  };
+  for (let j = 1; j < days.length; j++) {
+    for (let i = 0; i < j; i++) {
+      for (let guard = 0; guard < 4 && dayOverlap(days[i], days[j]) >= NEAR_IDENTICAL; guard++) {
+        const shared = days[j].filter((id) => days[i].includes(id) && !getExercise(id).main).sort((a, b) => demandOf(a) - demandOf(b) || (a < b ? -1 : 1));
+        if (!shared.some((id) => swapIn(days[j], id, days.flat()))) break;
+      }
+    }
+  }
+  for (const id of [...new Set(days.flat())]) {
+    if (getExercise(id).main) continue;
+    const on = days.filter((d) => d.includes(id));
+    for (const d of on.slice(MAX_SAME_DAYS - 1)) swapIn(d, id, days.flat());
+  }
+}
+const KNEE: Pattern[] = ['squat', 'lunge'];
 
 export function buildDays(daysPerWeek: number, adj: Adjustments, eq: EquipmentProfile = DEFAULT_EQUIPMENT): string[][] {
   return planDays(daysPerWeek, adj, eq).days;
@@ -242,6 +305,8 @@ export interface GenerateInput {
   frequencyOnlyForGoals?: boolean;
   /** Per-exercise set change from the balancer (internal; see balanceVolume). */
   balance?: Record<string, number>;
+  /** false: skip the audit-driven repair (tests compare with and without it). */
+  repair?: boolean;
 }
 
 /** Exercises with logged history, most-trained first (for picking the user's usual variants). */
@@ -258,9 +323,24 @@ export function overallTrack(input: Pick<GenerateInput, 'liftTracks' | 'defaultT
   return tracks.filter((t) => t === 'main').length >= 3 ? 'main' : 'novice';
 }
 
+/**
+ * Generate a cycle. With `priorities` (the app always passes them) the volume balancer runs, then the
+ * plan is audited and soft findings are repaired where the rules allow (quality.ts): the plan that
+ * comes out has no hard findings.
+ */
 export function generateMesocycle(input: GenerateInput): Mesocycle {
-  if (input.priorities && !input.balance) return balanceVolume(input, buildMesocycle);
+  if (input.priorities && !input.balance && input.repair === false) return balanceVolume(input, buildMesocycle);
+  if (input.priorities && !input.balance) {
+    // The repair stays within the balancer's hard cap, measured against the plain template.
+    const cap = Math.floor(weeklySets(buildMesocycle({ ...input, priorities: undefined, balance: undefined })) * HARD_CAP_FACTOR);
+    return repairPlan(input, (i) => balanceVolume(i, buildMesocycle), cap);
+  }
   return buildMesocycle(input);
+}
+
+/** Session length the plan needs, and the trade-off at the user's length (see quality.ts). */
+export function recommendedSessionMins(input: GenerateInput): SessionLengthAdvice {
+  return sessionLengthAdvice(input, generateMesocycle);
 }
 
 function buildMesocycle(input: GenerateInput): Mesocycle {
@@ -283,7 +363,8 @@ function buildMesocycle(input: GenerateInput): Mesocycle {
 
   // One intent per day (R4.1, R4.3). A rep shift (a stalled lift) swaps heavy and moderate on its days.
   // Block and novice LP: every day is a heavy day for the main lifts (LP uses the goal's heavy range).
-  const intents: SessionIntent[] = model === 'dup' ? dayIntents(days) : days.map(() => 'heavy');
+  // Strength blocks vary heavy and moderate days too (review: not every day heavy); novice LP stays heavy.
+  const intents: SessionIntent[] = model !== 'lp' ? dayIntents(days) : days.map(() => 'heavy');
   for (const id of input.adjustments.repShift) {
     days.forEach((d, i) => { if (d.includes(id)) intents[i] = intents[i] === 'heavy' ? 'moderate' : 'heavy'; });
   }
@@ -293,15 +374,16 @@ function buildMesocycle(input: GenerateInput): Mesocycle {
     if (intents[i] !== 'moderate') return;
     for (const id of d.filter((x) => HEAVY_HINGES.has(x))) {
       const rdl = ['rdl', 'db_rdl', 'smith_rdl', 'sl_rdl'].find((x) => canDo(x, eq));
+      // (the hinge family counts as one movement, so only other exercises block the RDL)
       const k = d.indexOf(id);
-      if (rdl && !d.some((x) => sameMovement(x, rdl))) { d[k] = rdl; hingeSwap.set(`${i}:${rdl}`, id); } else d.splice(k, 1);
+      if (rdl && !d.some((x) => x !== id && sameMovement(x, rdl))) { d[k] = rdl; hingeSwap.set(`${i}:${rdl}`, id); } else d.splice(k, 1);
     }
     days[i] = orderIds(d, { priorities });
   });
   // With a strength goal (30%+), the heavy lower day hinges with the deadlift (3-6 reps) instead of the
   // RDL, so the lift is still trained. Beside a squat it is held at 2 sets (<= 70% of the squat's, R3.3).
   const pairedHinge = new Set<string>();
-  if (model === 'dup' && goals.str >= 0.3) {
+  if (model !== 'lp' && goals.str >= 0.3) {
     const moved = [...new Set(hingeSwap.values())];
     for (const h of moved) {
       const i = days.findIndex((d, j) => intents[j] === 'heavy' && dayRegion(d) !== 'upper' && d.some((x) => getExercise(x).movement === 'rdl'));
@@ -312,6 +394,8 @@ function buildMesocycle(input: GenerateInput): Mesocycle {
       days[i] = orderIds(days[i], { priorities });
     }
   }
+  // The hinge swaps can make two days alike again: vary once more, then re-sort.
+  { varyDays(days, eq); days.forEach((d, i) => { days[i] = orderIds(d, { priorities }); }); }
   const zonesOf = (intent: SessionIntent) => {
     const z = zonesFor(intent, goals, blockPhase);
     // Novice LP: the goal's heavy range on the main lifts, as before.
@@ -389,6 +473,7 @@ function buildMesocycle(input: GenerateInput): Mesocycle {
           sets = Math.max(2, sets + bal);
           if (sets < before) reasons.push('Fewer sets: these muscles are already ahead');
         }
+        sets = Math.min(sets, maxSetsFor(id) + Math.max(0, extra));
         if (pairedHinge.has(`${di}:${id}`)) {
           sets = 2;
           reasons.push('Heavy day: deadlift 2 sets after the squat');
@@ -400,7 +485,13 @@ function buildMesocycle(input: GenerateInput): Mesocycle {
       const why = (deload ? 'Deload week: same lifts, fewer sets, easier effort. ' : '') + sessionWhy(intent, zones, day, { block, priorities });
       sessions.push({ id: `${input.id}-w${w}d${di + 1}`, week: w, day: di + 1, deload, exercises, intent, zones, why });
     });
-    fitWeek(sessions.filter((s) => s.week === w), priorities, input.sessionMinutes, goals.hyp >= 0.5 && !deload ? WEEKLY_FLOOR : 0);
+    const thisWeek = sessions.filter((s) => s.week === w);
+    fitWeek(thisWeek, priorities, input.sessionMinutes, goals.hyp >= 0.5 && !deload ? WEEKLY_FLOOR : 0);
+    if (!deload) {
+      capWeekVolume(thisWeek, priorities, volumeTargets(goals, priorities), params.setsBand[1], input.sessionMinutes);
+      // The cap may have trimmed a priority: run the priority guard again (no time trimming).
+      if (priorities.length) fitWeek(thisWeek, priorities);
+    }
   }
 
   const startE1rm: Record<string, number> = {};
@@ -469,6 +560,17 @@ export const PRIORITY_TRIM = 'Fewer sets: your priority muscles come first';
 export const TIME_MOVE = 'One set more: moved from a day short on time';
 /** Over the session length by more than this fraction: the session shows its estimate with a warning. */
 export const OVER_TIME_FACTOR = 1.1;
+/** After dropping an exercise the day still has compounds for every region it trains (no calves left on an upper day). */
+export function regionSafe(day: readonly string[]): boolean {
+  const comp = day.filter((id) => roleOf(id) === 'primary' || roleOf(id) === 'secondary');
+  const lower = comp.filter((id) => getExercise(id).lower).length;
+  if (!comp.length) return true;
+  if (lower === 0) return day.every((id) => !getExercise(id).lower);
+  if (lower === comp.length) return day.every((id) => getExercise(id).lower);
+  return true;
+}
+/** Never more than this over the session length (a hard rule): whole exercises come off first. */
+export const HARD_OVER_TIME = 1.2;
 
 /**
  * Fit one week's sessions to the session length (R6.3), never changing order or intent (sets only):
@@ -495,6 +597,12 @@ export function fitWeek(week: PlannedSession[], priorities: readonly MuscleGroup
       if (!e.reasons.includes(TIME_TRIM)) e.reasons.push(TIME_TRIM);
       removed.push({ id: e.exerciseId, from: s });
     };
+    // Two demand-5 lifts in a session: the lighter one stays at <= 70% of the other's sets (R3.3).
+    const pairOk = (s: PlannedSession, e: PlannedExercise) => {
+      if (demandOf(e.exerciseId) !== 5) return true;
+      const other = s.exercises.find((x) => x !== e && demandOf(x.exerciseId) === 5);
+      return !other || other.sets <= 0.7 * (e.sets - 1) || e.sets - 1 <= 0.7 * other.sets;
+    };
     for (const s of week) {
       // 1. Drop a non-priority isolation outright when its muscles stay at the weekly floor without it.
       while (est(s) > minutes) {
@@ -502,13 +610,15 @@ export function fitWeek(week: PlannedSession[], priorities: readonly MuscleGroup
         const c = s.exercises.filter((e) => tier(e.exerciseId) === 0 && !prio(e.exerciseId)
           && getExercise(e.exerciseId).muscles.every((m) => !(m.group in v) || v[m.group] - e.sets * m.weight >= WEEKLY_FLOOR - 1e-9))
           .sort((a, b) => b.sets - a.sets || (a.exerciseId < b.exerciseId ? -1 : 1))[0];
-        if (!c) break;
+        // A session keeps at least 3 exercises (R2.1).
+        if (!c || s.exercises.length <= 3) break;
+        if (!week.every((o) => o === s || dayOverlap(s.exercises.filter((x) => x !== c).map((x) => x.exerciseId), ids(o)) < NEAR_IDENTICAL || dayOverlap(ids(s), ids(o)) >= NEAR_IDENTICAL)) break;
         s.exercises = s.exercises.filter((e) => e !== c);
       }
       // 2. Non-priority sets down to 2: isolations, then secondary compounds, then primaries.
       for (const t of [0, 1, 2]) {
         while (est(s) > minutes) {
-          const c = s.exercises.filter((e) => tier(e.exerciseId) === t && !prio(e.exerciseId) && e.sets > 2)
+          const c = s.exercises.filter((e) => tier(e.exerciseId) === t && !prio(e.exerciseId) && e.sets > 2 && pairOk(s, e))
             .sort((a, b) => b.sets - a.sets || (a.exerciseId < b.exerciseId ? -1 : 1))[0];
           if (!c) break;
           take(s, c);
@@ -525,10 +635,28 @@ export function fitWeek(week: PlannedSession[], priorities: readonly MuscleGroup
         if (!c) break;
         take(s, c);
       }
+      // Dropping an exercise must not make this day a near-copy of another one.
+      const staysDistinct = (s: PlannedSession, e: PlannedExercise) => {
+        const rest = s.exercises.filter((x) => x !== e).map((x) => x.exerciseId);
+        return week.every((o) => o === s || dayOverlap(rest, ids(o)) < NEAR_IDENTICAL || dayOverlap(ids(s), ids(o)) >= NEAR_IDENTICAL);
+      };
+      // 4. Still more than 20% over (a hard limit): drop whole exercises, non-priority isolations first,
+      // never below 3 exercises; then primaries down to 2 sets.
+      while (est(s) > minutes * HARD_OVER_TIME && s.exercises.length > 3) {
+        const c = s.exercises.filter((e) => tier(e.exerciseId) < 2 && regionSafe(s.exercises.filter((x) => x !== e).map((x) => x.exerciseId)) && staysDistinct(s, e))
+          .sort((a, b) => (prio(a.exerciseId) ? 1 : 0) - (prio(b.exerciseId) ? 1 : 0) || tier(a.exerciseId) - tier(b.exerciseId) || (a.exerciseId < b.exerciseId ? 1 : -1))[0];
+        if (!c) break;
+        s.exercises = s.exercises.filter((e) => e !== c);
+      }
+      while (est(s) > minutes * HARD_OVER_TIME) {
+        const c = s.exercises.filter((e) => e.sets > 2 && pairOk(s, e)).sort((a, b) => b.sets - a.sets || (a.exerciseId < b.exerciseId ? -1 : 1))[0];
+        if (!c) break;
+        take(s, c);
+      }
     }
     for (const { id, from } of removed) {
       const g = getExercise(id).muscles[0].group;
-      const max = (x: string) => (x === 'deadlift' ? MAX_SETS.deadlift : roleOf(x) === 'primary' ? MAX_SETS.main : MAX_SETS.accessory);
+      const max = maxSetsFor;
       const target = week.filter((s) => s !== from)
         .sort((a, b) => (dayRegion(ids(b)) === 'lower' ? 1 : 0) - (dayRegion(ids(a)) === 'lower' ? 1 : 0) || est(a) - est(b))
         .flatMap((s) => s.exercises.filter((e) => !HEAVY_HINGES.has(e.exerciseId) && getExercise(e.exerciseId).muscles.some((m) => m.group === g && m.weight >= 1) && e.sets < max(e.exerciseId)).map((e) => ({ s, e })))
@@ -586,6 +714,40 @@ export function fitWeek(week: PlannedSession[], priorities: readonly MuscleGroup
     }
   }
 }
+export const VOLUME_CAP_TRIM = 'Fewer sets: this muscle is at the top of its weekly range';
+
+/**
+ * Weekly volume cap: no muscle with a target above the band top (+2 for a priority). Accessory sets come
+ * off first (down to 2), then an isolation that only trains muscles over the cap is dropped (never below
+ * 3 exercises). Sessions are changed in place; minutes are recomputed.
+ */
+export function capWeekVolume(week: PlannedSession[], priorities: readonly MuscleGroup[], targets: Record<MuscleGroup, number>, top: number, minutes?: number): void {
+  const weekNo = week[0]?.week ?? 1;
+  const capOf = (g: MuscleGroup) => top + (priorities.includes(g) ? 2 : 0);
+  for (let guard = 0; guard < 200; guard++) {
+    const v = weekVolume({ sessions: week }, weekNo);
+    // A priority is never capped below a non-priority muscle (the priority guard).
+    const topOther = Math.max(0, ...ALL_GROUPS.filter((g) => !priorities.includes(g)).map((g) => v[g]));
+    const over = ALL_GROUPS.filter((g) => targets[g] > 0 && v[g] > (priorities.includes(g) ? Math.max(capOf(g), topOther) : capOf(g)) + 0.5);
+    if (!over.length) break;
+    // An exercise may give sets when every muscle it trains directly is over the cap.
+    const ok = (id: string) => roleOf(id) !== 'primary' && getExercise(id).muscles.filter((m) => m.weight >= 1).every((m) => over.includes(m.group) || !(m.group in v))
+      && getExercise(id).muscles.some((m) => m.weight >= 1 && over.includes(m.group));
+    const all = week.flatMap((s) => s.exercises.map((e) => ({ s, e }))).filter(({ e }) => ok(e.exerciseId));
+    const c = all.filter(({ e }) => e.sets > 2).sort((a, b) => b.e.sets - a.e.sets || (a.e.exerciseId < b.e.exerciseId ? -1 : 1))[0];
+    if (c) { c.e.sets -= 1; if (!c.e.reasons.includes(VOLUME_CAP_TRIM)) c.e.reasons.push(VOLUME_CAP_TRIM); continue; }
+    const d = all.filter(({ s, e }) => s.exercises.length > 3 && ['isolation', 'calves'].includes(roleOf(e.exerciseId)))
+      .sort((a, b) => b.s.exercises.length - a.s.exercises.length || (a.e.exerciseId < b.e.exerciseId ? -1 : 1))[0];
+    if (!d) break;
+    d.s.exercises = d.s.exercises.filter((e) => e !== d.e);
+  }
+  for (const s of week) {
+    s.minutes = estimateMinutes(s.exercises, s.intent);
+    s.overTime = minutes && s.minutes > minutes * OVER_TIME_FACTOR ? true : undefined;
+    if (!s.overTime) delete s.overTime;
+  }
+}
+
 /** Week sets per muscle counting only the muscles an exercise trains directly (weight 1). */
 export function directVolume(sessions: readonly Pick<PlannedSession, 'exercises'>[]): Record<MuscleGroup, number> {
   const v = Object.fromEntries(ALL_GROUPS.map((g) => [g, 0])) as Record<MuscleGroup, number>;
