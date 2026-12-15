@@ -15,6 +15,7 @@ import { extraRepsNote, setsReps } from './copy';
 import { newDraft } from './session/draft';
 import type { Draft } from './session/draft';
 import { daysAgo, fmtDay, localDay, useUnits } from './util';
+import { usePlanVersion } from './usePlanVersion';
 import { dayNames, sessionName } from './dayName';
 import { useStoredInAccount } from './account/storedIn';
 import { TrimNotice } from './TrimNotice';
@@ -57,6 +58,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
   const [stale, setStale] = useState(false);
   const inAccount = useStoredInAccount();
   const offer = useBackfillOffer([logs]);
+  const version = usePlanVersion();
   const { state: week, reload: reloadWeek } = useCardioWeek([logs]);
 
   const session: PlannedSession | null = meso ? pickSession(meso, logs, chosenId) : null;
@@ -91,13 +93,13 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
     }
     setLoaded(true);
   }
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [version]);
 
   useEffect(() => {
     if (!effective) return;
     prescribeSession(db, effective, { lightDay, now: new Date().toISOString(), today: localDay(new Date()) }).then(setRx).catch(() => setError(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session?.id, deloadNow, lightDay]);
+  }, [session?.id, deloadNow, lightDay, version]);
 
   async function discard() {
     await db.kv.delete(DRAFT_KEY);

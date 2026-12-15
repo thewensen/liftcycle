@@ -3,6 +3,7 @@ import { LEGACY_DEFAULT_EQUIPMENT, migrateLegacyCardio, migrateLegacyEquipment, 
 import type { CardioCycle, LiftState, LoggedSession, Mesocycle, RunLog } from '../engine';
 import { inferLightDay } from './backup';
 import type { Review, Snapshot, StoredProfile } from './backup';
+import { notifyPlanChanged } from './planEvents';
 
 export const DRAFT_KEY = 'draft';
 export const SETTINGS_KEY = 'settings';
@@ -156,6 +157,7 @@ export async function writeSnapshot(db: LiftCycleDB, s: Snapshot): Promise<void>
     await db.runs.bulkPut(s.runs ?? []);
     await db.cardioCycles.bulkPut(s.cardioCycles ?? []);
   });
+  notifyPlanChanged(); // clear() fires no table hooks, so say so once the replace has committed
 }
 
 export async function getMeta<T>(db: LiftCycleDB, key: string): Promise<T | undefined> {

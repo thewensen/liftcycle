@@ -1,20 +1,23 @@
 import { useEffect, useState } from 'react';
 import { Check, Dumbbell, Footprints, Move } from 'lucide-react';
 import { modalityOf, WEEKDAY_LONG, WEEKDAY_SHORT } from '../../engine';
-import { cardioWeek, moveCardioSession } from '../../data/app';
+import { moveCardioSession } from '../../data/app';
+import { weekCalendar } from '../../data/selectors';
 import type { CalendarSession, CardioWeek } from '../../data/app';
 import { db } from '../../data/instance';
 import { Button, Card, Chip, Sheet, useToast } from '../components';
 import { PLAN_HASH } from '../routes';
 import { fmtShort, localDay } from '../util';
+import { usePlanVersion } from '../usePlanVersion';
 import { MODALITY_NOUN, sessionLabel } from './cardioCopy';
 
 /** This week's lifting and cardio on one calendar (`cardioWeek`), reloaded when `deps` change. */
 export function useCardioWeek(deps: unknown[] = []) {
   const [state, setState] = useState<CardioWeek | null>(null);
-  const reload = async () => setState(await cardioWeek(db, localDay(new Date()), localDay));
+  const version = usePlanVersion();
+  const reload = async () => setState(await weekCalendar(db, localDay(new Date()), localDay));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { reload().catch(() => setState(null)); }, deps);
+  useEffect(() => { reload().catch(() => setState(null)); }, [version, ...deps]);
   return { state, reload };
 }
 

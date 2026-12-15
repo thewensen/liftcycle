@@ -2,16 +2,17 @@
 // the combined load view and the accessory trims. Cardio progression is never stored: every call replays
 // the logs (`nextCardio`). Only the cardio cycle and the profile's run schedule are written here.
 import {
-  accessoryTrims, addDays, alignRecoveryWeek, assumedLiftDays, buildC25kCycle, CARDIO_GOAL_LABELS, generateCardioCycle, isRunLog, LEGACY_C25K_CYCLE_ID,
-  liftWeek, MINUTES_PER_SET, mondayOf, nextCardio, normaliseRunPlan, planCalendarWeek, plannedSecs, segmentsToStructure, upcomingSessions, weekDates,
+  accessoryTrims, addDays, alignRecoveryWeek, assumedLiftDays, buildC25kCycle, c25kLinkPosition, CARDIO_GOAL_LABELS, generateCardioCycle, isRunLog, LEGACY_C25K_CYCLE_ID,
+  liftWeek, MINUTES_PER_SET, mondayOf, nextCardio, normaliseRunPlan, planCalendarWeek, PROGRAM_WEEKS, RUNS_PER_WEEK, plannedSecs, segmentsToStructure, upcomingSessions, weekDates,
   weekdayOf, weeklyLoad, loadTrend, sessionTargetRpe,
 } from '../engine';
 import type {
   AccessoryTrimPlan, CalendarPlacement, CardioCycle, CardioGoal, CardioLog, CardioModality, CardioPrescription, CardioState, LiftDay, LoggedSession,
-  Mesocycle, PlannedCardioSession, Prescription, RunPlan, WeekCalendar, WeeklyLoad,
+  Mesocycle, PlannedCardioSession, Prescription, RunPlan, RunProgramRef, WeekCalendar, WeeklyLoad,
 } from '../engine';
 import type { LiftCycleDB } from './db';
-import { getActiveMeso, getLogs, getProfile, getRunDraft, getRunPlan, nextPlannedSession, saveRunPlan } from './app';
+import { clearRunDraft, getProfile, getRunDraft, getRunPlan, saveRunPlan } from './app';
+import { liftingNow } from './selectors';
 import type { RunDraft } from './app';
 
 /** Local calendar day of an ISO time. The UI passes the device's local day; tests use the UTC date. */
@@ -50,6 +51,35 @@ export interface CardioNow {
   today: string;
   /** Couch to 5K: the links decided the position and the replay would have repeated a session. */
   overridden: boolean;
+  /**
+   * The run draft that still belongs to the plan (`reconcileRunDraft`): in progress, free, or ready for exactly
+   * `rx`. A ready draft for a session the plan has moved past is gone, so no screen can show it as "next".
+   */
+  draft: RunDraft | null;
+}
+
+/**
+ * Does a saved run draft still follow the plan? A started draft (clock set) is the user's run and always stays;
+ * a draft with no plan reference (a free run) stays; a ready draft that follows a program session must be the
+ * session the plan prescribes now (same cycle session, or the same Couch-to-5K week and run).
+ */
+export function draftFollowsPlan(d: RunDraft, cycle: CardioCycle, rx: CardioPrescription | null): boolean {
+  if (d.clock || d.ended) return true;
+  const planRef = !!d.plannedSessionId || !!d.planned;
+  if (!planRef) return true;
+  if (!rx) return false;
+  if (d.cycleId && d.cycleId !== cycle.id) return false;
+  if (d.plannedSessionId) return d.plannedSessionId === rx.sessionId;
+  return !!d.planned && d.planned.week === rx.week && d.planned.run === rx.slot;
+}
+
+/** The saved run draft if it still follows the plan; a stale ready draft is removed (it was saved by opening the timer, then the plan moved on). */
+export async function reconcileRunDraft(db: LiftCycleDB, cycle: CardioCycle, rx: CardioPrescription | null): Promise<RunDraft | null> {
+  const d = await getRunDraft(db);
+  if (!d) return null;
+  if (draftFollowsPlan(d, cycle, rx)) return d;
+  await clearRunDraft(db);
+  return null;
 }
 
 /** The next prescribed cardio session: `prescribeCardio(cycle, replayCardio(cycle, logs, today), today)` (see `nextCardio`). */
@@ -57,7 +87,19 @@ export async function cardioNow(db: LiftCycleDB, today: string, dayOf: DayOf = u
   const [{ cycle, saved }, logs] = await Promise.all([currentCycle(db, today), db.runs.toArray()]);
   const n = nextCardio(cycle, logs, today, { dayOf });
   const session = n.rx ? cycle.sessions.find((s) => s.id === n.rx!.sessionId) ?? null : null;
-  return { cycle, saved, state: n.state, rx: n.rx, session, logs, today, overridden: n.overridden };
+  const draft = await reconcileRunDraft(db, cycle, n.rx);
+  return { cycle, saved, state: n.state, rx: n.rx, session, logs, today, overridden: n.overridden, draft };
+}
+
+/**
+ * Couch to 5K's next program run, from the same position `cardioNow` shows (the links of the Couch-to-5K cycle and its
+ * skip/repeat cursor). Stays at the last run once the program is done. Used by Progress, the program ring and skip/repeat.
+ */
+export async function nextRun(db: LiftCycleDB): Promise<RunProgramRef> {
+  const [cycle, logs, plan] = await Promise.all([db.cardioCycles.get(LEGACY_C25K_CYCLE_ID), db.runs.toArray(), getRunPlan(db)]);
+  const c = cycle ?? buildC25kCycle({ at: '1970-01-01T00:00:00.000Z', cursor: plan.cursor });
+  const pos = c25kLinkPosition(c, logs);
+  return { program: 'c25k', week: pos?.week ?? PROGRAM_WEEKS, run: pos?.slot ?? RUNS_PER_WEEK };
 }
 
 /** A ready-to-start timer draft for a prescription. It keeps the plan reference, so the saved log feeds replay. */
@@ -74,6 +116,12 @@ export function draftFromPrescription(cycle: CardioCycle, rx: CardioPrescription
 }
 
 // ---- Program setup and rebuild ----
+
+/** A timer that was started (or ended and not saved). A ready draft only opened the timer, so it never blocks a rebuild or a program change; it goes stale and is dropped. */
+async function runInProgress(db: LiftCycleDB): Promise<boolean> {
+  const d = await getRunDraft(db);
+  return !!d && (!!d.clock || !!d.ended);
+}
 
 export interface CardioSetup {
   goal: CardioGoal;
@@ -136,7 +184,7 @@ export function cardioToken(now: string): string {
  * replaced and kept in `retired`. Blocked while a cardio session is in progress.
  */
 export async function previewCardioSetup(db: LiftCycleDB, setup: CardioSetup, now: string, today: string, dayOf: DayOf = utcDay, token = cardioToken(now)): Promise<CardioSetupResult> {
-  if (await getRunDraft(db)) return { ok: false, reason: 'A cardio session is in progress. Finish or discard it first.' };
+  if (await runInProgress(db)) return { ok: false, reason: 'A cardio session is in progress. Finish or discard it first.' };
   const [all, logs, plan, current] = await Promise.all([db.cardioCycles.toArray(), db.runs.toArray(), getRunPlan(db), getActiveCardioCycle(db)]);
   const runPlan = normaliseRunPlan({ ...plan, runsPerWeek: setup.sessionsPerWeek, runDays: setup.days, pins: [] });
   const weeks = setup.weeks ?? DEFAULT_WEEKS[setup.goal];
@@ -200,7 +248,7 @@ export async function previewCardioSetup(db: LiftCycleDB, setup: CardioSetup, no
 
 /** Save a previewed cardio setup or rebuild. Never writes a lifting table or a log. */
 export async function applyCardioSetup(db: LiftCycleDB, preview: CardioSetupPreview, now: string): Promise<CardioSetupResult> {
-  if (await getRunDraft(db)) return { ok: false, reason: 'A cardio session is in progress. Finish or discard it first.' };
+  if (await runInProgress(db)) return { ok: false, reason: 'A cardio session is in progress. Finish or discard it first.' };
   await db.transaction('rw', [db.cardioCycles, db.kv], async () => {
     if (preview.archive && preview.archive.id !== preview.cycle.id) await db.cardioCycles.put({ ...preview.archive, status: 'archived', updatedAt: now });
     await db.cardioCycles.put(preview.cycle);
@@ -244,10 +292,7 @@ export interface CardioWeek {
 interface LiftWeekInfo { meso: Mesocycle | null; logs: LoggedSession[]; week: number | null; lifts: LiftDay[]; liftDaysAssumed: boolean }
 
 async function liftWeekInfo(db: LiftCycleDB, plan: RunPlan): Promise<LiftWeekInfo> {
-  const [profile, meso] = await Promise.all([getProfile(db), getActiveMeso(db)]);
-  const logs = meso ? await getLogs(db, meso.id) : [];
-  const next = meso ? nextPlannedSession(meso, logs) : null;
-  const week = meso ? next?.week ?? meso.weeks : null;
+  const [profile, { meso, logs, week }] = await Promise.all([getProfile(db), liftingNow(db)]);
   const sessions = meso && week ? meso.sessions.filter((s) => s.week === week) : [];
   const liftDaysAssumed = plan.liftDays.length === 0;
   const liftDays = liftDaysAssumed ? assumedLiftDays(profile?.daysPerWeek ?? 3) : plan.liftDays;
