@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { NextStep } from '../engine';
 import { DEFAULT_EQUIPMENT, EMPTY_ADJUSTMENTS, estimateFromRelated, generateMesocycle, initLiftState, MAX_EXTRA_REPS, normaliseGoals, planRationale, prescribe } from '../engine';
-import { explain, extraRepsNote, goalBlend, goUpHint, phaseName, setsReps, whyLine } from './copy';
+import { aimDetail, dayMeta, PLAN_INFO, aimOf, explain, extraRepsNote, nextStepCopy, goalBlend, goUpHint, phaseName, setsReps, whyLine } from './copy';
 
 describe('copy', () => {
   it('rewrites every engine reason a plan produces into a sentence', () => {
@@ -114,5 +115,38 @@ describe('volumeNote', () => {
     expect(volumeNote([])).toBeNull();
     expect(volumeNote([{ group: 'chest', before: 12, after: 9 }, { group: 'quads', before: 8, after: 10 }])).toBe('Chest volume this week: 12 → 9 sets');
     expect(volumeNote([{ group: 'biceps', before: 8.5, after: 6 }])).toBe('Biceps volume this week: 8.5 → 6 sets');
+  });
+});
+
+describe('hybrid overload display', () => {
+  const fmt = (kg: number) => `${kg} kg`;
+  const step: Omit<NextStep, 'kind'> = { exerciseId: 'row_db', load: 60, aim: 8, repMin: 6, repMax: 8, last: [8, 7, 6], reason: '' };
+  it('set rows: aim first, range and reps left muted', () => {
+    expect(aimDetail('3–5', 3, 2)).toBe('(3–5) · 2 left');
+    expect(aimDetail('8–12', 9, 2)).toBe('(8–12) · 2 left');
+    expect(aimDetail('7–9', 7, 4)).toBe('(7–9) · 4+ left');
+    expect(aimDetail('16', 16, 1)).toBe('1 left'); // a single number needs no range
+    expect(aimOf({ reps: 6, startReps: 7 })).toBe(7);
+    expect(aimOf({ reps: 6, startReps: 7, aimReps: 8 })).toBe(8);
+  });
+  it('next time lines', () => {
+    expect(nextStepCopy({ ...step, kind: 'load_up', load: 62.5, aim: null, reason: 'you hit 8 on every set' }, fmt)).toBe('Next time: 62.5 kg × 6–8 (you hit 8 on every set)');
+    expect(nextStepCopy({ ...step, kind: 'add_reps' }, fmt)).toBe('Next time: 60 kg, beat 8·7·6');
+    expect(nextStepCopy({ ...step, kind: 'reps_first', aim: 9, reason: 'your smallest jump is over the safety cap' }, fmt)).toBe('Next time: 60 kg, aim 9: your smallest jump is over the safety cap');
+    expect(nextStepCopy({ ...step, kind: 'repeat', reason: 'a set fell below 6' }, fmt)).toBe('Next time: 60 kg again (a set fell below 6)');
+    expect(nextStepCopy({ ...step, kind: 'add_reps', load: 0, last: [8, 7, 6] }, fmt)).toBe('Next time: beat 8·7·6');
+  });
+});
+
+describe('plan declutter copy', () => {
+  it('the day card carries one short muted line', () => {
+    expect(dayMeta('Next up', 4, 45)).toBe('Next up · 4 exercises · ~45 min');
+    expect(dayMeta('Done', 6)).toBe('Done · 6 exercises');
+  });
+  it('every (i) line is one short sentence with no health claims', () => {
+    for (const t of Object.values(PLAN_INFO)) {
+      expect(t.length).toBeLessThan(200);
+      expect(t).not.toMatch(/injur|diagnos|treat|prevent|weight.loss/i);
+    }
   });
 });

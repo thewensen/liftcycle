@@ -218,6 +218,24 @@ function startRepsFor(state: LiftState, load: number, lo: number, hi: number): n
   return r >= lo && r <= hi ? r : lo;
 }
 
+/**
+ * Today's aim: the one rep number shown on every set and prefilled in the logger. The range still
+ * decides what counts (anything from the bottom up is on plan); the aim says what to go for.
+ * - Load just went up, new lift, after a reset, calibrating, deload or light day: the bottom.
+ * - e1RM schemes: what the estimated max predicts at the target RIR (Epley inverse), inside the range.
+ * - Same load as last time: the weakest set plus one, never above the top.
+ */
+function aimRepsFor(state: LiftState, load: number, lo: number, hi: number, rir: number, byE1rm: boolean): number {
+  if (byE1rm && state.e1rm !== null && load > 0) {
+    const predicted = Math.floor(30 * (state.e1rm / load - 1) + EPS) - rir;
+    return Math.max(lo, Math.min(hi, predicted));
+  }
+  const last = state.lastSets;
+  if (!last || !last.reps.length || Math.abs(last.load - load) > EPS) return lo;
+  const weakest = Math.min(...last.reps);
+  return weakest < lo ? lo : Math.min(hi, weakest + 1);
+}
+
 /** Build today's prescription for one planned exercise. */
 export function prescribe(
   plan: PlannedExercise,
@@ -235,10 +253,12 @@ export function prescribe(
   let repMax = top;
   let rir = plan.targetRir;
   let load: number;
+  let byE1rm = false;
   const extra = Math.min(MAX_EXTRA_REPS, state.extraReps ?? 0);
   const basis = state.planE1rm ?? state.e1rm;
 
   if ((plan.scheme === 'dup' || plan.scheme === 'block') && state.e1rm !== null && basis !== null) {
+    byE1rm = true;
     load = snapLoad(ex, eq, basis * pctOf1RM(repMin, rir));
     const working = snapLoad(ex, eq, state.workingLoad, 'floor');
     const cap = snapLoad(ex, eq, working * (1 + loadJumpCap(ex.lower)), 'floor');
@@ -307,6 +327,8 @@ export function prescribe(
   }
 
   load = snapLoad(ex, eq, load, 'floor');
+  const calibrating = reasons.some((r) => /^Calibration/.test(r));
+  const aimReps = opts.deload || opts.lightDay || calibrating ? reps : Math.max(reps, aimRepsFor(state, load, reps, repMax, rir, byE1rm));
 
   return {
     exerciseId: plan.exerciseId,
@@ -316,6 +338,7 @@ export function prescribe(
     repMin,
     repMax,
     startReps: startRepsFor(state, load, reps, repMax),
+    aimReps,
     targetRir: rir,
     load,
     reasons,
@@ -583,4 +606,50 @@ export function shouldReactiveDeload(input: {
   if (last3.length === 3 && last3.every((r) => r <= 2)) return { deload: true, reason: 'Readiness low for 3 sessions' };
   if (input.painFlaggedExercises > 1) return { deload: true, reason: 'Pain flagged on more than one exercise' };
   return { deload: false, reason: null };
+}
+
+export type NextStepKind = 'load_up' | 'add_reps' | 'reps_first' | 'repeat' | 'reset' | 'hold_pain' | 'deload';
+
+/** What to do next time with one exercise, read off the state transition. */
+export interface NextStep {
+  exerciseId: string;
+  kind: NextStepKind;
+  /** Load for next time (0 for bodyweight). */
+  load: number;
+  /** Rep number to go for, or null when the range alone is the target (a new, heavier load). */
+  aim: number | null;
+  repMin: number;
+  repMax: number;
+  /** This session's work-set reps, for "beat 8·7·6". */
+  last: number[];
+  reason: string;
+}
+
+/**
+ * The single next step for an exercise after a session: a pure function of the state transition and
+ * what was prescribed (no new state). Next time's load and aim come from `prescribe` on the new state,
+ * so the safety caps apply exactly as they will on the day. Null when nothing was logged.
+ */
+export function nextStep(prev: LiftState, next: LiftState, plan: Prescription, eq: EquipmentProfile = DEFAULT_EQUIPMENT): NextStep | null {
+  const deload = plan.reasons.some((r) => /^Deload/.test(r));
+  if (next.outcomes.length === prev.outcomes.length && !next.painFlag && !deload) return null;
+  const extraNow = plan.extraReps ?? 0;
+  const planned: PlannedExercise = {
+    exerciseId: plan.exerciseId, scheme: plan.scheme, sets: plan.sets, repMin: plan.repMin, repMax: plan.repMax - extraNow,
+    targetRir: plan.targetRir, reasons: [],
+  };
+  const rx = prescribe(planned, next, {}, eq);
+  const base = { exerciseId: plan.exerciseId, load: rx.load, repMin: rx.reps, repMax: rx.repMax, last: next.lastSets?.reps ?? [] };
+  const step = (kind: NextStepKind, aim: number | null, reason: string): NextStep => ({ ...base, kind, aim, reason });
+  if (deload) return step('deload', rx.aimReps ?? null, 'Deload week: no change to your weights');
+  if (next.painFlag) return step('hold_pain', rx.aimReps ?? null, 'no increase while the pain flag is on');
+  const outcome = next.outcomes[next.outcomes.length - 1];
+  if (outcome === 'reset') return step('reset', null, 'two tough sessions in a row, a short step back');
+  const same = Math.abs(rx.load - plan.load) <= EPS;
+  if (!same && rx.load > plan.load) return step('load_up', null, `you hit ${plan.repMax - extraNow} on every set`);
+  if (!same) return step('reset', null, 'a short step back while the plan settles');
+  if (next.missStreak > prev.missStreak) return step('repeat', rx.aimReps ?? null, `a set fell below ${plan.reps}`);
+  const heldAtCap = (next.extraReps ?? 0) > (prev.extraReps ?? 0) || (rx.reps > plan.reps && outcome === 'progress');
+  if (heldAtCap) return step('reps_first', rx.aimReps ?? null, 'your smallest jump is over the safety cap');
+  return step('add_reps', rx.aimReps ?? null, `aim ${rx.aimReps} on every set`);
 }

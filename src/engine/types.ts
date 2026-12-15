@@ -330,6 +330,8 @@ export interface Prescription {
   repMax: number;
   /** Reps to prefill the logger with: last time's reps at this load when in range, else the bottom. Absent on older drafts. */
   startReps?: number;
+  /** The one rep number to go for on every set today (inside repMin..repMax); prefills the logger. Absent on older drafts. */
+  aimReps?: number;
   targetRir: number;
   load: number;
   reasons: string[];

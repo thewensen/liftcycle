@@ -54,6 +54,11 @@ describe('logging prefill with rep ranges', () => {
     // Autoregulation still compares against the bottom of the range.
     expect(entriesFor({ ...rx, startReps: 7 })[0].targetReps).toBe(6);
   });
+  it('prefills today\'s aim, ahead of last time\'s reps; an older draft without aimReps still loads', () => {
+    expect(entriesFor({ ...rx, startReps: 6, aimReps: 8 }).map((e) => e.reps)).toEqual([8, 8, 8]);
+    expect(entriesFor({ ...rx, startReps: 7 })[0].reps).toBe(7);
+    expect(entriesFor({ ...rx, aimReps: 7 })[0].targetReps).toBe(6);
+  });
   it('a draft saved before rep ranges (no startReps) still prefills', () => {
     expect(entriesFor(rx)[0].reps).toBe(6);
     expect(entriesFor({ ...rx, scheme: 'dp' })[0].reps).toBe(8);

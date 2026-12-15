@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Trophy } from 'lucide-react';
 import { getExercise } from '../../engine';
-import type { MuscleGroup } from '../../engine';
+import type { MuscleGroup, NextStep } from '../../engine';
 import { COUNTS_EDIT_MS, getActiveMeso, getLogs, nextPlannedSession, setAdhocCounts, weekSetsNow } from '../../data/app';
+import { nextStepCopy } from '../copy';
 import type { PR } from '../../data/app';
 import { db } from '../../data/instance';
 import { Badge, Button, Card, Segmented } from '../components';
@@ -18,6 +19,8 @@ export interface SummaryData {
   planned: number;
   prs: PR[];
   below: string[];
+  /** One "Next time" step per exercise logged. */
+  next?: NextStep[];
   lightDay: boolean;
   deload: boolean;
   /** A Quick workout: its log, what it counts as, when it was saved and the muscles it worked. */
@@ -89,6 +92,16 @@ export function Summary({ data, onDone }: { data: SummaryData; onDone: () => voi
           <h3>Below target today</h3>
           <ul className="muted" style={{ margin: '8px 0 0', paddingLeft: 18 }}>{data.below.map((b) => <li key={b}>{b}</li>)}</ul>
           <p className="muted mt8">That's normal. The plan adjusts next time.</p>
+        </Card>
+      )}
+      {data.next && data.next.length > 0 && (
+        <Card className="mt16">
+          <h3>Next time</h3>
+          <ul className="stack" style={{ margin: '8px 0 0', paddingLeft: 0, listStyle: 'none' }}>
+            {data.next.map((n) => (
+              <li key={n.exerciseId}><b>{getExercise(n.exerciseId).name}</b><br /><span className="muted num">{nextStepCopy(n, u.fmt)}</span></li>
+            ))}
+          </ul>
         </Card>
       )}
       {(data.lightDay || data.deload) && <p className="muted mt16">{data.deload ? 'Deload session done: recovery is part of getting stronger.' : 'Light day done: the habit counts.'}</p>}

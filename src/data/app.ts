@@ -2,12 +2,12 @@
 import {
   ALL_GROUPS, BACKFILL_SOURCE, generateFromTemplate, hasExercise, backfillCandidates, backfillMarker, blendParams, canDo, currentWeek, gapSessions, matchBackfill, weekStartIso, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
   checkStartingWeight, estimateFromRelated, hasOwnData, isLoadable, knownLifts, loadableLoads, seedLiftState,
-  auditSwap, SAFETY_RULES, explainPlan, profileOf, missingFor, suggestedPriorities, weekVolume, weekVolumeChange, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, reorderSession, substitute, swapPlanned, updateLiftState,
+  auditSwap, SAFETY_RULES, explainPlan, profileOf, missingFor, suggestedPriorities, weekVolume, weekVolumeChange, normaliseEquipment, normaliseGoals, planNextCycle, nextStep, prescribe, reorderSession, substitute, swapPlanned, updateLiftState,
   advanceRun, planLink, suggestLink, normaliseRunPlan, repeatWeekRef, structureError,
   buildC25kCycle, CARDIO_MODALITIES, continuousStructure, LEGACY_C25K_CYCLE_ID, linkToCycle,
 } from '../engine';
 import type {
-  AdhocInfo, CustomTemplate, CycleChange, Equipment, GenerateInput, PlanExplanation, EquipmentProfile, Goals, LiftState, MuscleGroup, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
+  AdhocInfo, CustomTemplate, CycleChange, Equipment, GenerateInput, PlanExplanation, EquipmentProfile, Goals, LiftState, MuscleGroup, NextStep, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
   BackfillMatch, VolumeChange, CardioCycle, CardioModality, CardioSessionType, Segment, RunClock, RunLog, RunPlan, RunProgramRef, RunStructure, Track, Weakness,
 } from '../engine';
 import { getEquipment, mergeSnapshots, replayLiftStates } from './backup';
@@ -212,7 +212,11 @@ export async function prescribeSwap(
   return prescribe(swapPlanned(planned, toId, opts.session), state, { deload: opts.deload, lightDay: opts.lightDay }, eq);
 }
 
-export async function completeSession(db: LiftCycleDB, input: {
+export async function completeSession(db: LiftCycleDB, input: CompleteInput): Promise<LiftState[]> {
+  return (await completeSessionSteps(db, input)).updated;
+}
+
+interface CompleteInput {
   id: string; meso: Mesocycle; session: PlannedSession; prescriptions: Prescription[];
   sets: LoggedSet[]; readiness?: number; lightDay?: boolean; now: string; clearDraftKey?: string;
   /** Swaps used in this session (planned id -> done id); today-only ones exist nowhere else. */
@@ -220,7 +224,10 @@ export async function completeSession(db: LiftCycleDB, input: {
   /** Quick workout: the ad hoc block and the equipment it was built for (loads were snapped with it). */
   adhoc?: AdhocInfo;
   equipment?: EquipmentProfile;
-}): Promise<LiftState[]> {
+}
+
+/** Save a finished session and return the new lift states plus the "Next time" step per exercise. */
+async function completeSessionSteps(db: LiftCycleDB, input: CompleteInput): Promise<{ updated: LiftState[]; steps: NextStep[] }> {
   const profile = await getProfile(db);
   const eq = input.equipment ?? getEquipment(profile);
   const months = profile ? profile.experienceMonths + monthsSince(profile.createdAt, input.now) : 12;
@@ -242,7 +249,11 @@ export async function completeSession(db: LiftCycleDB, input: {
     await db.lifts.bulkPut(updated);
     if (input.clearDraftKey) await db.kv.delete(input.clearDraftKey);
   });
-  return updated;
+  const steps = input.prescriptions.flatMap((p, i) => {
+    const step = nextStep(states.get(p.exerciseId)!, updated[i], p, eq);
+    return step ? [step] : [];
+  });
+  return { updated, steps };
 }
 
 /** The persisted parts of an in-progress session that finishing needs. */
@@ -261,7 +272,7 @@ export interface SessionDraftRef {
   equipment?: EquipmentProfile;
 }
 
-export type FinishResult = { ok: true } | { ok: false; message: string };
+export type FinishResult = { ok: true; steps: NextStep[] } | { ok: false; message: string };
 
 /**
  * Save a draft session to the cycle it was started in, and delete the draft in the same
@@ -272,13 +283,13 @@ export async function finishDraft(db: LiftCycleDB, draft: SessionDraftRef, input
   if (!meso || meso.id !== draft.mesoId) {
     return { ok: false, message: 'This session belongs to a training cycle that is no longer active, so it was not saved. Your sets are kept as a draft; discard it to continue.' };
   }
-  await completeSession(db, {
+  const { steps } = await completeSessionSteps(db, {
     id: input.id, meso, session: draft.session, prescriptions: draft.prescriptions, sets: input.sets,
     readiness: draft.readiness, lightDay: draft.lightDay, now: input.now, clearDraftKey: DRAFT_KEY,
     swaps: { ...draft.swapsCycle, ...draft.swapsToday },
     ...(draft.adhoc ? { adhoc: { ...draft.adhoc, planned: draft.session.exercises, zones: draft.session.zones }, equipment: draft.equipment } : {}),
   });
-  return { ok: true };
+  return { ok: true, steps };
 }
 
 export function monthsSince(fromIso: string, toIso: string): number {

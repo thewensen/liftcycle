@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CalendarX, Dumbbell, Feather, Info, Settings2 } from 'lucide-react';
+import { CalendarX, Dumbbell, Feather, Info, Replace, Settings2, Sparkles, Timer } from 'lucide-react';
 import { getExercise, isMainLift } from '../engine';
 import type { EquipmentProfile, LiftState, LoggedSession, Mesocycle, Prescription } from '../engine';
 import { equipmentSwaps, isPlanStale, getActiveMeso, getLogs, lastLoads, loadEquipment, nextPlannedSession, prescribeCycle, restoreEquipmentSwap, swapForCycle } from '../data/app';
@@ -8,10 +8,9 @@ import { WeeklyVolume } from './PlanExplained';
 import { BackfillNotice, BackfillSheet, useBackfillOffer } from './BackfillSheet';
 import { StalePlanNotice } from './RebuildSheet';
 import { db } from '../data/instance';
-import { Badge, Button, Card, CadenceRing, cycleRing, Load, EmptyState, ExerciseInfoButton, Notice, Sheet, Skeleton, useToast } from './components';
-import { EQUIPMENT_LABEL, LOAD_TYPE_LABEL, MODEL_PLAIN, goalBlend, phaseName, extraRepsNote, setsReps, whyLine } from './copy';
+import { Badge, Button, Card, CadenceRing, cycleRing, InfoButton, Load, EmptyState, ExerciseInfoButton, Notice, Sheet, Skeleton, useToast } from './components';
+import { DAY_INFO_TITLE, dayMeta, EQUIPMENT_LABEL, LOAD_TYPE_LABEL, MODEL_PLAIN, PLAN_INFO, goalBlend, phaseName, extraRepsNote, setsReps, whyLine } from './copy';
 import { SwapSheet } from './session/SwapSheet';
-import { programName } from './runs/cardioCopy';
 import { CardioSection } from './runs/Runs';
 import { useCardioWeek, WeekCalendarCard } from './runs/WeekCalendar';
 import type { RunDraft } from '../data/app';
@@ -53,6 +52,7 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
   const [eqSwaps, setEqSwaps] = useState<EquipmentSwap[]>([]);
   const [stale, setStale] = useState(false);
   const [backfill, setBackfill] = useState(false);
+  const [swapsOpen, setSwapsOpen] = useState(false);
   const offer = useBackfillOffer([logs]);
   const { state: calWeek, reload: reloadCal } = useCardioWeek();
   const version = usePlanVersion();
@@ -115,6 +115,7 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
   const detailRx = detail ? weekSessions.flatMap((s) => rx[s.id] ?? []).find((p) => p.exerciseId === detail) : undefined;
   const recent = detail ? logs.filter((l) => l.sets.some((s) => s.exerciseId === detail && !s.warmup)).slice(-3).reverse() : [];
   const ring = cycleRing(meso, done);
+  const swapList = Object.entries(meso.substitutions ?? {});
   const cardioNow = calWeek?.now;
 
   return (
@@ -132,9 +133,7 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
           <p className="eyebrow mt8">Week {nowWeek} of {meso.weeks}</p>
           <h2 style={{ marginTop: 2 }}>{next ? `${phaseName(meso, nowWeek)} week` : 'Cycle complete'}</h2>
           <p className="muted small num">{done.size} of {meso.sessions.length} lifting sessions done</p>
-          {cardioNow && <p className="muted small num" data-testid="cardio-position">Cardio: {programName(cardioNow.cycle)}{cardioNow.rx ? ` · week ${cardioNow.rx.week} of ${cardioNow.cycle.weeks}` : ' · complete'}</p>}
         </div>
-        <p className="muted small mt12" style={{ textAlign: 'center' }}>{MODEL_PLAIN[meso.model]}</p>
         <div className="weeks num" role="group" aria-label="Weeks" style={{ gridTemplateColumns: `repeat(${meso.weeks}, 1fr)` }}>
           {weeks.map((n) => {
             const past = meso.sessions.filter((s) => s.week === n).every((s) => done.has(s.id));
@@ -152,8 +151,8 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
       {!next && (
         <Card hero className="mt12" aria-label="Review ready" data-testid="cycle-review">
           <p className="eyebrow">Review ready</p>
-          <h3>Cycle {meso.index} complete</h3>
-          <p className="muted">Your review covers lifting and cardio, and builds a better next cycle.</p>
+          <h3>Cycle {meso.index} done</h3>
+          <p className="muted">See your review.</p>
           <Button variant="primary" block className="mt12" onClick={onReview}>See your review</Button>
         </Card>
       )}
@@ -165,8 +164,8 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
               const restored = await restoreEquipmentSwap(db, s.from, new Date().toISOString());
               toast({ message: `Restored ${restored.map((id) => getExercise(id).name).join(', ')}. Equipment updated.` });
               await load();
-            }}>I have this: restore</Button>}>
-            <b>Needs: {s.missing.map((m) => EQUIPMENT_LABEL[m].toLowerCase()).join(' and ')}.</b> Swapped because your equipment doesn't include it. Have it? Restore the original.
+            }}>I have this</Button>}>
+            Needs: {s.missing.map((m) => EQUIPMENT_LABEL[m].toLowerCase()).join(' and ')}.
           </Notice>
         </div>
       ))}
@@ -180,13 +179,21 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
       <section aria-label="Lifting" data-testid="lifting-section">
         <p className="eyebrow group-title">Cycle {meso.index} · {done.size} of {meso.sessions.length} sessions</p>
         <h2 className="section-title"><Dumbbell size={22} className="trk lift" aria-hidden />Lifting</h2>
-        {deloadWeek && next && (
-          <div className="mt12"><Notice tone="light" title={`Deload in week ${deloadWeek}`}>Fewer sets and lighter weights for a week so you recover and come back stronger. Then your end-of-cycle review.</Notice></div>
-        )}
-        {meso.model === 'lp' && <div className="mt12"><Notice tone="info" title="Beginner plan">Add 2.5 kg each session while you hit your reps.</Notice></div>}
-        {calibrating && <div className="mt12"><Notice tone="info" title="Learning your level">Weights firm up after your first sessions.</Notice></div>}
-        {meso.substitutions && Object.keys(meso.substitutions).length > 0 && (
-          <p className="muted small mt12">Swapped for your equipment: {Object.entries(meso.substitutions).map(([a, b]) => `${getExercise(a).name} → ${getExercise(b).name}`).join(', ')}.</p>
+        <div className="chip-row" data-testid="plan-chips">
+          <InfoButton about="this plan" title="Why this plan" rows={[
+            { label: MODEL_PLAIN[meso.model], text: PLAN_INFO.goals },
+            { label: 'Progression', text: PLAN_INFO.progression },
+          ]} />
+          {deloadWeek && next && <><Badge tone="light" icon={<Feather size={14} aria-hidden />}>Deload wk {deloadWeek}</Badge><InfoButton about="deload" title="Deload week" rows={[{ label: 'Easier week', text: PLAN_INFO.deload }]} /></>}
+          {meso.model === 'lp' && <><Badge tone="accent">Beginner</Badge><InfoButton about="the beginner plan" title="Beginner plan" rows={[{ label: 'Steady steps', text: PLAN_INFO.beginner }]} /></>}
+          {calibrating && <><Badge tone="accent" icon={<Sparkles size={14} aria-hidden />}>Learning</Badge><InfoButton about="learning your level" title="Learning your level" rows={[{ label: 'Weights firm up', text: PLAN_INFO.learning }]} /></>}
+          {cardioNow && <span data-testid="cardio-position"><Badge icon={<Timer size={14} aria-hidden />}>Cardio{cardioNow.rx ? ` · wk ${cardioNow.rx.week} of ${cardioNow.cycle.weeks}` : ' · done'}</Badge></span>}
+          {swapList.length > 0 && <button type="button" className="chip" onClick={() => setSwapsOpen(true)}><Replace size={16} aria-hidden />{swapList.length} swap{swapList.length > 1 ? 's' : ''}</button>}
+        </div>
+        {swapsOpen && (
+          <Sheet title="Swapped for your equipment" onClose={() => setSwapsOpen(false)} cancelLabel="Close">
+            <ul className="info-rows">{swapList.map(([a, b]) => <li key={a}><b>{getExercise(a).name}</b><span className="muted">now {getExercise(b).name}</span></li>)}</ul>
+          </Sheet>
         )}
 
         <div className="row between" style={{ margin: '20px 0 8px' }}>
@@ -206,12 +213,24 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
                   <span className={`dot${isDone ? ' ok' : isNext ? ' next' : ''}`} aria-hidden>{isDone ? '✓' : s.day}</span>
                   <div className="grow">
                     <b>Day {s.day} · {sessionName(s)}</b>
-                    <div className="muted">{isDone ? 'Done' : isNext ? 'Next up' : 'Upcoming'} · {s.exercises.length} exercises</div>
+                    <div className="muted">{dayMeta(isDone ? 'Done' : isNext ? 'Next up' : 'Upcoming', s.exercises.length, isDone ? undefined : s.minutes)}</div>
+                    {(!!s.lowVolume?.length || s.overTime) && (
+                      <div className="chip-row" style={{ marginTop: 6 }}>
+                        {!!s.lowVolume?.length && <span data-testid="low-volume"><Badge tone="light">Trimmed</Badge></span>}
+                        {s.overTime && <span data-testid="over-time"><Badge tone="warn">~{s.minutes} min</Badge></span>}
+                      </div>
+                    )}
                   </div>
+                  {(s.why || !!s.lowVolume?.length || s.overTime) && (
+                    <span onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}>
+                      <InfoButton about={`Day ${s.day}`} title={DAY_INFO_TITLE(s.day, sessionName(s).toLowerCase())} testId="session-why" rows={[
+                        ...(s.why ? [{ label: 'Why this day', text: s.why }] : []),
+                        ...(s.lowVolume?.length ? [{ label: 'Trimmed for time', text: `${s.lowVolume.join(', ')} under 8 sets this week.` }] : []),
+                        ...(s.overTime ? [{ label: 'Longer than planned', text: `About ${s.minutes} min, longer than your session length even after trimming.` }] : []),
+                      ]} />
+                    </span>
+                  )}
                 </summary>
-                {s.why && <p className="muted small" data-testid="session-why" style={{ margin: '0 16px 8px' }}>{s.why}</p>}
-                {!!s.lowVolume?.length && <p className="small" role="note" data-testid="low-volume" style={{ margin: '0 16px 8px' }}>Trimmed for time: {s.lowVolume.join(', ')} under 8 sets this week.</p>}
-                {s.overTime && <p className="small" role="note" data-testid="over-time" style={{ margin: '0 16px 8px' }}>About {s.minutes} min: longer than your session length even after trimming.</p>}
                 {sx.map((p) => {
                   const prev = last[p.exerciseId];
                   const diff = prev !== undefined && p.load > 0 ? Math.round((p.load - prev) * 100) / 100 : null;
