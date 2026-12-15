@@ -2,7 +2,7 @@
 import {
   ALL_GROUPS, BACKFILL_SOURCE, backfillCandidates, backfillMarker, blendParams, canDo, currentWeek, gapSessions, matchBackfill, weekStartIso, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
   checkStartingWeight, estimateFromRelated, hasOwnData, isLoadable, knownLifts, loadableLoads, seedLiftState,
-  auditSwap, explainPlan, profileOf, missingFor, suggestedPriorities, weekVolume, weekVolumeChange, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, reorderSession, substitute, swapPlanned, updateLiftState,
+  auditSwap, SAFETY_RULES, explainPlan, profileOf, missingFor, suggestedPriorities, weekVolume, weekVolumeChange, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, reorderSession, substitute, swapPlanned, updateLiftState,
   advanceRun, planLink, suggestLink, normaliseRunPlan, repeatWeekRef, structureError,
   buildC25kCycle, CARDIO_MODALITIES, continuousStructure, LEGACY_C25K_CYCLE_ID, linkToCycle,
 } from '../engine';
@@ -403,13 +403,14 @@ export async function swapVolumeChanges(
 
 /**
  * What the swap would break in the plan's rules (computed order, rep zones, hinges, duplicates, caps,
- * priorities), in plain words. Same scope as `swapVolumeChanges`; a warning, never a block.
+ * priorities), in plain words. Same scope as `swapVolumeChanges`. `block`: safety caps (the swap is refused); `warn`: preferences (confirm first).
  */
 export async function swapWarnings(
   db: LiftCycleDB, session: PlannedSession, fromId: string, toId: string, scope: 'today' | 'cycle', root: string = fromId,
-): Promise<string[]> {
+): Promise<{ block: string[]; warn: string[] }> {
+  const none = { block: [], warn: [] };
   const meso = await getActiveMeso(db);
-  if (!meso || fromId === toId || !session.intent) return [];
+  if (!meso || fromId === toId || !session.intent) return none;
   const done = new Set((await getLogs(db, meso.id)).map((l) => l.plannedSessionId));
   const olds = new Set([fromId, root]);
   const base = meso.sessions.map((s) => (s.id === session.id ? session : s));
@@ -420,9 +421,13 @@ export async function swapWarnings(
   });
   const profile = await getProfile(db);
   const settings = await getSettings(db);
-  return auditSwap({ ...meso, sessions: base }, sessions, profileOf({ priorities: meso.priorities ?? [], sessionMinutes: settings.sessionMinutes, equipment: getEquipment(profile) }))
-    .filter((f) => f.rule !== 'order')
-    .map((f) => f.message);
+  const found = auditSwap({ ...meso, sessions: base }, sessions, profileOf({ priorities: meso.priorities ?? [], sessionMinutes: settings.sessionMinutes, equipment: getEquipment(profile) }))
+;
+  // Safety caps block the swap; preferences (order, duplicates, region...) warn and ask to confirm.
+  return {
+    block: found.filter((f) => SAFETY_RULES.includes(f.rule)).map((f) => f.message),
+    warn: found.filter((f) => !SAFETY_RULES.includes(f.rule)).map((f) => f.message),
+  };
 }
 
 /**

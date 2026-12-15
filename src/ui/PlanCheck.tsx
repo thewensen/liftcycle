@@ -25,7 +25,7 @@ export function PlanCheck({ onChanged, refresh = 0 }: { onChanged?: () => void; 
   const { recommendedSessionMins: rec, tradeOff } = e.advice;
   const short = q.sessionMinutes < rec && !!tradeOff;
   const choose = async (c: { use: number } | { keep: number }) => { await chooseSessionLength(db, c); setTick((n) => n + 1); onChanged?.(); };
-  const allGood = !e.below.length && !e.notes.length && !short && !e.problems.length;
+  const allGood = !e.below.length && !e.notes.length && !short && !e.problems.length && !e.summary;
   return (
     <Card className="stack" data-testid="plan-check">
       <h3>Plan check</h3>
@@ -36,6 +36,7 @@ export function PlanCheck({ onChanged, refresh = 0 }: { onChanged?: () => void; 
         </Notice>
       )}
       {!allGood && e.inRange.length > 0 && <p className="muted"><b>In range:</b> {list(e.inRange.map(muscleName))}.</p>}
+      {e.summary && <p className="muted" data-testid="plan-summary">{e.summary}</p>}
       {e.below.length > 0 && (
         <ul className="list small" aria-label="Below target">
           {e.below.map((b) => (

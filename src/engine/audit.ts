@@ -7,24 +7,27 @@ import { canDo, DEFAULT_EQUIPMENT } from './equipment';
 import { ALL_GROUPS, EXERCISES, getExercise } from './exercises';
 import { blendParams, normaliseGoals } from './goals';
 import {
-  COVERAGE_RULES, dayRegion, LONG_SESSION_SET_CAP, MAX_PER_DAY, MUSCLE_SESSION_CAP, OVER_TIME_FACTOR, PRIORITY_MUSCLE_SESSION_CAP,
+  COVERAGE_RULES, dayDirection, dayOverlap, dayRegion, hingeFamily, HARD_OVER_TIME, LONG_SESSION_SET_CAP, MAX_SAME_DAYS, NEAR_IDENTICAL, MAX_PER_DAY, MUSCLE_SESSION_CAP, OVER_TIME_FACTOR, PRIORITY_MUSCLE_SESSION_CAP,
   sameMovement, SESSION_SET_CAP,
 } from './cycle';
 import { demandOf, estimateMinutes, HEAVY_HINGES, HINGE_REPS, orderIds, roleOf, zoneOf } from './session';
-import { MAX_SETS, volumeTargets, weekVolume } from './volume';
+import { maxSetsFor, volumeTargets, weekVolume } from './volume';
 import type { EquipmentProfile, Mesocycle, MuscleGroup, PlannedSession } from './types';
 
 export type AuditRule =
   // hard
   | 'order' | 'intent' | 'hinge' | 'region' | 'duplicate' | 'heavy-pair' | 'exercise-count' | 'session-sets' | 'muscle-session-sets'
-  | 'exercise-sets' | 'priority-guard'
+  | 'exercise-sets' | 'priority-guard' | 'hinge-duplicate' | 'time-cap' | 'goal-reps' | 'variation' | 'near-identical' | 'demanding-first'
   // soft
-  | 'volume-low' | 'volume-high' | 'small-muscle' | 'frequency' | 'time' | 'coverage';
+  | 'volume-low' | 'volume-high' | 'small-muscle' | 'frequency' | 'time' | 'coverage' | 'repeat-variant';
 
 export const HARD_RULES: AuditRule[] = [
   'order', 'intent', 'hinge', 'region', 'duplicate', 'heavy-pair', 'exercise-count', 'session-sets', 'muscle-session-sets', 'exercise-sets', 'priority-guard',
+  'hinge-duplicate', 'time-cap', 'goal-reps', 'variation', 'near-identical', 'demanding-first',
 ];
-export const SOFT_RULES: AuditRule[] = ['volume-low', 'volume-high', 'small-muscle', 'frequency', 'time', 'coverage'];
+export const SOFT_RULES: AuditRule[] = ['volume-low', 'volume-high', 'small-muscle', 'frequency', 'time', 'coverage', 'repeat-variant', 'near-identical'];
+/** Safety caps: a swap that breaks one is blocked. The other hard rules are preferences a swap may override after a warning. */
+export const SAFETY_RULES: AuditRule[] = ['heavy-pair', 'hinge', 'session-sets', 'muscle-session-sets', 'exercise-sets'];
 
 /** Why a soft target is missed (filled in by `explainPlan`, which compares with other settings). */
 export type Cause = 'time' | 'equipment' | 'days' | 'split';
@@ -78,6 +81,8 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const fmt = (n: number) => String(Math.round(n * 10) / 10);
 const ids = (s: PlannedSession) => s.exercises.map((e) => e.exerciseId);
 const dayName = (s: PlannedSession) => `Day ${s.day}`;
+const primaryOf = (id: string) => getExercise(id).muscles[0].group;
+const KNEE = ['squat', 'lunge'];
 
 /** Week-1 weekly set target per muscle the audit holds the plan to (0 = no target). */
 export function auditTargets(meso: Pick<Mesocycle, 'goals'>, priorities: readonly MuscleGroup[]): Record<MuscleGroup, number> {
@@ -92,11 +97,10 @@ export function frequencyMuscles(meso: Pick<Mesocycle, 'goals'>, priorities: rea
   return ALL_GROUPS.filter((m) => priorities.includes(m) || (g.hyp >= 0.3 && m !== 'calves'));
 }
 
-const maxSets = (id: string) => (id === 'deadlift' ? MAX_SETS.deadlift : roleOf(id) === 'primary' ? MAX_SETS.main : MAX_SETS.accessory);
 const trainsOn = (s: PlannedSession, g: MuscleGroup) =>
   ids(s).reduce((a, id) => a + (getExercise(id).muscles.find((m) => m.group === g)?.weight ?? 0), 0) >= 1;
 
-export function auditPlan(plan: Pick<Mesocycle, 'sessions' | 'goals' | 'adjustments'> & Partial<Pick<Mesocycle, 'priorities' | 'equipmentSnapshot'>>, profile: AuditProfile = {}): PlanAudit {
+export function auditPlan(plan: Pick<Mesocycle, 'sessions' | 'goals' | 'adjustments'> & Partial<Pick<Mesocycle, 'priorities' | 'equipmentSnapshot' | 'model'>>, profile: AuditProfile = {}): PlanAudit {
   const priorities = [...(profile.priorities ?? plan.priorities ?? [])];
   const eq = profile.equipment ?? plan.equipmentSnapshot ?? DEFAULT_EQUIPMENT;
   const minutes = profile.sessionMinutes;
@@ -133,8 +137,24 @@ export function auditPlan(plan: Pick<Mesocycle, 'sessions' | 'goals' | 'adjustme
         const odd = x.filter((id) => getExercise(id).lower !== (lowerComp > 0));
         hard('region', `${where}: ${odd.map((id) => getExercise(id).name).join(', ')} doesn't belong on a ${lowerComp ? 'leg' : 'upper-body'} day.`, at);
       }
+      const dir = dayDirection(x);
+      const wrong = x.filter((id) => roleOf(id) === 'isolation' && ((dir === 'push' && primaryOf(id) === 'biceps') || (dir === 'pull' && primaryOf(id) === 'triceps')));
+      if (wrong.length) hard('region', `${where}: ${wrong.map((id) => getExercise(id).name).join(', ')} doesn't belong on a ${dir} day.`, at);
+      const prim = x.filter((id) => roleOf(id) === 'primary');
+      if (prim.length && demandOf(x[0]) < Math.max(...prim.map(demandOf))) hard('demanding-first', `${where}: ${getExercise(prim.sort((a, b) => demandOf(b) - demandOf(a))[0]).name} should come first, while you are fresh.`, at);
+      if (minutes && !s.deload) {
+        const est = s.minutes ?? estimateMinutes(s.exercises, s.intent);
+        if (est > minutes * HARD_OVER_TIME) hard('time-cap', `${where}: about ${est} min, far over your ${minutes} min.`, at);
+      }
+      if (s.zones && plan.model && plan.model !== 'lp') {
+        for (const e of s.exercises.filter((y) => getExercise(y.exerciseId).main && !HEAVY_HINGES.has(y.exerciseId))) {
+          const bad = (goals.str >= 0.6 && s.intent === 'heavy' && e.repMax > 6) || (goals.str < 0.3 && e.repMin < 5);
+          if (bad) hard('goal-reps', `${where}: ${getExercise(e.exerciseId).name} at ${e.repMin}–${e.repMax} reps doesn't fit your goals.`, at);
+        }
+      }
       for (let i = 0; i < x.length; i++) for (let j = i + 1; j < x.length; j++) {
-        if (sameMovement(x[i], x[j])) hard('duplicate', `${where}: ${getExercise(x[i]).name} and ${getExercise(x[j]).name} are the same movement.`, at);
+        if (hingeFamily(x[i]) && hingeFamily(x[j])) hard('hinge-duplicate', `${where}: ${getExercise(x[i]).name} and ${getExercise(x[j]).name} are both heavy hip hinges; one is enough.`, at);
+        else if (sameMovement(x[i], x[j])) hard('duplicate', `${where}: ${getExercise(x[i]).name} and ${getExercise(x[j]).name} are the same movement.`, at);
       }
       const d5 = s.exercises.filter((e) => demandOf(e.exerciseId) === 5);
       if (d5.length > 2 || (d5.length === 2 && Math.min(d5[0].sets, d5[1].sets) > 0.7 * Math.max(d5[0].sets, d5[1].sets))) {
@@ -149,7 +169,7 @@ export function auditPlan(plan: Pick<Mesocycle, 'sessions' | 'goals' | 'adjustme
         if (n > c) hard('muscle-session-sets', `${where}: ${n} sets for ${MUSCLE_NAME[g]}, more than ${c} in one session.`, { ...at, group: g });
       }
       for (const e of s.exercises) {
-        const m = maxSets(e.exerciseId) + Math.max(0, plan.adjustments.extraSets[e.exerciseId] ?? 0);
+        const m = maxSetsFor(e.exerciseId) + Math.max(0, plan.adjustments.extraSets[e.exerciseId] ?? 0);
         if (e.sets > m) hard('exercise-sets', `${where}: ${e.sets} sets of ${getExercise(e.exerciseId).name} (at most ${m}).`, at);
       }
     }
@@ -157,6 +177,26 @@ export function auditPlan(plan: Pick<Mesocycle, 'sessions' | 'goals' | 'adjustme
 
   // ------------------------------------------------------------------ weekly (week 1)
   const week1 = plan.sessions.filter((s) => s.week === 1);
+  if (!legacy) {
+    if (week1.length >= 4 && plan.model && plan.model !== 'lp' && new Set(week1.map((s) => s.intent)).size < 2) {
+      hard('variation', 'Every day has the same effort; a mix of heavy and moderate days recovers better.');
+    }
+    for (let j = 1; j < week1.length; j++) for (let i = 0; i < j; i++) {
+      if (dayOverlap(ids(week1[i]), ids(week1[j])) < NEAR_IDENTICAL) continue;
+      // Hard when the days share an intent or the kit has another exercise for a shared one; with
+      // different intents and no alternative in the kit, it is reported (soft).
+      const used = new Set(week1.flatMap(ids));
+      const shared = ids(week1[j]).filter((id) => ids(week1[i]).includes(id));
+      const alt = shared.some((id) => EXERCISES.some((e) => !used.has(e.id) && canDo(e.id, eq) && roleOf(e.id) === roleOf(id)
+        && e.muscles[0].group === primaryOf(id) && (e.pattern === getExercise(id).pattern || (KNEE.includes(e.pattern) && KNEE.includes(getExercise(id).pattern)))));
+      const msg = `${dayName(week1[i])} and ${dayName(week1[j])} are almost the same session.`;
+      if (week1[i].intent === week1[j].intent || alt) hard('near-identical', msg); else soft('near-identical', `${msg} Your equipment allows few other exercises; the reps differ.`);
+    }
+    for (const id of [...new Set(week1.flatMap(ids))]) {
+      const n = week1.filter((s) => ids(s).includes(id)).length;
+      if (!getExercise(id).main && n >= MAX_SAME_DAYS) soft('repeat-variant', `${getExercise(id).name} on ${n} days a week; varying it spreads the stress.`);
+    }
+  }
   const volume = weekVolume({ sessions: week1 }, 1);
   // Priority guard: no non-priority muscle ends the week above a priority while a set could still come off it.
   if (!legacy && priorities.length) {

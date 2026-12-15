@@ -92,6 +92,8 @@ export function repairPlan(input: GenerateInput, build: (i: GenerateInput) => Me
 export const SESSION_LENGTHS = [45, 60, 75, 90, 105, 120];
 /** The reference "no time limit": long enough that nothing is trimmed, and 90+ min allows 30 sets a session. */
 const NO_LIMIT = 240;
+/** The recommendation is at most this many times the user's own session length. */
+export const MAX_RECOMMEND_FACTOR = 1.5;
 
 /** Muscles below target in `a` that the untimed plan `ideal` has at least a set more of. */
 function timeShort(a: PlanAudit, ideal: PlanAudit): Finding[] {
@@ -129,7 +131,9 @@ export function sessionLengthAdvice(input: GenerateInput, generate: (i: Generate
   let rec: number | null = null;
   let estimate = 0;
   let complete = !idealA.soft.some((f) => f.rule === 'volume-low' || f.rule === 'small-muscle');
-  for (const L of SESSION_LENGTHS) {
+  // Never below the user's own choice: search from it up.
+  const cur0 = input.sessionMinutes;
+  for (const L of cur0 ? [cur0, ...SESSION_LENGTHS.filter((l) => l > cur0)] : SESSION_LENGTHS) {
     const r = at(L);
     if (!r.short.length && !r.over) { rec = L; estimate = weekMax(r.m); complete = !r.a.soft.some((f) => f.rule === 'volume-low' || f.rule === 'small-muscle'); break; }
   }
@@ -138,8 +142,14 @@ export function sessionLengthAdvice(input: GenerateInput, generate: (i: Generate
     rec = Math.max(SESSION_LENGTHS[SESSION_LENGTHS.length - 1], Math.ceil(estimate / 15) * 15);
   }
   const cur = input.sessionMinutes;
+  // Respect the user's choice: never below it, never more than about 1.5x it (no 105 min for a 45 min user).
+  if (cur) rec = Math.min(Math.max(rec, cur), Math.max(cur, Math.floor((cur * MAX_RECOMMEND_FACTOR) / 15) * 15));
   if (!cur || cur >= rec) return { recommendedSessionMins: rec, estimate, shortAtCurrent: [], overTimeAtCurrent: false, tradeOff: '' };
   const c = at(cur);
+  {
+    const r = at(rec);
+    complete = !r.a.soft.some((f) => f.rule === 'volume-low' || f.rule === 'small-muscle');
+  }
   const shortAtCurrent = c.short.map((f) => ({ group: f.group!, sets: f.sets!, target: f.target! }));
   const tradeOff = tradeOffText(cur, shortAtCurrent, c.over, rec, complete);
   return { recommendedSessionMins: rec, estimate, shortAtCurrent, overTimeAtCurrent: c.over, tradeOff };
@@ -166,6 +176,8 @@ export interface PlanExplanation {
   below: { group: MuscleGroup; sets: number; target: number; cause: Cause; why: string; fix: string }[];
   /** Other soft findings, in plain words (frequency, time, balance, coverage, too much volume). */
   notes: string[];
+  /** 2-3 day plans: one line instead of a list of below-target muscles (the user's time is respected). */
+  summary?: string;
   /** Problems with the plan as it is saved (only possible on plans made before these checks): rebuild to fix. */
   problems: string[];
   advice: SessionLengthAdvice;
@@ -212,15 +224,22 @@ export function explainPlan(plan: Mesocycle, input: GenerateInput, generate: (i:
           : (input.priorities ?? []).includes(g) ? 'It already gets as much as the other muscles allow.' : 'Make it a priority to give it more sets.';
     below.push({ group: g, sets: f.sets!, target: f.target!, cause, why: `Held back by ${CAUSE_WHY[cause]}.`, fix });
   }
+  const fewDays = input.daysPerWeek <= 3 && below.length > 0;
+  const summary = fewDays
+    ? input.daysPerWeek === 2
+      ? 'Two days gives solid progress. A third day, or longer sessions, would add more.'
+      : 'Three days gives solid progress. A fourth day, or longer sessions, would add more.'
+    : undefined;
   const notes = a.soft.filter((f) => !(f.rule === 'volume-low' || f.rule === 'small-muscle')).map((f) => f.message);
   const problems = [...new Set(a.hard.map((f) => f.message))];
-  return { inRange: a.inRange, below, notes, problems, advice };
+  return { inRange: a.inRange, below: fewDays ? [] : below, notes, problems, advice: fewDays ? { ...advice, tradeOff: '' } : advice, ...(summary ? { summary } : {}) };
 }
 
 /** Plain-language summary lines (for text snapshots and the app). */
 export function explanationLines(e: PlanExplanation): string[] {
   const out: string[] = [];
   if (e.inRange.length) out.push(`In range: ${list(e.inRange.map((g) => MUSCLE_NAME[g]))}.`);
+  if (e.summary) out.push(e.summary);
   for (const b of e.below) out.push(`Below target: ${MUSCLE_NAME[b.group]} ${round(b.sets)} of ${round(b.target)} sets a week. ${b.why} ${b.fix}`);
   out.push(...e.notes);
   if (e.advice.tradeOff) out.push(e.advice.tradeOff);

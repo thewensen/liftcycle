@@ -36,16 +36,18 @@ export function runSweep(days: number): string {
   const bad: string[] = [];
   for (const [gname, goals] of SWEEP_GOALS) for (const priorities of SWEEP_PRIORITIES) for (const [ename, equipment] of SWEEP_EQUIPMENT) for (const track of SWEEP_TRACKS) {
     const base = { days, goals, priorities, equipment, track };
-    const advice = sessionLengthAdvice(sweepInput(base), generateMesocycle);
-    const rec = advice.recommendedSessionMins;
-    const atRec = generateMesocycle(sweepInput({ ...base, minutes: rec }));
-    const longest = Math.max(...atRec.sessions.filter((s) => s.week === 1).map((s) => s.minutes ?? 0));
-    if (longest > rec * 1.1) bad.push(`${days}d ${gname} [${priorities}] ${ename} ${track}: recommended ${rec} min, longest session ${longest} min`);
     for (const minutes of SWEEP_LENGTHS) {
       profiles++;
       const name = `${days}d ${gname} [${priorities}] ${ename} ${minutes}min ${track}`;
       const input = sweepInput({ ...base, minutes });
       const meso = generateMesocycle(input);
+      // The recommended length (never below the user's, at most 1.5x it) covers the plan made at that length:
+      // within 10%, or within the hard 20% when the 1.5x limit held the recommendation down.
+      const rec = sessionLengthAdvice(input, generateMesocycle).recommendedSessionMins;
+      if (rec < minutes || rec > minutes * 1.5) bad.push(`${name}: recommended ${rec} min`);
+      const atRec = generateMesocycle(sweepInput({ ...base, minutes: rec }));
+      const longest = Math.max(...atRec.sessions.filter((s) => s.week === 1).map((s) => s.minutes ?? 0));
+      if (longest > rec * (rec >= minutes * 1.5 - 15 ? 1.2 : 1.1)) bad.push(`${name}: recommended ${rec} min, longest session ${longest} min`);
       const a = auditPlan(meso, profileOf(input));
       for (const f of a.hard) bad.push(`${name}: HARD ${f.rule}: ${f.message}`);
       for (const f of a.soft) {

@@ -53,6 +53,36 @@ describe('auditPlan: hard rules', () => {
     for (const x of g.sessions.filter((y) => y.week === 1)) for (const e of x.exercises) if (getExercise(e.exerciseId).muscles[0].group === 'shoulders') e.sets = 6;
     expect(rules(g, input)).toContain('priority-guard');
   });
+  it('review rules: hinge duplicates, demanding lift first, time cap, goal reps, variation, near-identical days', () => {
+    const m = clone(meso);
+    const lower = m.sessions.find((x) => x.week === 1 && x.exercises.some((e) => e.exerciseId === 'squat'))!;
+    lower.exercises.push({ ...lower.exercises[0], exerciseId: 'good_morning', sets: 2 });
+    let r = rules(m, input);
+    expect(r).toContain('hinge-duplicate');
+    const g = clone(meso);
+    const lw = g.sessions.find((x) => x.week === 1 && x.exercises[0].exerciseId === 'squat')!;
+    lw.exercises.unshift({ ...lw.exercises[0], exerciseId: 'ohp' });
+    expect(rules(g, input)).toContain('demanding-first');
+    const t = clone(meso);
+    t.sessions[0].minutes = 90;
+    expect(rules(t, input)).toContain('time-cap');
+    const v = clone(meso);
+    for (const x of v.sessions) x.intent = 'heavy';
+    expect(rules(v, input)).toContain('variation');
+    const n = clone(meso);
+    const w1 = n.sessions.filter((x) => x.week === 1);
+    w1[2].exercises = w1[0].exercises.map((e) => ({ ...e }));
+    w1[2].intent = w1[0].intent;
+    r = rules(n, input);
+    expect(r).toContain('near-identical');
+    const strength = sweepInput({ days: 4, goals: { str: 1 }, priorities: [], equipment: DEFAULT_EQUIPMENT, minutes: 75, track: 'main' });
+    const sm = generateMesocycle(strength);
+    expect(new Set(sm.sessions.filter((x) => x.week === 1).map((x) => x.intent))).toEqual(new Set(['heavy', 'moderate']));
+    for (const x of sm.sessions.filter((y) => y.intent === 'heavy')) for (const e of x.exercises.filter((y) => getExercise(y.exerciseId).main)) expect(e.repMax).toBeLessThanOrEqual(6);
+    const bad = clone(sm);
+    for (const x of bad.sessions.filter((y) => y.intent === 'heavy')) for (const e of x.exercises) if (e.exerciseId === 'bench') { e.repMin = 8; e.repMax = 10; }
+    expect(rules(bad, strength)).toContain('goal-reps');
+  });
   it('every hard rule has a plain message (no rule ids)', () => {
     const m = clone(meso);
     first(m).exercises.reverse();

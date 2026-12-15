@@ -81,6 +81,8 @@ function key(id: string, prio: ReadonlySet<MuscleGroup>): (number | string)[] {
   const loading = loadingOf(id);
   return [
     tierOf(id, prio),
+    // The most demanding lift (squat, deadlift) opens the session, ahead of a priority (review).
+    roleOf(id) === 'primary' && demandOf(id) === 5 ? 0 : 1,
     prio.has(m) ? 0 : 1,
     // A priority calf raise goes first among the isolations (it costs almost nothing).
     roleOf(id) === 'calves' ? 0 : 1,
@@ -112,7 +114,7 @@ export function orderIds(ids: readonly string[], ctx: OrderContext = {}): string
     const k0 = key(rest[0], prio);
     if (roleOf(rest[0]) === 'primary' && last) {
       // Same tier, priority flag and demand as the best candidate: prefer the other direction.
-      const i = rest.findIndex((id) => { const k = key(id, prio); return k[0] === k0[0] && k[1] === k0[1] && k[3] === k0[3] && dirOf(id) && dirOf(id) !== last; });
+      const i = rest.findIndex((id) => { const k = key(id, prio); return k[0] === k0[0] && k[1] === k0[1] && k[2] === k0[2] && k[4] === k0[4] && dirOf(id) && dirOf(id) !== last; });
       if (i > 0 && dirOf(rest[0]) === last) pick = i;
     }
     const [id] = rest.splice(pick, 1);
@@ -138,14 +140,17 @@ export function orderSession<T extends Pick<PlannedExercise, 'exerciseId'>>(exer
 /** Block periodisation only for strength-dominant goals (R4.4): never at the 40% default. */
 export const BLOCK_MIN_STRENGTH = 0.6;
 
+export const STRENGTH_HEAVY: [number, number] = [3, 6];
 export const BLOCK_PRIMARY: Record<BlockPhase, [number, number]> = { accumulation: [6, 8], intensification: [3, 5], realisation: [1, 3] };
 
 /** Rep zones per tier for an intent and goal blend (R4.2). Every range is 2-5 reps wide. */
 export function zonesFor(intent: SessionIntent, goals: Goals, block?: BlockPhase): SessionZones {
   const s = goals.str;
-  const heavy: [number, number] = [Math.max(3, Math.round(6 - 2 * s)), Math.min(8, Math.round(8 - 2 * s))];
+  // Strength-dominant goals (0.6+): heavy primaries 3-6 reps (review); otherwise the blend.
+  const heavy: [number, number] = s >= BLOCK_MIN_STRENGTH ? STRENGTH_HEAVY : [Math.max(3, Math.round(6 - 2 * s)), Math.min(8, Math.round(8 - 2 * s))];
   const moderate: [number, number] = s < 0.5 ? [8, 10] : [6, 8];
-  const primary = block ? BLOCK_PRIMARY[block] : intent === 'heavy' ? heavy : moderate;
+  // Blocks: the phase sets the heavy days (accumulation 3-6); moderate days stay 6-8.
+  const primary = block ? (intent === 'heavy' ? (block === 'accumulation' ? STRENGTH_HEAVY : BLOCK_PRIMARY[block]) : [6, 8] as [number, number]) : intent === 'heavy' ? heavy : moderate;
   const secondary: [number, number] = intent === 'heavy' ? [6, 10] : [8, 12];
   return { primary, secondary, isolation: [10, 15] };
 }

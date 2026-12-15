@@ -44,7 +44,7 @@ describe('plan check', () => {
     const db = await setup(60);
     const m = (await getActiveMeso(db))!;
     const s = m.sessions.find((x) => x.intent === 'moderate' && x.exercises.some((e) => e.exerciseId === 'rdl'))!;
-    expect(await swapWarnings(db, s, 'rdl', 'good_morning', 'today')).toEqual([expect.stringMatching(/Good Morning only on heavy days/)]);
-    expect(await swapWarnings(db, s, 'leg_ext', 'leg_ext', 'today')).toEqual([]);
+    expect((await swapWarnings(db, s, 'rdl', 'good_morning', 'today')).block).toEqual([expect.stringMatching(/Good Morning only on heavy days/)]);
+    expect(await swapWarnings(db, s, 'leg_ext', 'leg_ext', 'today')).toEqual({ block: [], warn: [] });
   });
 });
