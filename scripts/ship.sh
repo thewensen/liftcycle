@@ -19,7 +19,17 @@ step "tests + build ok"
 BR=$(git branch --show-current); [ -n "$BR" ] || { step "DETACHED HEAD: check out the PR branch first"; exit 6; }
 git -c push.negotiate=true push -q origin "$BR" >/dev/null 2>&1 || { step "PUSH FAILED"; exit 7; }
 [ "$NOMERGE" = "--no-merge" ] && { step "pushed (not merged)"; exit 0; }
-sleep 3
+# Wait for the PR's CI (unit tests, build and the full e2e suite) before merging.
+HEAD_SHA=$(git rev-parse HEAD)
+for i in $(seq 1 90); do
+  sleep 20
+  RUNS=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs" --jq '[.check_runs[] | select(.name=="check")] | if length==0 then "none" else (.[0].status + ":" + (.[0].conclusion // "")) end')
+  case "$RUNS" in
+    completed:success) step "CI passed"; break ;;
+    completed:*) step "CI FAILED ($RUNS): see the PR's checks"; exit 8 ;;
+  esac
+  [ "$i" = 90 ] && { step "CI TIMEOUT"; exit 9; }
+done
 SHA=$(gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f merge_method=squash --jq '.sha[0:7]') || { step "MERGE REFUSED"; exit 5; }
 step "merged $SHA"
 until [ "$(gh api "repos/$REPO/actions/runs?per_page=1&branch=main" --jq ".workflow_runs[0] | select(.head_sha|startswith(\"$SHA\")) | .status")" = completed ]; do sleep 10; done
