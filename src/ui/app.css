@@ -378,8 +378,9 @@ textarea.text-input { min-height: 88px; padding: 12px 14px; resize: vertical; }
 .session-card.done { background: var(--surface-2); box-shadow: none; }
 .run-row .r { text-align: right; flex: none; white-space: nowrap; }
 .lockup { height: 44px; width: auto; color: var(--text); display: block; }
-.lockup .lk-ink-s { stroke: currentColor; } .lockup .lk-dim { stroke: currentColor; stroke-opacity: .4; } .lockup .lk-word { fill: currentColor; }
-.lockup .lk-now { stroke: var(--accent); } .lockup .lk-prev { stroke: var(--light); } .lockup .lk-now-f { fill: var(--accent); }
+.lockup .lk-tile { fill: #131311; stroke: var(--line); stroke-width: 1; } .lockup .lk-word { fill: currentColor; }
+.lockup .lk-ink-s { stroke: #F4F0E8; } .lockup .lk-dim { stroke: #F4F0E8; stroke-opacity: .4; }
+.lockup .lk-now { stroke: #62C8B8; } .lockup .lk-prev { stroke: #B3A9EC; } .lockup .lk-now-f { fill: var(--accent); }
 .lockup-sm { height: 28px; } .about-brand { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 
 /* Week agenda (runs beside lifting) and run progress */
