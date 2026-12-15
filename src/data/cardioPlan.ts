@@ -2,7 +2,7 @@
 // the combined load view and the accessory trims. Cardio progression is never stored: every call replays
 // the logs (`nextCardio`). Only the cardio cycle and the profile's run schedule are written here.
 import {
-  accessoryTrims, addDays, alignRecoveryWeek, assumedLiftDays, buildC25kCycle, c25kLinkPosition, CARDIO_GOAL_LABELS, generateCardioCycle, isRunLog, LEGACY_C25K_CYCLE_ID,
+  accessoryTrims, addDays, alignRecoveryWeek, assumedLiftDays, buildC25kCycle, c25kLinkPosition, c25kView, CARDIO_GOAL_LABELS, generateCardioCycle, isRunLog, LEGACY_C25K_CYCLE_ID,
   liftWeek, MINUTES_PER_SET, mondayOf, nextCardio, normaliseRunPlan, planCalendarWeek, PROGRAM_WEEKS, RUNS_PER_WEEK, plannedSecs, segmentsToStructure, upcomingSessions, weekDates,
   weekdayOf, weeklyLoad, loadTrend, sessionTargetRpe,
 } from '../engine';
@@ -32,11 +32,12 @@ export async function getActiveCardioCycle(db: LiftCycleDB): Promise<CardioCycle
  * cycle that is not saved yet (it is created on the first program run, as before).
  */
 async function currentCycle(db: LiftCycleDB, today: string): Promise<{ cycle: CardioCycle; saved: boolean }> {
+  const perWeek = (await getRunPlan(db)).runsPerWeek;
   const active = await getActiveCardioCycle(db);
-  if (active) return { cycle: active, saved: true };
+  if (active) return { cycle: c25kView(active, perWeek), saved: true };
   const legacy = await db.cardioCycles.get(LEGACY_C25K_CYCLE_ID);
-  if (legacy) return { cycle: legacy, saved: true };
-  return { cycle: buildC25kCycle({ at: `${today}T00:00:00.000Z` }), saved: false };
+  if (legacy) return { cycle: c25kView(legacy, perWeek), saved: true };
+  return { cycle: c25kView(buildC25kCycle({ at: `${today}T00:00:00.000Z` }), perWeek), saved: false };
 }
 
 export interface CardioNow {
@@ -97,9 +98,9 @@ export async function cardioNow(db: LiftCycleDB, today: string, dayOf: DayOf = u
  */
 export async function nextRun(db: LiftCycleDB): Promise<RunProgramRef> {
   const [cycle, logs, plan] = await Promise.all([db.cardioCycles.get(LEGACY_C25K_CYCLE_ID), db.runs.toArray(), getRunPlan(db)]);
-  const c = cycle ?? buildC25kCycle({ at: '1970-01-01T00:00:00.000Z', cursor: plan.cursor });
+  const c = c25kView(cycle ?? buildC25kCycle({ at: '1970-01-01T00:00:00.000Z', cursor: plan.cursor }), plan.runsPerWeek);
   const pos = c25kLinkPosition(c, logs);
-  return { program: 'c25k', week: pos?.week ?? PROGRAM_WEEKS, run: pos?.slot ?? RUNS_PER_WEEK };
+  return { program: 'c25k', week: pos?.week ?? PROGRAM_WEEKS, run: pos?.slot ?? Math.min(RUNS_PER_WEEK, plan.runsPerWeek) };
 }
 
 /** A ready-to-start timer draft for a prescription. It keeps the plan reference, so the saved log feeds replay. */
@@ -196,7 +197,7 @@ export async function previewCardioSetup(db: LiftCycleDB, setup: CardioSetup, no
     const legacy = all.find((c) => c.id === LEGACY_C25K_CYCLE_ID) ?? buildC25kCycle({ at: now });
     const resume = !!current && current.id !== LEGACY_C25K_CYCLE_ID;
     const cycle: CardioCycle = resume || legacy.status !== 'active' ? { ...legacy, status: 'active', updatedAt: now } : legacy;
-    const n = nextCardio(cycle, logs, today, { dayOf });
+    const n = nextCardio(c25kView(cycle, setup.sessionsPerWeek), logs, today, { dayOf });
     return {
       ok: true,
       preview: {

@@ -4,7 +4,7 @@ import {
   checkStartingWeight, estimateFromRelated, hasOwnData, isLoadable, knownLifts, loadableLoads, seedLiftState,
   auditSwap, SAFETY_RULES, explainPlan, profileOf, missingFor, suggestedPriorities, weekVolume, weekVolumeChange, normaliseEquipment, normaliseGoals, planNextCycle, nextStep, prescribe, reorderSession, substitute, swapPlanned, updateLiftState,
   advanceRun, planLink, suggestLink, normaliseRunPlan, repeatWeekRef, structureError,
-  buildC25kCycle, CARDIO_MODALITIES, continuousStructure, LEGACY_C25K_CYCLE_ID, linkToCycle,
+  buildC25kCycle, c25kView, CARDIO_MODALITIES, continuousStructure, LEGACY_C25K_CYCLE_ID, linkToCycle,
 } from '../engine';
 import type {
   CycleChange, Equipment, GenerateInput, PlanExplanation, EquipmentProfile, Goals, LiftState, MuscleGroup, NextStep, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
@@ -968,18 +968,18 @@ export async function saveRunPlan(db: LiftCycleDB, plan: RunPlan, now: string): 
   return runPlan;
 }
 
-async function moveRunCursor(db: LiftCycleDB, to: (next: RunProgramRef) => RunProgramRef, now: string): Promise<RunProgramRef> {
+async function moveRunCursor(db: LiftCycleDB, to: (next: RunProgramRef, perWeek: number) => RunProgramRef, now: string): Promise<RunProgramRef> {
   const plan = await getRunPlan(db);
-  const ref = to(await nextRun(db));
+  const ref = to(await nextRun(db), plan.runsPerWeek);
   await saveRunPlan(db, { ...plan, cursor: { ref, at: now } }, now);
   return ref;
 }
 
 /** Skip the next program run: the one after it becomes next. Nothing is logged; the skipped run just doesn't happen. */
-export const skipRun = (db: LiftCycleDB, now: string) => moveRunCursor(db, advanceRun, now);
+export const skipRun = (db: LiftCycleDB, now: string) => moveRunCursor(db, (r, n) => advanceRun(r, n), now);
 
 /** Repeat a week: back to run 1 of the week just finished (or the week in progress). Logged runs stay. */
-export const repeatRunWeek = (db: LiftCycleDB, now: string) => moveRunCursor(db, repeatWeekRef, now);
+export const repeatRunWeek = (db: LiftCycleDB, now: string) => moveRunCursor(db, (r) => repeatWeekRef(r), now);
 
 export type RunSaveResult = { ok: true; run: RunLog } | { ok: false; message: string };
 
@@ -1009,7 +1009,7 @@ export async function saveRun(db: LiftCycleDB, input: Omit<RunLog, 'updatedAt'>,
   const notes = run.notes?.trim() || undefined;
   let saved: RunLog = { ...run, notes, updatedAt: now };
   if (notes === undefined) delete saved.notes;
-  if (saved.planned && running) saved = linkToCycle(saved, await ensureC25kCycle(db, now));
+  if (saved.planned && running) saved = linkToCycle(saved, c25kView(await ensureC25kCycle(db, now), (await getRunPlan(db)).runsPerWeek));
   else if (saved.cycleId && saved.cycleId !== LEGACY_C25K_CYCLE_ID) {
     // A session of another cardio cycle keeps its plan reference while that session exists (current or retired).
     const c = await db.cardioCycles.get(saved.cycleId);
@@ -1033,7 +1033,8 @@ export async function linkRunToProgram(db: LiftCycleDB, id: string, ref: RunProg
   const plan = planLink(all, id, ref, now);
   if (!plan.ok) return plan;
   if (!plan.changes.length) return { ok: true, changed: [], before: [] };
-  const cycle = ref ? await ensureC25kCycle(db, now) : await getC25kCycle(db);
+  const raw = ref ? await ensureC25kCycle(db, now) : await getC25kCycle(db);
+  const cycle = raw ? c25kView(raw, (await getRunPlan(db)).runsPerWeek) : null;
   const changed = plan.changes.map((c) => linkToCycle(c, cycle));
   const before = all.filter((r) => changed.some((c) => c.id === r.id));
   await db.runs.bulkPut(changed);

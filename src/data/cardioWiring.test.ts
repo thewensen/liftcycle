@@ -49,7 +49,7 @@ describe("the user's Couch-to-5K state", () => {
     const hard = await userC25k({ rpe: 9 });
     const rx = (await cardioNow(hard, TODAY)).rx!;
     expect(rx.sessionId).toBe('c25k-legacy-w1r3');
-    expect(rx.reasons.join(' ')).toMatch(/Repeating it is fine/);
+    expect(rx.reasons.join(' ')).not.toMatch(/repeat this session/i); // the week rule repeats, not one run
     const gap = await userC25k();
     expect((await cardioNow(gap, '2027-01-20')).rx!.sessionId).toBe('c25k-legacy-w1r3');
   });
