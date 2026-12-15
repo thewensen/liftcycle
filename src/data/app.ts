@@ -3,7 +3,7 @@ import {
   ALL_GROUPS, BACKFILL_SOURCE, backfillCandidates, backfillMarker, blendParams, canDo, currentWeek, gapSessions, matchBackfill, weekStartIso, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
   checkStartingWeight, estimateFromRelated, hasOwnData, isLoadable, knownLifts, loadableLoads, seedLiftState,
   missingFor, suggestedPriorities, weekVolume, weekVolumeChange, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, reorderSession, substitute, swapPlanned, updateLiftState,
-  advanceRun, nextProgramRun, planLink, suggestLink, normaliseRunPlan, repeatWeekRef, structureError,
+  advanceRun, planLink, suggestLink, normaliseRunPlan, repeatWeekRef, structureError,
   buildC25kCycle, CARDIO_MODALITIES, continuousStructure, LEGACY_C25K_CYCLE_ID, linkToCycle,
 } from '../engine';
 import type {
@@ -16,7 +16,7 @@ import { DEFAULT_SETTINGS, DRAFT_KEY, readSnapshot, RUN_DRAFT_KEY, SETTINGS_KEY,
 import { convertIronLedger, parseIronLedger, resolveImport, resolveRuns } from './importers/ironLedger';
 import type { ImportResolution, IronLedgerImport, RunImportCounts } from './importers/ironLedger';
 import type { LiftCycleDB, Settings } from './db';
-import { accessoryTrimPlan, applyTrims } from './cardioPlan';
+import { accessoryTrimPlan, applyTrims, nextRun } from './cardioPlan';
 
 export { DRAFT_KEY, getEquipment };
 export * from './cardioPlan';
@@ -835,11 +835,6 @@ export async function backfillOffer(db: LiftCycleDB, now: string): Promise<{ gap
 /** All cardio logs (every modality), newest first. */
 export async function listRuns(db: LiftCycleDB): Promise<RunLog[]> {
   return (await db.runs.toArray()).sort((a, b) => (a.date === b.date ? (a.id < b.id ? 1 : -1) : a.date < b.date ? 1 : -1));
-}
-
-/** The next program run after the latest one logged (week 1 run 1 when there are none). */
-export async function nextRun(db: LiftCycleDB): Promise<RunProgramRef> {
-  return nextProgramRun(await db.runs.toArray(), (await getRunPlan(db)).cursor);
 }
 
 /** The Couch-to-5K cardio cycle (fixed id), or null before the user has any Couch-to-5K state. */

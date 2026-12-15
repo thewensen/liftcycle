@@ -136,7 +136,7 @@ describe('program setup', () => {
     expect(ids).not.toContain('cardio-tok-w1s2');
     expect(ids).toContain('cardio-tok-r1-r1-w1s2');
     expect(r.preview.cycle.retired!.map((s) => s.id)).toContain('cardio-tok-w1s2');
-    await setRunDraft(db, { id: 'x', structure: USER_WEEK1, clock: null });
+    await setRunDraft(db, { id: 'x', structure: USER_WEEK1, clock: { startedAt: 1, pausedMs: 0, pausedAt: null } });
     expect((await previewCardioSetup(db, BASE, at('2026-12-16'), '2026-12-16')).ok).toBe(false);
     expect((await applyCardioSetup(db, r.preview, at('2026-12-16'))).ok).toBe(false);
   });

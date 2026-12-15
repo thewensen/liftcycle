@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Feather, Footprints, History, Info, Play, Plus, Shield } from 'lucide-react';
 import { describeBlocks, programRun, PROGRAM_WEEKS, segmentsToStructure, weeksDone } from '../../engine';
 import type { CardioCycle, CardioPrescription, RunLog, RunProgramRef } from '../../engine';
-import { draftFromPrescription, getRunDraft, listRuns, nextRun } from '../../data/app';
+import { draftFromPrescription, listRuns, nextRun } from '../../data/app';
 import type { CardioWeek, RunDraft } from '../../data/app';
 import { db } from '../../data/instance';
 import { Badge, Button, CadenceRing, Card, Notice, Skeleton } from '../components';
@@ -14,19 +14,21 @@ import { useCardioLog } from './CardioLog';
 import { minsText, programLabel, structureText, unverifiedNote } from './RunForms';
 import { LinkSuggestion } from './RunLink';
 import { useCardioWeek } from './WeekCalendar';
+import { usePlanVersion } from '../usePlanVersion';
 
 /** A new run draft (not started) for a program run. */
 export const newRunDraft = (p: RunProgramRef): RunDraft => ({ id: uid(), planned: p, structure: programRun(p.week, p.run), clock: null });
 
 /** Runs, the next program run and any run in progress. */
 export function useRuns(deps: unknown[] = []) {
-  const [state, setState] = useState<{ runs: RunLog[]; next: RunProgramRef; draft: RunDraft | null } | null>(null);
+  const [state, setState] = useState<{ runs: RunLog[]; next: RunProgramRef } | null>(null);
+  const version = usePlanVersion();
   const load = async () => {
-    const [runs, next, draft] = await Promise.all([listRuns(db), nextRun(db), getRunDraft(db)]);
-    setState({ runs, next, draft });
+    const [runs, next] = await Promise.all([listRuns(db), nextRun(db)]);
+    setState({ runs, next });
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { load().catch(() => setState({ runs: [], next: { program: 'c25k', week: 1, run: 1 }, draft: null })); }, deps);
+  useEffect(() => { load().catch(() => setState({ runs: [], next: { program: 'c25k', week: 1, run: 1 } })); }, [version, ...deps]);
   return { state, reload: load };
 }
 
@@ -49,11 +51,9 @@ export const rxSummary = (rx: CardioPrescription) => `${minsText(rx.totalSecs)} 
  * the lifting card beside it. `compact` (after today's work is done) keeps it as an optional "Start early".
  */
 export function NextRunCard({ onOpen, compact }: { onOpen: (d: RunDraft) => void; compact?: boolean }) {
-  const { state } = useRuns();
   const { state: w } = useCardioWeek();
-  if (!state || !w) return null;
-  const { draft } = state;
-  const { cycle, rx } = w.now;
+  if (!w) return null;
+  const { cycle, rx, draft } = w.now;
   if (!draft && !rx) return null;
   const c25k = isC25k(cycle);
   const when = whenText(w);
@@ -177,7 +177,8 @@ export function CardioSection({ w, reloadWeek, onOpen }: { w: CardioWeek | null;
   const refresh = () => { reload(); reloadWeek(); };
   const log = useCardioLog(state?.runs ?? [], state?.next ?? { program: 'c25k', week: 1, run: 1 }, refresh);
   if (!state || !w) return <section aria-label="Cardio"><h2 className="group-title">Cardio</h2><Skeleton blocks={[180]} /></section>;
-  const { runs, draft } = state;
+  const { runs } = state;
+  const { draft } = w.now;
   const since = weekStart(new Date()).toISOString();
   const week = runs.filter((r) => r.date >= since);
   const km = week.reduce((a, r) => a + (r.distanceKm ?? 0), 0);

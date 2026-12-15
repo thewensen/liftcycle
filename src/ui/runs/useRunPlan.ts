@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { assumedLiftDays, isRunLog, liftWeek, resolveRunDays, runNudges } from '../../engine';
 import type { LiftDay, PlannedSession, RunLog, RunNudge, RunPlan, RunProgramRef } from '../../engine';
-import { getActiveMeso, getLogs, getProfile, getRunPlan, listRuns, nextPlannedSession, nextRun } from '../../data/app';
+import { getProfile, getRunPlan, listRuns, nextRun } from '../../data/app';
+import { liftingNow } from '../../data/selectors';
 import { db } from '../../data/instance';
 import { localDay } from '../util';
+import { usePlanVersion } from '../usePlanVersion';
 
 export interface RunPlanState {
   plan: RunPlan;
@@ -25,10 +27,8 @@ export interface RunPlanState {
 
 /** The run schedule next to the lifting week. Reads lifting records only to place sessions on weekdays. */
 export async function loadRunPlan(): Promise<RunPlanState> {
-  const [plan, runs, next, profile, meso] = await Promise.all([getRunPlan(db), listRuns(db), nextRun(db), getProfile(db), getActiveMeso(db)]);
-  const logs = meso ? await getLogs(db, meso.id) : [];
-  const upcoming = meso ? nextPlannedSession(meso, logs) : null;
-  const liftWeekNo = meso ? upcoming?.week ?? meso.weeks : null;
+  const [plan, runs, next, profile, lifting] = await Promise.all([getRunPlan(db), listRuns(db), nextRun(db), getProfile(db), liftingNow(db)]);
+  const { meso, week: liftWeekNo } = lifting;
   const sessions = meso && liftWeekNo ? meso.sessions.filter((s) => s.week === liftWeekNo) : [];
   const liftDaysAssumed = plan.liftDays.length === 0;
   const liftDays = liftDaysAssumed ? assumedLiftDays(profile?.daysPerWeek ?? 3) : plan.liftDays;
@@ -42,8 +42,9 @@ export async function loadRunPlan(): Promise<RunPlanState> {
 
 export function useRunPlan(deps: unknown[] = []) {
   const [state, setState] = useState<RunPlanState | null>(null);
+  const version = usePlanVersion();
   const reload = async () => setState(await loadRunPlan());
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { reload().catch(() => setState(null)); }, deps);
+  useEffect(() => { reload().catch(() => setState(null)); }, [version, ...deps]);
   return { state, reload };
 }
