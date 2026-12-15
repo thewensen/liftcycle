@@ -2,12 +2,12 @@
 import {
   ALL_GROUPS, BACKFILL_SOURCE, backfillCandidates, backfillMarker, blendParams, canDo, currentWeek, gapSessions, matchBackfill, weekStartIso, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
   checkStartingWeight, estimateFromRelated, hasOwnData, isLoadable, knownLifts, loadableLoads, seedLiftState,
-  missingFor, suggestedPriorities, weekVolume, weekVolumeChange, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, reorderSession, substitute, swapPlanned, updateLiftState,
+  auditSwap, explainPlan, profileOf, missingFor, suggestedPriorities, weekVolume, weekVolumeChange, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, reorderSession, substitute, swapPlanned, updateLiftState,
   advanceRun, planLink, suggestLink, normaliseRunPlan, repeatWeekRef, structureError,
   buildC25kCycle, CARDIO_MODALITIES, continuousStructure, LEGACY_C25K_CYCLE_ID, linkToCycle,
 } from '../engine';
 import type {
-  CycleChange, Equipment, EquipmentProfile, Goals, LiftState, MuscleGroup, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
+  CycleChange, Equipment, GenerateInput, PlanExplanation, EquipmentProfile, Goals, LiftState, MuscleGroup, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
   BackfillMatch, VolumeChange, CardioCycle, CardioModality, CardioSessionType, Segment, RunClock, RunLog, RunPlan, RunProgramRef, RunStructure, Track, Weakness,
 } from '../engine';
 import { getEquipment, mergeSnapshots, replayLiftStates } from './backup';
@@ -402,6 +402,30 @@ export async function swapVolumeChanges(
 }
 
 /**
+ * What the swap would break in the plan's rules (computed order, rep zones, hinges, duplicates, caps,
+ * priorities), in plain words. Same scope as `swapVolumeChanges`; a warning, never a block.
+ */
+export async function swapWarnings(
+  db: LiftCycleDB, session: PlannedSession, fromId: string, toId: string, scope: 'today' | 'cycle', root: string = fromId,
+): Promise<string[]> {
+  const meso = await getActiveMeso(db);
+  if (!meso || fromId === toId || !session.intent) return [];
+  const done = new Set((await getLogs(db, meso.id)).map((l) => l.plannedSessionId));
+  const olds = new Set([fromId, root]);
+  const base = meso.sessions.map((s) => (s.id === session.id ? session : s));
+  const sessions = base.map((s) => {
+    if (!(s.id === session.id || (scope === 'cycle' && !done.has(s.id))) || !s.exercises.some((e) => olds.has(e.exerciseId))) return s;
+    if (s.exercises.some((e) => e.exerciseId === toId)) return { ...s, exercises: s.exercises.filter((e) => !olds.has(e.exerciseId)) };
+    return reorderSession({ ...s, exercises: s.exercises.map((e) => (olds.has(e.exerciseId) ? swapPlanned(e, toId, s) : e)) }, meso.priorities);
+  });
+  const profile = await getProfile(db);
+  const settings = await getSettings(db);
+  return auditSwap({ ...meso, sessions: base }, sessions, profileOf({ priorities: meso.priorities ?? [], sessionMinutes: settings.sessionMinutes, equipment: getEquipment(profile) }))
+    .filter((f) => f.rule !== 'order')
+    .map((f) => f.message);
+}
+
+/**
  * Save new equipment. Optionally swap every now-impossible exercise in the rest of the active cycle
  * for its best alternative. Loads re-snap to the new increments from the next session.
  */
@@ -696,6 +720,51 @@ export function rebuildToken(now: string): string {
   return `${now.replace(/\D/g, '').slice(0, 14)}${rand}`;
 }
 
+/** What Rebuild plan would generate the active cycle from: the current settings. */
+export async function planInput(db: LiftCycleDB, meso: Mesocycle, profile: StoredProfile, id: string, now: string): Promise<GenerateInput> {
+  const lifts = await db.lifts.toArray();
+  const priorities = profile.priorities?.length ? profile.priorities : await detectedPriorities(db);
+  return {
+    id, index: meso.index, goals: normaliseGoals(profile.goals), daysPerWeek: profile.daysPerWeek,
+    liftTracks: tracksOf(lifts), defaultTrack: initialTrack(profile.experienceMonths), adjustments: meso.adjustments,
+    blockPhase: meso.blockPhase, liftStates: lifts, now, equipment: getEquipment(profile), priorities,
+    sessionMinutes: (await getSettings(db)).sessionMinutes,
+  };
+}
+
+export interface PlanQuality {
+  explanation: PlanExplanation;
+  sessionMinutes: number;
+  /** The user chose to keep this shorter length ("accept less volume"). */
+  accepted: boolean;
+}
+
+/**
+ * The plan check for "Your plan explained" and Plan settings: the active cycle audited against the
+ * spec's rules, why any muscle is below target (time, equipment, days), and the session length the
+ * plan needs with the trade-off at the user's length.
+ */
+export async function planQuality(db: LiftCycleDB, now: string = new Date().toISOString()): Promise<PlanQuality | null> {
+  const [meso, profile, settings] = await Promise.all([getActiveMeso(db), getProfile(db), getSettings(db)]);
+  if (!meso || !profile || meso.source) return null;
+  const input = await planInput(db, meso, profile, `${meso.id}-check`, now);
+  return {
+    explanation: explainPlan(meso, input, generateMesocycle),
+    sessionMinutes: settings.sessionMinutes,
+    accepted: settings.shortSessionOk === settings.sessionMinutes,
+  };
+}
+
+/** "Use 75 min": save the session length and mark the plan for a rebuild. "Keep 60": remember the choice. */
+export async function chooseSessionLength(db: LiftCycleDB, choice: { use: number } | { keep: number }): Promise<void> {
+  if ('use' in choice) {
+    await saveSettings(db, { sessionMinutes: choice.use, shortSessionOk: undefined });
+    await markPlanStale(db);
+  } else {
+    await saveSettings(db, { shortSessionOk: choice.keep });
+  }
+}
+
 export async function previewRebuild(db: LiftCycleDB, now: string, token: string = rebuildToken(now)): Promise<RebuildResult> {
   if (await db.kv.get(DRAFT_KEY)) {
     return { ok: false, reason: "A session is in progress. Finish or discard it first, so its sets aren't saved against a plan that changed under them." };
@@ -707,15 +776,10 @@ export async function previewRebuild(db: LiftCycleDB, now: string, token: string
   const next = nextPlannedSession(meso, logs);
   if (!next) return { ok: false, reason: 'This cycle is finished. Start your review for the next one.' };
   const week = next.week;
-  const lifts = await db.lifts.toArray();
-  const priorities = profile.priorities?.length ? profile.priorities : await detectedPriorities(db);
   const k = (meso.rebuilds ?? 0) + 1;
-  const fresh = generateMesocycle({
-    id: `${meso.id}-r${k}-${token}`, index: meso.index, goals: normaliseGoals(profile.goals), daysPerWeek: profile.daysPerWeek,
-    liftTracks: tracksOf(lifts), defaultTrack: initialTrack(profile.experienceMonths), adjustments: meso.adjustments,
-    blockPhase: meso.blockPhase, liftStates: lifts, now, equipment: getEquipment(profile), priorities,
-    sessionMinutes: (await getSettings(db)).sessionMinutes,
-  });
+  const input = await planInput(db, meso, profile, `${meso.id}-r${k}-${token}`, now);
+  const { priorities = [] } = input;
+  const fresh = generateMesocycle(input);
   const kept = meso.sessions.filter((s) => done.has(s.id));
   const replaced = meso.sessions.filter((s) => !done.has(s.id));
   // From the current week on; in the current week only as many new days as are still to do.

@@ -19,6 +19,8 @@ export interface Settings {
   sound: boolean;
   /** Preferred session length in minutes (asked at onboarding). */
   sessionMinutes: number;
+  /** The session length the user chose to keep although the plan needs longer ("Keep 60, accept less volume"). */
+  shortSessionOk?: number;
   /** Show the general warm-up (easy cardio and mobility) at the top of each session. Ramp-up sets are separate and always offered. */
   generalWarmup: boolean;
   /** Run timer cues at each phase change and for the last 3 seconds: a short beep (WebAudio) and vibration. */

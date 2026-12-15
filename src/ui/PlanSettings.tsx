@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import type { Goals } from '../engine';
-import { getActiveMeso, getLogs, getProfile, isPlanStale, nextPlannedSession, saveSettings, saveTimeBudget, updateProfile } from '../data/app';
+import { chooseSessionLength, getActiveMeso, getLogs, getProfile, isPlanStale, nextPlannedSession, saveTimeBudget, updateProfile } from '../data/app';
 import type { StoredProfile } from '../data/backup';
 import type { Settings as AppSettings } from '../data/db';
 import { db } from '../data/instance';
@@ -10,6 +10,8 @@ import { PriorityPicker } from './PriorityPicker';
 import { RebuildSheet, StalePlanNotice } from './RebuildSheet';
 import { Button, Card, openEquipmentSettings, Segmented, Sheet, Skeleton, useToast } from './components';
 import { goalBlend } from './copy';
+import { PlanCheck } from './PlanCheck';
+import { SESSION_LENGTHS } from '../engine';
 import { CardioPlanSettings } from './runs/CardioPlanSettings';
 
 const GOAL_CHOICES: [string, Goals][] = [
@@ -62,15 +64,15 @@ export function PlanSettings({ settings, onChanged, onReview, onBack }: { settin
   const [stale, setStale] = useState(false);
   const [endEarly, setEndEarly] = useState(false);
   const [review, setReview] = useState<'none' | 'early' | 'ready'>('none');
+  const [checked, setChecked] = useState(0);
   useEffect(() => { getProfile(db).then(setProfile); }, []);
-  useEffect(() => { isPlanStale(db).then(setStale); }, [rebuild]);
+  useEffect(() => { isPlanStale(db).then(setStale); }, [rebuild, checked]);
   useEffect(() => {
     getActiveMeso(db).then(async (m) => {
       if (!m) { setReview('none'); return; }
       setReview(nextPlannedSession(m, await getLogs(db, m.id)) ? 'early' : 'ready');
     });
   }, [rebuild]);
-  const save = async (patch: Partial<AppSettings>) => { await saveSettings(db, patch); onChanged(); };
   if (!profile) return <main className="app"><Skeleton blocks={[120, 160, 160]} /></main>;
 
   return (
@@ -104,8 +106,11 @@ export function PlanSettings({ settings, onChanged, onReview, onBack }: { settin
       </Card>
       <Card className="stack mt12">
         <h3>Session length</h3>
-        <Segmented label="Session length" value={settings.sessionMinutes} options={[45, 60, 75, 90].map((d) => ({ value: d, label: `${d} min` }))} onChange={(m) => save({ sessionMinutes: m })} />
+        <Segmented label="Session length" value={settings.sessionMinutes} scroll options={SESSION_LENGTHS.map((d) => ({ value: d, label: `${d} min` }))}
+          onChange={async (m) => { await chooseSessionLength(db, { use: m }); setChecked((n) => n + 1); onChanged(); }} />
+        <p className="muted small">A new length applies when you rebuild your plan.</p>
       </Card>
+      <div className="mt12"><PlanCheck refresh={checked} onChanged={() => { setChecked((n) => n + 1); onChanged(); }} /></div>
 
       <p className="eyebrow group-title">Time</p>
       <TimeBudget profile={profile} onSaved={setProfile} />

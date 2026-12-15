@@ -2,18 +2,20 @@ import { blendParams, chooseModel, normaliseGoals } from './goals';
 import { canDo, DEFAULT_EQUIPMENT, preferredVariant, substitute } from './equipment';
 import { ACCESSORY_FOR, ALL_GROUPS, getExercise } from './exercises';
 import { dayIntents, demandOf, estimateMinutes, HEAVY_HINGES, orderIds, orderSession, roleOf, sessionWhy, zoneOf, zonesFor } from './session';
-import { MAX_SETS, weekVolume } from './volume';
+import { HARD_CAP_FACTOR, MAX_SETS, weekVolume } from './volume';
 import type {
   Adjustments, BlockPhase, EquipmentProfile, Goals, LiftState, Mesocycle, Model, MuscleGroup, Pattern, PlannedExercise, PlannedSession, Scheme, SessionIntent, Track,
 } from './types';
 import { balanceVolume } from './volume';
+import { repairPlan, sessionLengthAdvice, type SessionLengthAdvice } from './quality';
 
 /**
  * 1.6.0: session construction rules (computed order, one intent per session, region-aware additions,
  * frequency and pattern coverage, per-session caps). Plans made by older versions keep their sessions
  * until Rebuild plan or the next cycle.
+ * 1.7.0: every generated plan is audited (audit.ts) and soft findings are repaired (quality.ts).
  */
-export const ENGINE_VERSION = '1.6.0';
+export const ENGINE_VERSION = '1.7.0';
 
 export const EMPTY_ADJUSTMENTS: Adjustments = { swaps: {}, added: [], extraSets: {}, repShift: [] };
 
@@ -242,6 +244,8 @@ export interface GenerateInput {
   frequencyOnlyForGoals?: boolean;
   /** Per-exercise set change from the balancer (internal; see balanceVolume). */
   balance?: Record<string, number>;
+  /** false: skip the audit-driven repair (tests compare with and without it). */
+  repair?: boolean;
 }
 
 /** Exercises with logged history, most-trained first (for picking the user's usual variants). */
@@ -258,9 +262,24 @@ export function overallTrack(input: Pick<GenerateInput, 'liftTracks' | 'defaultT
   return tracks.filter((t) => t === 'main').length >= 3 ? 'main' : 'novice';
 }
 
+/**
+ * Generate a cycle. With `priorities` (the app always passes them) the volume balancer runs, then the
+ * plan is audited and soft findings are repaired where the rules allow (quality.ts): the plan that
+ * comes out has no hard findings.
+ */
 export function generateMesocycle(input: GenerateInput): Mesocycle {
-  if (input.priorities && !input.balance) return balanceVolume(input, buildMesocycle);
+  if (input.priorities && !input.balance && input.repair === false) return balanceVolume(input, buildMesocycle);
+  if (input.priorities && !input.balance) {
+    // The repair stays within the balancer's hard cap, measured against the plain template.
+    const cap = Math.floor(weeklySets(buildMesocycle({ ...input, priorities: undefined, balance: undefined })) * HARD_CAP_FACTOR);
+    return repairPlan(input, (i) => balanceVolume(i, buildMesocycle), cap);
+  }
   return buildMesocycle(input);
+}
+
+/** Session length the plan needs, and the trade-off at the user's length (see quality.ts). */
+export function recommendedSessionMins(input: GenerateInput): SessionLengthAdvice {
+  return sessionLengthAdvice(input, generateMesocycle);
 }
 
 function buildMesocycle(input: GenerateInput): Mesocycle {
@@ -495,6 +514,12 @@ export function fitWeek(week: PlannedSession[], priorities: readonly MuscleGroup
       if (!e.reasons.includes(TIME_TRIM)) e.reasons.push(TIME_TRIM);
       removed.push({ id: e.exerciseId, from: s });
     };
+    // Two demand-5 lifts in a session: the lighter one stays at <= 70% of the other's sets (R3.3).
+    const pairOk = (s: PlannedSession, e: PlannedExercise) => {
+      if (demandOf(e.exerciseId) !== 5) return true;
+      const other = s.exercises.find((x) => x !== e && demandOf(x.exerciseId) === 5);
+      return !other || other.sets <= 0.7 * (e.sets - 1) || e.sets - 1 <= 0.7 * other.sets;
+    };
     for (const s of week) {
       // 1. Drop a non-priority isolation outright when its muscles stay at the weekly floor without it.
       while (est(s) > minutes) {
@@ -502,13 +527,14 @@ export function fitWeek(week: PlannedSession[], priorities: readonly MuscleGroup
         const c = s.exercises.filter((e) => tier(e.exerciseId) === 0 && !prio(e.exerciseId)
           && getExercise(e.exerciseId).muscles.every((m) => !(m.group in v) || v[m.group] - e.sets * m.weight >= WEEKLY_FLOOR - 1e-9))
           .sort((a, b) => b.sets - a.sets || (a.exerciseId < b.exerciseId ? -1 : 1))[0];
-        if (!c) break;
+        // A session keeps at least 3 exercises (R2.1).
+        if (!c || s.exercises.length <= 3) break;
         s.exercises = s.exercises.filter((e) => e !== c);
       }
       // 2. Non-priority sets down to 2: isolations, then secondary compounds, then primaries.
       for (const t of [0, 1, 2]) {
         while (est(s) > minutes) {
-          const c = s.exercises.filter((e) => tier(e.exerciseId) === t && !prio(e.exerciseId) && e.sets > 2)
+          const c = s.exercises.filter((e) => tier(e.exerciseId) === t && !prio(e.exerciseId) && e.sets > 2 && pairOk(s, e))
             .sort((a, b) => b.sets - a.sets || (a.exerciseId < b.exerciseId ? -1 : 1))[0];
           if (!c) break;
           take(s, c);

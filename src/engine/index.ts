@@ -19,3 +19,5 @@ export * from './runStats';
 export * from './cardio';
 export * from './related';
 export * from './picker';
+export * from './audit';
+export * from './quality';

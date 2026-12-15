@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { alternativesFor, blockedAlternatives, ALL_GROUPS, EQUIPMENT_GROUPS, getExercise, missingFor, searchLibrary } from '../../engine';
 import type { Equipment, EquipmentProfile, MuscleGroup, Pattern, PlannedExercise, PlannedSession, Prescription } from '../../engine';
-import { addMissingEquipment, prescribeSwap, swapVolumeChanges } from '../../data/app';
+import { addMissingEquipment, prescribeSwap, swapVolumeChanges, swapWarnings } from '../../data/app';
 import { db } from '../../data/instance';
 import { Button, ExerciseInfoButton, ExerciseInfoSheet, Notice, OptionGroup, Sheet } from '../components';
 import { EQUIPMENT_LABEL, LOAD_TYPE_LABEL, MUSCLE_LABEL, PATTERN_LABEL, setsReps, volumeNote } from '../copy';
@@ -40,6 +40,7 @@ export function SwapSheet({ planned, session, eq: eqIn, exclude, opts, root, onP
   const [shown, setShown] = useState(PAGE);
   const [rx, setRx] = useState<Prescription | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [warn, setWarn] = useState<string[]>([]);
   const name = getExercise(planned.exerciseId).name;
   const blocked = blockedAlternatives(planned.exerciseId, eq);
   const found = useMemo(
@@ -60,7 +61,8 @@ export function SwapSheet({ planned, session, eq: eqIn, exclude, opts, root, onP
     const now = new Date().toISOString();
     prescribeSwap(db, planned, chosen, { ...opts, now, session }).then((r) => live && setRx(r));
     swapVolumeChanges(db, session, planned.exerciseId, chosen, scope, root).then((c) => live && setNote(volumeNote(c)));
-    return () => { live = false; setRx(null); setNote(null); };
+    swapWarnings(db, session, planned.exerciseId, chosen, scope, root).then((w) => live && setWarn(w)).catch(() => undefined);
+    return () => { live = false; setRx(null); setNote(null); setWarn([]); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chosen, scope, eq]);
 
@@ -86,6 +88,7 @@ export function SwapSheet({ planned, session, eq: eqIn, exclude, opts, root, onP
         )}
         <p className="muted mt12">{rx ? `Starts at ${startLine(rx)}. How long for?` : 'How long for?'}</p>
         {note && <p className="small mt8" role="status">{note}</p>}
+        {warn.length > 0 && <p className="small mt8 warn-text" role="note" data-testid="swap-warning">Heads up: {warn.slice(0, 2).join(' ')}</p>}
         <p className="mt8"><Button size="sm" variant="ghost" onClick={() => setInfo(chosen)}>How to do {getExercise(chosen).name}</Button></p>
         <div className="mt12">
           <OptionGroup label="Swap for how long" value={scope} onChange={setScope} options={[

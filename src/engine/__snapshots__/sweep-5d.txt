@@ -1,0 +1,8 @@
+5 days: 480 profiles, 22 improved by the repair, 0 hard findings.
+Profiles with remaining soft findings (reported in the app with a message):
+  volume-low: 33
+  volume-high: 54
+  small-muscle: 20
+  frequency: 0
+  time: 75
+  coverage: 0

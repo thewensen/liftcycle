@@ -4,6 +4,7 @@ import type { DayFocus, Mesocycle } from '../engine';
 import { Card, Segmented } from './components';
 import { VolumeBars, muscleName } from './charts/VolumeBars';
 import { goalBlend, MODEL_PLAIN } from './copy';
+import { PlanCheck } from './PlanCheck';
 
 const FOCUS: Record<DayFocus, string> = { full: 'Full body', upper: 'Upper body', lower: 'Lower body' };
 
@@ -46,6 +47,7 @@ export function PlanExplained({ meso }: { meso: Mesocycle }) {
         </ol>
       </Card>
       <WeeklyVolume meso={meso} />
+      <PlanCheck />
       <Card className="stack">
         <h3>How it progresses</h3>
         <p className="muted">

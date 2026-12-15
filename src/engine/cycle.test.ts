@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { blendParams, chooseModel, initialTrack, normaliseGoals, weaknessWeight } from './goals';
-import { buildDays, EMPTY_ADJUSTMENTS, generateMesocycle, nextBlockPhase, planDays, swapPlanned, TEMPLATES, weeklySets } from './cycle';
+import { buildDays, EMPTY_ADJUSTMENTS, ENGINE_VERSION, generateMesocycle, nextBlockPhase, planDays, swapPlanned, TEMPLATES, weeklySets } from './cycle';
 import { canDo, DEFAULT_EQUIPMENT, HOME_DEFAULT } from './equipment';
 import { getExercise } from './exercises';
 import type { Equipment, Goals } from './types';
@@ -162,7 +162,7 @@ describe('equipment in plan generation', () => {
   it('records substitutions and explains them', () => {
     const m = gen({ daysPerWeek: 2, equipment: HOME_DEFAULT });
     expect(m.substitutions!.leg_press).toBe('goblet_squat');
-    expect(m.engineVersion).toBe('1.6.0');
+    expect(m.engineVersion).toBe(ENGINE_VERSION);
     expect(m.equipmentSnapshot).toEqual(HOME_DEFAULT);
     const goblet = m.sessions[1].exercises.find((e) => e.exerciseId === 'goblet_squat')!;
     expect(goblet.reasons).toContain('Equipment swap: replaces Leg Press');
