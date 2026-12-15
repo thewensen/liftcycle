@@ -158,7 +158,7 @@ export function weekAgenda(a: { today: string; runDays: number[]; runsPerWeek: n
     if (logged.has(date)) day.run = { state: 'done' };
     else if (a.runDays.includes(weekday)) {
       if (date < a.today) day.run = { state: 'missed' };
-      else if (owed > 0) { day.run = { state: 'planned', ref }; ref = advanceRun(ref); owed--; }
+      else if (owed > 0) { day.run = { state: 'planned', ref }; ref = advanceRun(ref, a.runsPerWeek); owed--; }
     }
     return day;
   });

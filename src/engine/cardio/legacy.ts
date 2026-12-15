@@ -1,7 +1,7 @@
 // The v5 -> v6 cardio migration, pure and deterministic: Couch-to-5K state (program run logs and the
 // skip/repeat cursor) moves into one cardio cycle with a fixed id. The same inputs always give the same
 // records, with no clock, so two devices that migrate apart merge cleanly. Lifting data is never read or written.
-import { C25K, cloneStructure, RUNS_PER_WEEK } from '../runs';
+import { C25K, cloneStructure, RUNS_PER_WEEK, runningSecs } from '../runs';
 import type { RunCursor, RunProgramRef, RunStructure } from '../runs';
 import type { CardioCycle, CardioLog, CardioModality, PlannedCardioSession } from './types';
 
@@ -32,11 +32,37 @@ export function buildC25kCycle(a: { id?: string; at: string; updatedAt?: string;
   };
 }
 
-/** The planned session a program run followed, when the cycle has it. */
+/** The planned session a program run followed, when the cycle has it (by slot in the week first, then by id, retired included). */
 export function sessionFor(cycle: Pick<CardioCycle, 'id' | 'sessions' | 'retired'>, ref: RunProgramRef): PlannedCardioSession | undefined {
   if (!Number.isInteger(ref.week) || !Number.isInteger(ref.run) || ref.run < 1 || ref.run > RUNS_PER_WEEK) return undefined;
+  const bySlot = cycle.sessions.find((s) => s.week === ref.week && s.slot === ref.run);
+  if (bySlot) return bySlot;
   const id = c25kSessionId(cycle.id, ref.week, ref.run);
   return cycle.sessions.find((s) => s.id === id) ?? cycle.retired?.find((s) => s.id === id);
+}
+
+/**
+ * Couch to 5K as the user's runs a week shape it (a view; the stored cycle keeps the full 9 x 3 table, so nothing
+ * is migrated and changing runs a week re-plans from the current position). Week N holds `perWeek` sessions of the
+ * program's week N, renumbered slot 1..perWeek: the first and the hardest (most running time, the later one on a tie);
+ * with one a week, the hardest. The sessions left out move to `retired`, so old logs keep resolving. 3 or more: unchanged.
+ */
+export function c25kView(cycle: CardioCycle, perWeek: number): CardioCycle {
+  const n = Math.min(RUNS_PER_WEEK, Math.max(1, Math.round(Number.isFinite(perWeek) ? perWeek : RUNS_PER_WEEK)));
+  if (cycle.program !== 'c25k' || n >= RUNS_PER_WEEK) return cycle;
+  const hardness = (s: PlannedCardioSession) => (s.structure ? runningSecs(s.structure) : 0);
+  const sessions: PlannedCardioSession[] = [];
+  const dropped: PlannedCardioSession[] = [];
+  for (let w = 1; w <= cycle.weeks; w++) {
+    const all = cycle.sessions.filter((s) => s.week === w).sort((a, b) => a.slot - b.slot);
+    if (!all.length) continue;
+    const hardest = (from: PlannedCardioSession[]) => from.reduce((best, s) => (hardness(s) >= hardness(best) ? s : best), from[0]);
+    const keep = n === 1 ? [hardest(all)] : [all[0], hardest(all.slice(1).length ? all.slice(1) : all)].filter((s, i, a) => a.indexOf(s) === i);
+    keep.sort((a, b) => a.slot - b.slot).forEach((s, i) => sessions.push({ ...s, slot: i + 1 }));
+    dropped.push(...all.filter((s) => !keep.includes(s)));
+  }
+  const known = new Set(sessions.map((s) => s.id));
+  return { ...cycle, sessions, retired: [...(cycle.retired ?? []).filter((s) => !known.has(s.id)), ...dropped] };
 }
 
 /**

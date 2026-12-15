@@ -69,7 +69,7 @@ describe('link to program run: the Week 1 scenario', () => {
     expect(after.cycleId).toBeUndefined();
     expect(after.plannedSessionId).toBeUndefined();
     expect(after.sourceUpdatedAt).toBe('2026-12-09T21:00:00.000Z');
-    expect(await nextRun(db)).toEqual(prog(1, 1)); // today's run moved to W1R2 and keeps it; W1R1 is free again
+    expect(await nextRun(db)).toEqual(prog(1, 2)); // today's run moved to W1R2 and keeps it: one run at the level is done, so Run 2 is next
   });
 
   it('refuses something that is not a program position', async () => {

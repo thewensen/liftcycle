@@ -96,8 +96,8 @@ export interface RunCursor { ref: RunProgramRef; at: string }
 type PositionRun = Pick<RunLog, 'date' | 'planned' | 'id'> & { updatedAt?: string };
 
 /** The program run that follows `ref`; stays on the last run once the program is done. */
-export function advanceRun(ref: RunProgramRef): RunProgramRef {
-  if (ref.run < RUNS_PER_WEEK) return { program: 'c25k', week: ref.week, run: ref.run + 1 };
+export function advanceRun(ref: RunProgramRef, perWeek: number = RUNS_PER_WEEK): RunProgramRef {
+  if (ref.run < perWeek) return { program: 'c25k', week: ref.week, run: ref.run + 1 };
   if (ref.week < PROGRAM_WEEKS) return { program: 'c25k', week: ref.week + 1, run: 1 };
   return { ...ref };
 }

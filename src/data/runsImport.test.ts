@@ -154,7 +154,7 @@ describe('run plan, skip and repeat (stored on the profile)', () => {
     expect(await nextRun(db)).toEqual({ program: 'c25k', week: 1, run: 2 });
     expect((await getRunPlan(db)).runDays).toEqual([2, 6]); // skipping keeps the schedule
     await saveRun(db, { id: 'a', date: '2026-12-04T06:00:00.000Z', planned: { program: 'c25k', week: 1, run: 2 }, structure: USER_WEEK1, durationSecs: 2280, source: 'manual' }, '2026-12-04T07:00:00.000Z');
-    expect(await nextRun(db)).toEqual({ program: 'c25k', week: 1, run: 3 }); // auto-advances from the log
+    expect(await nextRun(db)).toEqual({ program: 'c25k', week: 2, run: 1 }); // 2 a week: the skip counted Run 1, this log is Run 2, so week 2
     expect(await repeatRunWeek(db, '2026-12-05T00:00:00.000Z')).toEqual({ program: 'c25k', week: 1, run: 1 });
     expect(await nextRun(db)).toEqual({ program: 'c25k', week: 1, run: 1 });
     await saveRun(db, { id: 'b', date: '2026-12-06T06:00:00.000Z', planned: { program: 'c25k', week: 1, run: 1 }, structure: USER_WEEK1, durationSecs: 2280, source: 'manual' }, '2026-12-06T07:00:00.000Z');
