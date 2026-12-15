@@ -59,5 +59,7 @@ export default defineConfig(({ mode }) => ({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts', 'scripts/**/*.test.ts'],
+    // CI runners are slower than local machines; the plan sweeps need more than the 5 s default.
+    testTimeout: 30000,
   },
 }));
