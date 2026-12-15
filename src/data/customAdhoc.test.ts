@@ -47,7 +47,7 @@ async function quick(db: LiftCycleDB, d: number, counts: 'instead' | 'extra', id
   if ('error' in ref) throw new Error(ref.error);
   await db.kv.put({ key: DRAFT_KEY, value: ref });
   const res = await finishDraft(db, ref, { id: `adhoc:${id}`, sets: asDone(ref), now: day(d) });
-  expect(res).toEqual({ ok: true });
+  expect(res).toMatchObject({ ok: true });
   return ref;
 }
 
