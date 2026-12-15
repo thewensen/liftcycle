@@ -826,6 +826,7 @@ describe('plan fixes (live Cycle tab report)', () => {
   const KEEP = ['leg_press', 'leg_ext', 'leg_curl', 'calf_raise', 'curl', 'lateral_raise', 'cable_fly', 'db_ohp'];
   const onboardWith = async (equipment: EquipmentProfile, baselines: Record<string, { load: number; reps: number; rir?: number } | null> = {}) => {
     const db = freshDb();
+    await saveSettings(db, { sessionMinutes: 120 }); // which exercises, not the session-length trim
     await onboard(db, { experienceMonths: 24, goals: { hyp: 0.6, str: 0.4 }, daysPerWeek: 4, baselines, now: day(0), mesoId: 'm1', equipment });
     return db;
   };
@@ -906,6 +907,7 @@ describe('plan fixes (live Cycle tab report)', () => {
 describe('equipment variants and the user\'s usual exercises (bug 1 follow-up)', () => {
   const onboardWith = async (equipment: EquipmentProfile, preferred?: string[]) => {
     const db = freshDb();
+    await saveSettings(db, { sessionMinutes: 120 }); // which exercises, not the session-length trim
     await onboard(db, { experienceMonths: 24, goals: { hyp: 0.6, str: 0.4 }, daysPerWeek: 4, baselines: {}, now: day(0), mesoId: 'm1', equipment, preferred });
     return db;
   };

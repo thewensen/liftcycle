@@ -38,6 +38,8 @@ const RULES: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^Held: reps maxed and the next jump is over the safety cap$/, () => "You've outgrown this weight. Smaller dumbbells or plates (e.g. microplates) let you keep progressing."],
   [/^\+(\d+) set\(s\) to bring a muscle up to its target$/, (m) => `${m[1] === '1' ? 'One set' : `${m[1]} sets`} added so a muscle you want to grow starts at its target.`],
   [/^Fewer sets: keeps the session within its cap$/, () => 'A set fewer here so the whole session fits its set cap and your session length.'],
+  [/^Heavy day: deadlift 2 sets after the squat$/, () => 'Deadlift for 2 heavy sets after the squat: enough to keep it strong without doubling the fatigue.'],
+  [/^Fewer sets: your priority muscles come first$/, () => 'A set fewer here so the muscles you chose to bring up get the most work.'],
   [/^Fewer sets: fits your session length$/, () => 'A set fewer here so the session fits the session length in your settings.'],
   [/^One set more: moved from a day short on time$/, () => 'One set added here: it moved from a day that was short on time.'],
   [/^Moderate day: RDL instead of (.+)$/, (m) => `A Romanian deadlift instead of the ${m[1].toLowerCase()} today: heavy hinges stay on heavy days.`],

@@ -67,9 +67,11 @@ describe('task 2: computed order', () => {
   });
   it('golden: the generated Upper A for 4 days, 60/40, chest/triceps/calves, commercial gym, pull-up user', () => {
     const m = gen({ goals: { hyp: 0.6, str: 0.4 }, days: 4, equipment: DEFAULT_EQUIPMENT, priorities: ['chest', 'triceps', 'calves'], preferred: ['pull_up'] });
-    expect(ids(week1(m)[0])).toEqual(['bench', 'pull_up', 'ohp', 'row', 'pushdown', 'lateral_raise', 'curl', 'face_pull']);
+    expect(ids(week1(m)[0])).toEqual(['bench', 'pull_up', 'ohp', 'row', 'pushdown', 'lateral_raise', 'curl']);
     // Calves are a priority: first isolation on the leg days.
-    expect(ids(week1(m)[1]).slice(0, 2)).toEqual(['squat', 'rdl']);
+    // Strength 40%: the heavy lower day hinges with the deadlift (2 sets, 3-6 reps); the moderate day with an RDL.
+    expect(ids(week1(m)[1]).slice(0, 2)).toEqual(['squat', 'deadlift']);
+    expect(ids(week1(m)[3])[0]).toBe('rdl');
     expect(ids(week1(m)[1]).find((id) => roleOf(id) === 'isolation' || roleOf(id) === 'calves')).toBe('calf_raise');
   });
   it('the order is a permutation, deterministic and idempotent (shuffled inputs)', () => {
@@ -173,7 +175,10 @@ describe('tasks 5-7: volume, region, redundancy, coverage, caps', () => {
       for (const s of meso.sessions) {
         const x = ids(s);
         for (let i = 0; i < x.length; i++) for (let j = i + 1; j < x.length; j++) expect(sameMovement(x[i], x[j]), `${name} ${x[i]} ${x[j]}`).toBe(false);
-        expect(x.filter((id) => demandOf(id) === 5).length, `${name} ${x}`).toBeLessThanOrEqual(1);
+        // Two demand-5 lifts only when one has at most 70% of the other's sets (R3.3): the heavy-day deadlift after squats.
+        const d5 = s.exercises.filter((e) => demandOf(e.exerciseId) === 5);
+        expect(d5.length, `${name} ${x}`).toBeLessThanOrEqual(2);
+        if (d5.length === 2) expect(Math.min(d5[0].sets, d5[1].sets), `${name} ${x}`).toBeLessThanOrEqual(0.7 * Math.max(d5[0].sets, d5[1].sets));
         expect(x.length, name).toBeLessThanOrEqual(MAX_PER_DAY);
         expect(x.length, `${name} ${x}`).toBeGreaterThanOrEqual(3);
       }
@@ -217,7 +222,14 @@ describe('tasks 5-7: volume, region, redundancy, coverage, caps', () => {
     const long = gen({ goals: { hyp: 0.6, str: 0.4 }, days: 4, priorities: P, preferred: ['pull_up'], minutes: 240 });
     const short = gen({ goals: { hyp: 0.6, str: 0.4 }, days: 4, priorities: P, preferred: ['pull_up'], minutes: 45 });
     for (let i = 0; i < long.sessions.length; i++) {
-      expect(ids(short.sessions[i])).toEqual(ids(long.sessions[i]));
+      // Only non-priority isolations may be dropped; the rest keep their order (a subsequence).
+      const kept = ids(short.sessions[i]);
+      const gone = ids(long.sessions[i]).filter((id) => !kept.includes(id));
+      expect(ids(long.sessions[i]).filter((id) => kept.includes(id))).toEqual(kept);
+      for (const id of gone) {
+        expect(roleOf(id) === 'isolation' || roleOf(id) === 'calves' || roleOf(id) === 'core', id).toBe(true);
+        expect(P.includes(getExercise(id).muscles[0].group), id).toBe(false);
+      }
       expect(short.sessions[i].intent).toBe(long.sessions[i].intent);
       for (const e of short.sessions[i].exercises) {
         if (!e.reasons.includes(TIME_TRIM)) continue;
@@ -260,6 +272,14 @@ describe('review fixes: hinges and weekly volume', () => {
       }
     }
   });
+  it('with a strength goal of 30%+, the week still has a heavy-day deadlift (2-day to 6-day, DUP)', () => {
+    for (const days of [2, 3, 4, 5, 6]) for (const goals of [{ hyp: 0.6, str: 0.4 }, { hyp: 0.7, str: 0.3 }]) {
+      const m = gen({ goals, days, equipment: DEFAULT_EQUIPMENT });
+      const dl = week1(m).filter((s) => ids(s).includes('deadlift'));
+      expect(dl.length, `${days}d ${JSON.stringify(goals)}`).toBeGreaterThan(0);
+      for (const s of dl) expect(s.intent).toBe('heavy');
+    }
+  });
   it('4+ day hypertrophy-leaning plans: no non-priority major muscle under ~8 sets a week, unless a session warns about time', () => {
     const MAJOR: MuscleGroup[] = ['chest', 'back', 'shoulders', 'quads', 'hamstrings', 'glutes'];
     for (const days of [4, 5, 6]) {
@@ -274,6 +294,33 @@ describe('review fixes: hinges and weekly volume', () => {
         }
       }
     }
+  });
+});
+
+describe('priority volume under a time budget', () => {
+  it('a priority muscle never ends below a non-priority muscle (weekly sets), unless only untrimmable work keeps it ahead', () => {
+    const bad: string[] = [];
+    for (const days of [4, 5, 6]) {
+      for (const goals of [{ hyp: 1 }, { hyp: 0.6, str: 0.4 }, { hyp: 0.5, fat: 0.5 }]) {
+        for (const priorities of PRIOS.filter((p) => p.length)) {
+          for (const minutes of [undefined, 45, 60, 75]) {
+            const m = gen({ goals, days, priorities, equipment: DEFAULT_EQUIPMENT, minutes, preferred: ['pull_up'] });
+            const v = weekVolume(m, 1);
+            // Trimmable: a non-primary accessory above 2 sets that trains `o` directly and no priority directly.
+            const trimmable = (o: MuscleGroup) => week1(m).some((s) => s.exercises.some((e) => {
+              const ex = getExercise(e.exerciseId);
+              return e.sets > 2 && roleOf(e.exerciseId) !== 'primary' && ex.muscles.some((x) => x.group === o && x.weight >= 1)
+                && !ex.muscles.some((x) => x.weight >= 1 && priorities.includes(x.group))
+                && ex.muscles.every((x) => !(x.group in v) || priorities.includes(x.group) || v[x.group] - x.weight >= 8 - 1e-9);
+            }));
+            for (const p of priorities) for (const o of ALL_GROUPS.filter((g) => !priorities.includes(g))) {
+              if (v[p] + 1e-9 < v[o] && trimmable(o)) bad.push(`${days}d ${JSON.stringify(goals)} [${priorities}] ${minutes}: ${p} ${v[p]} < ${o} ${v[o]}`);
+            }
+          }
+        }
+      }
+    }
+    expect(bad).toEqual([]);
   });
 });
 

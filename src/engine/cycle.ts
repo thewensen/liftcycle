@@ -1,7 +1,7 @@
 import { blendParams, chooseModel, normaliseGoals } from './goals';
 import { canDo, DEFAULT_EQUIPMENT, preferredVariant, substitute } from './equipment';
 import { ACCESSORY_FOR, ALL_GROUPS, getExercise } from './exercises';
-import { dayIntents, estimateMinutes, HEAVY_HINGES, orderIds, orderSession, roleOf, sessionWhy, zoneOf, zonesFor } from './session';
+import { dayIntents, demandOf, estimateMinutes, HEAVY_HINGES, orderIds, orderSession, roleOf, sessionWhy, zoneOf, zonesFor } from './session';
 import { MAX_SETS, weekVolume } from './volume';
 import type {
   Adjustments, BlockPhase, EquipmentProfile, Goals, LiftState, Mesocycle, Model, MuscleGroup, Pattern, PlannedExercise, PlannedSession, Scheme, SessionIntent, Track,
@@ -30,11 +30,12 @@ export const TEMPLATES: Record<number, string[][]> = {
     ['squat', 'incline_db', 'db_row', 'hip_thrust', 'pushdown'],
   ],
   // Upper A heavy, Lower A heavy, Upper B moderate, Lower B moderate (spec task 9). Every muscle twice a week.
-  // Lower days carry an extra quad and glute/hamstring exercise; both upper days train side and rear delts.
+  // Lower days carry an extra quad and glute/hamstring exercise. Side and rear delt extras come from the
+  // balancer only when presses leave the shoulders under their floor.
   4: [
-    ['bench', 'pulldown', 'ohp', 'row', 'pushdown', 'lateral_raise', 'face_pull', 'curl'],
+    ['bench', 'pulldown', 'ohp', 'row', 'pushdown', 'lateral_raise', 'curl'],
     ['squat', 'rdl', 'leg_ext', 'hip_thrust', 'leg_curl', 'calf_raise'],
-    ['bench', 'cable_row', 'pulldown', 'db_ohp', 'cable_fly', 'pushdown', 'lateral_raise', 'curl'],
+    ['bench', 'cable_row', 'pulldown', 'db_ohp', 'cable_fly', 'pushdown', 'curl'],
     ['deadlift', 'leg_press', 'split_squat', 'leg_curl', 'leg_ext', 'calf_raise'],
   ],
   5: [
@@ -297,6 +298,20 @@ function buildMesocycle(input: GenerateInput): Mesocycle {
     }
     days[i] = orderIds(d, { priorities });
   });
+  // With a strength goal (30%+), the heavy lower day hinges with the deadlift (3-6 reps) instead of the
+  // RDL, so the lift is still trained. Beside a squat it is held at 2 sets (<= 70% of the squat's, R3.3).
+  const pairedHinge = new Set<string>();
+  if (model === 'dup' && goals.str >= 0.3) {
+    const moved = [...new Set(hingeSwap.values())];
+    for (const h of moved) {
+      const i = days.findIndex((d, j) => intents[j] === 'heavy' && dayRegion(d) !== 'upper' && d.some((x) => getExercise(x).movement === 'rdl'));
+      if (i < 0 || !canDo(h, eq)) continue;
+      const k = days[i].findIndex((x) => getExercise(x).movement === 'rdl');
+      days[i][k] = h;
+      if (days[i].some((x) => x !== h && demandOf(x) === 5)) pairedHinge.add(`${i}:${h}`);
+      days[i] = orderIds(days[i], { priorities });
+    }
+  }
   const zonesOf = (intent: SessionIntent) => {
     const z = zonesFor(intent, goals, blockPhase);
     // Novice LP: the goal's heavy range on the main lifts, as before.
@@ -374,6 +389,10 @@ function buildMesocycle(input: GenerateInput): Mesocycle {
           sets = Math.max(2, sets + bal);
           if (sets < before) reasons.push('Fewer sets: these muscles are already ahead');
         }
+        if (pairedHinge.has(`${di}:${id}`)) {
+          sets = 2;
+          reasons.push('Heavy day: deadlift 2 sets after the squat');
+        }
         return { exerciseId: id, scheme, sets, repMin, repMax, targetRir, reasons };
       });
       exercises = capSession(exercises, priorities, setCap);
@@ -446,6 +465,7 @@ export function capSession(exercises: PlannedExercise[], priorities: readonly Mu
 }
 
 export const TIME_TRIM = 'Fewer sets: fits your session length';
+export const PRIORITY_TRIM = 'Fewer sets: your priority muscles come first';
 export const TIME_MOVE = 'One set more: moved from a day short on time';
 /** Over the session length by more than this fraction: the session shows its estimate with a warning. */
 export const OVER_TIME_FACTOR = 1.1;
@@ -462,17 +482,48 @@ export function fitWeek(week: PlannedSession[], priorities: readonly MuscleGroup
   const prio = (id: string) => priorities.includes(getExercise(id).muscles[0].group);
   const removed: { id: string; from: PlannedSession }[] = [];
   if (minutes) {
+    // Weekly direct sets per muscle (an exercise's weight-1 muscles), and with partial sets (weekVolume).
+    const direct = () => {
+      const v = Object.fromEntries(ALL_GROUPS.map((g) => [g, 0])) as Record<MuscleGroup, number>;
+      for (const s of week) for (const e of s.exercises) for (const m of getExercise(e.exerciseId).muscles) if (m.weight >= 1 && m.group in v) v[m.group] += e.sets;
+      return v;
+    };
+    const weekNo = week[0]?.week ?? 1;
+    const tier = (id: string) => { const r = roleOf(id); return r === 'primary' ? 2 : r === 'secondary' ? 1 : 0; };
+    const take = (s: PlannedSession, e: PlannedExercise) => {
+      e.sets -= 1;
+      if (!e.reasons.includes(TIME_TRIM)) e.reasons.push(TIME_TRIM);
+      removed.push({ id: e.exerciseId, from: s });
+    };
     for (const s of week) {
-      const order = (e: PlannedExercise) => { const r = roleOf(e.exerciseId); return r === 'primary' ? 2 : r === 'secondary' ? 1 : 0; };
-      for (const [isPrio, floor] of [[false, 2], [true, 3]] as const) {
+      // 1. Drop a non-priority isolation outright when its muscles stay at the weekly floor without it.
+      while (est(s) > minutes) {
+        const v = weekVolume({ sessions: week }, weekNo);
+        const c = s.exercises.filter((e) => tier(e.exerciseId) === 0 && !prio(e.exerciseId)
+          && getExercise(e.exerciseId).muscles.every((m) => !(m.group in v) || v[m.group] - e.sets * m.weight >= WEEKLY_FLOOR - 1e-9))
+          .sort((a, b) => b.sets - a.sets || (a.exerciseId < b.exerciseId ? -1 : 1))[0];
+        if (!c) break;
+        s.exercises = s.exercises.filter((e) => e !== c);
+      }
+      // 2. Non-priority sets down to 2: isolations, then secondary compounds, then primaries.
+      for (const t of [0, 1, 2]) {
         while (est(s) > minutes) {
-          const c = s.exercises.filter((e) => prio(e.exerciseId) === isPrio && e.sets > floor)
-            .sort((a, b) => order(a) - order(b) || b.sets - a.sets || (a.exerciseId < b.exerciseId ? -1 : 1))[0];
+          const c = s.exercises.filter((e) => tier(e.exerciseId) === t && !prio(e.exerciseId) && e.sets > 2)
+            .sort((a, b) => b.sets - a.sets || (a.exerciseId < b.exerciseId ? -1 : 1))[0];
           if (!c) break;
-          c.sets -= 1;
-          if (!c.reasons.includes(TIME_TRIM)) c.reasons.push(TIME_TRIM);
-          removed.push({ id: c.exerciseId, from: s });
+          take(s, c);
         }
+      }
+      // 3. Priority sets down to 3, only while the muscle keeps 12+ direct sets a week and stays ahead of
+      // every non-priority muscle. Otherwise the priority keeps its sets and the session warns about time.
+      while (est(s) > minutes) {
+        const d = direct();
+        const top = Math.max(0, ...ALL_GROUPS.filter((g) => !priorities.includes(g)).map((g) => d[g]));
+        const c = s.exercises.filter((e) => prio(e.exerciseId) && e.sets > 3 && getExercise(e.exerciseId).muscles
+          .every((m) => !(m.weight >= 1 && priorities.includes(m.group)) || (d[m.group] - e.sets >= 12 - 1e-9 && d[m.group] - 1 >= top)))
+          .sort((a, b) => tier(a.exerciseId) - tier(b.exerciseId) || b.sets - a.sets || (a.exerciseId < b.exerciseId ? -1 : 1))[0];
+        if (!c) break;
+        take(s, c);
       }
     }
     for (const { id, from } of removed) {
@@ -480,7 +531,7 @@ export function fitWeek(week: PlannedSession[], priorities: readonly MuscleGroup
       const max = (x: string) => (x === 'deadlift' ? MAX_SETS.deadlift : roleOf(x) === 'primary' ? MAX_SETS.main : MAX_SETS.accessory);
       const target = week.filter((s) => s !== from)
         .sort((a, b) => (dayRegion(ids(b)) === 'lower' ? 1 : 0) - (dayRegion(ids(a)) === 'lower' ? 1 : 0) || est(a) - est(b))
-        .flatMap((s) => s.exercises.filter((e) => getExercise(e.exerciseId).muscles.some((m) => m.group === g && m.weight >= 1) && e.sets < max(e.exerciseId)).map((e) => ({ s, e })))
+        .flatMap((s) => s.exercises.filter((e) => !HEAVY_HINGES.has(e.exerciseId) && getExercise(e.exerciseId).muscles.some((m) => m.group === g && m.weight >= 1) && e.sets < max(e.exerciseId)).map((e) => ({ s, e })))
         .find(({ s, e }) => {
           e.sets += 1;
           const ok = est(s) <= minutes && s.exercises.reduce((a, x) => a + x.sets, 0) <= SESSION_SET_CAP
@@ -492,6 +543,33 @@ export function fitWeek(week: PlannedSession[], priorities: readonly MuscleGroup
       if (!target) continue;
       target.e.sets += 1;
       if (!target.e.reasons.includes(TIME_MOVE)) target.e.reasons.push(TIME_MOVE);
+    }
+  }
+  // Priority guard: no non-priority muscle ends the week above the lowest priority. Non-priority accessory
+  // sets (not primaries, not ones that train a priority directly) come off, down to 2 an exercise and the
+  // weekly floor for their muscles.
+  if (priorities.length) {
+    const weekNo = week[0]?.week ?? 1;
+    for (let guard = 0; guard < 200; guard++) {
+      const v = weekVolume({ sessions: week }, weekNo);
+      // R5.1 counting (half sets for secondary muscles): small priorities like triceps are trained mostly by presses.
+      const tracked = priorities.filter((g) => g in v);
+      if (!tracked.length) break;
+      const pmin = Math.min(...tracked.map((g) => v[g]));
+      const over = ALL_GROUPS.filter((g) => !priorities.includes(g) && v[g] > pmin + 1e-9);
+      const c = week.flatMap((s) => s.exercises.map((e) => ({ s, e })))
+        .filter(({ e }) => {
+          const ex = getExercise(e.exerciseId);
+          return e.sets > 2 && roleOf(e.exerciseId) !== 'primary'
+            && ex.muscles.some((m) => m.weight >= 1 && over.includes(m.group))
+            && !ex.muscles.some((m) => m.weight >= 1 && priorities.includes(m.group))
+            && ex.muscles.every((m) => !(m.group in v) || priorities.includes(m.group) || v[m.group] - m.weight >= Math.min(WEEKLY_FLOOR, v[m.group]) - 1e-9 && v[m.group] - m.weight >= WEEKLY_FLOOR - 1e-9);
+        })
+        .sort((a, b) => Math.max(...getExercise(b.e.exerciseId).muscles.map((m) => v[m.group] ?? 0)) - Math.max(...getExercise(a.e.exerciseId).muscles.map((m) => v[m.group] ?? 0))
+          || b.e.sets - a.e.sets || (a.e.exerciseId < b.e.exerciseId ? -1 : 1))[0];
+      if (!c) break;
+      c.e.sets -= 1;
+      if (!c.e.reasons.includes(PRIORITY_TRIM)) c.e.reasons.push(PRIORITY_TRIM);
     }
   }
   for (const s of week) {
@@ -507,6 +585,12 @@ export function fitWeek(week: PlannedSession[], priorities: readonly MuscleGroup
       }
     }
   }
+}
+/** Week sets per muscle counting only the muscles an exercise trains directly (weight 1). */
+export function directVolume(sessions: readonly Pick<PlannedSession, 'exercises'>[]): Record<MuscleGroup, number> {
+  const v = Object.fromEntries(ALL_GROUPS.map((g) => [g, 0])) as Record<MuscleGroup, number>;
+  for (const s of sessions) for (const e of s.exercises) for (const m of getExercise(e.exerciseId).muscles) if (m.weight >= 1 && m.group in v) v[m.group] += e.sets;
+  return v;
 }
 /** Muscles the weekly floor check covers (R5.2): not the small ones. */
 export const MAJOR_MUSCLES: MuscleGroup[] = ['chest', 'back', 'shoulders', 'quads', 'hamstrings', 'glutes'];
