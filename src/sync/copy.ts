@@ -47,6 +47,7 @@ export function statusLine(ui: SyncUi, nowMs: number): { text: string; tone: Ton
 export const KIND_LABEL: Record<string, [string, string]> = {
   profile: ['profile', 'profile'], settings: ['settings', 'settings'], mesocycle: ['plan', 'plans'], log: ['workout', 'workouts'],
   lift: ['lift record', 'lift records'], review: ['review', 'reviews'], run: ['cardio session', 'cardio sessions'], cardio_cycle: ['cardio plan', 'cardio plans'],
+  custom_exercise: ['custom exercise', 'custom exercises'], location: ['saved location', 'saved locations'],
 };
 
 export function kindCount(kind: string, n: number): string {

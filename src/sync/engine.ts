@@ -466,7 +466,7 @@ function addIssue(rep: SyncReport, kind: IssueKind, keys: string[]) {
 
 const hasData = (d: LocalData) => {
   const s = d.snapshot;
-  return !!s.profile || [s.mesocycles, s.logs, s.lifts, s.reviews, s.runs, s.cardioCycles].some((a) => a.length > 0);
+  return !!s.profile || [s.mesocycles, s.logs, s.lifts, s.reviews, s.runs, s.cardioCycles, s.customExercises, s.locations].some((a) => a.length > 0);
 };
 
 /** Puts and deletes that turn `before` into `after` (full content compare, so replayed lift states are written). */

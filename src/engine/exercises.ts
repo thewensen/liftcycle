@@ -1,4 +1,4 @@
-import type { Equipment, Exercise, LoadType, MuscleGroup, Pattern } from './types';
+import type { CustomExercise, Equipment, Exercise, LoadType, MuscleGroup, Pattern } from './types';
 
 const P = 1;
 const S = 0.5;
@@ -164,18 +164,66 @@ export const EXERCISES: Exercise[] = [
 
 const BY_ID = new Map(EXERCISES.map((e) => [e.id, e]));
 
+/**
+ * User-made exercises (schema v7), registered by the data layer when they load or change. Kept apart from
+ * the library: library tests (cues, relations, reachability) cover `EXERCISES` only. Tests reset it.
+ */
+const CUSTOM = new Map<string, Exercise>();
+const ARCHIVED = new Set<string>();
+export const CUSTOM_PREFIX = 'x_';
+export const isCustomId = (id: string) => id.startsWith(CUSTOM_PREFIX);
+/** Name shown for a custom exercise whose record has not arrived yet (sync). */
+export const UNKNOWN_CUSTOM_NAME = 'Custom exercise';
+
+const NOMINAL_STEP: Record<LoadType, number> = { barbell: 2.5, dumbbell: 2, kettlebell: 4, stack: 5, bodyweight: 0, band: 0 };
+const LOWER_MUSCLES: MuscleGroup[] = ['quads', 'hamstrings', 'glutes', 'calves'];
+
+/** A custom exercise as an engine exercise. Accessory-only: `main` is always false. */
+export function customToExercise(c: CustomExercise): Exercise {
+  const requires: Equipment[][] = c.equipment.length ? c.equipment.map((e) => [e]) : [['bodyweight']];
+  return {
+    id: c.id, name: c.name, requires, loadType: c.loadType, pattern: c.pattern,
+    muscles: [{ group: c.primary, weight: 1 }, ...(c.secondary ?? []).filter((g) => g !== c.primary).map((group) => ({ group, weight: 0.5 }))],
+    increment: NOMINAL_STEP[c.loadType], lower: LOWER_MUSCLES.includes(c.primary), main: false,
+  };
+}
+
+/** Replace the registered custom exercises (archived ones stay resolvable for history). */
+export function setCustomExercises(list: readonly CustomExercise[]): void {
+  CUSTOM.clear();
+  ARCHIVED.clear();
+  for (const c of list) {
+    if (!isCustomId(c.id)) continue;
+    CUSTOM.set(c.id, customToExercise(c));
+    if (c.archived) ARCHIVED.add(c.id);
+  }
+}
+
+/** Registered custom exercises the pickers offer (archived ones only resolve, for history). */
+export function customExerciseIds(): string[] {
+  return [...CUSTOM.keys()].filter((id) => !ARCHIVED.has(id));
+}
+
 /** Clamp a load to the exercise's minimum (e.g. the empty bar). Legacy helper; prefer `snapLoad`. */
 export function atLeastMin(id: string, load: number): number {
   return Math.max(BY_ID.get(id)?.minLoad ?? 0, load);
 }
 
 export function getExercise(id: string): Exercise {
-  const e = BY_ID.get(id);
+  const e = BY_ID.get(id) ?? CUSTOM.get(id);
   if (!e) throw new Error(`Unknown exercise: ${id}`);
   return e;
 }
 
+/** A main (e1RM-tracked) lift; false for an unknown id (a custom exercise not synced yet). */
+export const isMainLift = (id: string): boolean => hasExercise(id) && getExercise(id).main;
+
 export function hasExercise(id: string): boolean {
+  return BY_ID.has(id) || CUSTOM.has(id);
+}
+
+/** The library exercise (never a custom one). */
+export function isLibraryExercise(id: string): boolean {
   return BY_ID.has(id);
 }
 

@@ -129,7 +129,53 @@ export interface LoggedSession {
   sourceUpdatedAt?: string;
   /** Backfill markers (source 'backfill', no sets): the id of the imported log that did this planned session. */
   backfillOf?: string;
+  /** Quick workout (ad hoc) sessions: how it was built, what it counts as and the prescription as built (replay reads it). */
+  adhoc?: AdhocInfo;
   sets: LoggedSet[];
+  updatedAt: string;
+}
+
+/** Ids of ad hoc (Quick workout) logs and their synthetic sessions start with this. */
+export const ADHOC_PREFIX = 'adhoc:';
+export const isAdhocId = (id: string) => id.startsWith(ADHOC_PREFIX);
+
+export interface AdhocInfo {
+  mode: 'build' | 'pick';
+  /** 'instead': fills today's slot (the planned session slides to the next training day). 'extra': on top of the plan. */
+  counts: 'instead' | 'extra';
+  locationId?: string;
+  /** Stored so the log reads well before (or without) its location record. */
+  locationName?: string;
+  focus: string;
+  /** The prescription as built, so replay needs no planned session. */
+  planned: PlannedExercise[];
+  zones?: SessionZones;
+  /** The planned session it stood in for ('instead'). */
+  basis?: string;
+}
+
+/** A user-made exercise (schema v7). Accessory-only: never e1RM-tracked (`main` is always false). */
+export interface CustomExercise {
+  /** `x_<uuid>` */
+  id: string;
+  name: string;
+  primary: MuscleGroup;
+  secondary?: MuscleGroup[];
+  loadType: LoadType;
+  /** Any-of: the exercise is possible with any one of these items (bodyweight when empty). */
+  equipment: Equipment[];
+  pattern: Pattern;
+  /** Hidden from pickers, kept for history (it is in use, so it can't be deleted). */
+  archived?: boolean;
+  note?: string;
+  updatedAt: string;
+}
+
+/** A named equipment profile (Quick workout "Hotel gym", "Home"; schema v7). */
+export interface SavedLocation {
+  id: string;
+  name: string;
+  equipment: EquipmentProfile;
   updatedAt: string;
 }
 
@@ -144,6 +190,8 @@ export interface PlannedExercise {
   reps?: number;
   targetRir: number;
   reasons: string[];
+  /** Custom plans: the fields the user fixed (a Rebuild or swap keeps them). Absent = the app chose. */
+  pinned?: { sets?: true; reps?: true };
 }
 
 /** One intensity intent per session (engine 1.6+): all main lifts of the day share it. */
@@ -197,6 +245,10 @@ export interface Mesocycle {
   rebuilds?: number;
   /** Unlogged sessions replaced by a rebuild. Kept so logs made elsewhere before the rebuild still replay after a merge. */
   retired?: PlannedSession[];
+  /** Who designs the sessions. Absent = 'app'. */
+  authoring?: 'app' | 'custom';
+  /** The user's plan (custom plans): sessions are generated from it. */
+  template?: CustomTemplate;
   /** Set on cycles created by an importer (e.g. 'iron-ledger'): imported history, not a real plan. */
   source?: string;
   createdAt: string;
@@ -312,4 +364,27 @@ export interface Adjustments {
   repShift: string[]; // main lifts whose heavy/moderate zones are swapped
   /** Swap targets the user chose although their equipment profile lacks something ("Use anyway"): planning keeps them. Absent = none. */
   keep?: string[];
+}
+
+/** Day type of a custom plan day (drives the muscle focus used for checks and the day title). */
+export type TemplateDayType = 'full' | 'upper' | 'lower' | 'push' | 'pull' | 'legs';
+
+export interface TemplateExercise {
+  exerciseId: string;
+  /** null = Auto (the app's ramp). */
+  sets: number | null;
+  /** null = Auto (from the day's intent and the goal). Both set or both null. */
+  repMin: number | null;
+  repMax: number | null;
+}
+
+/** A custom plan: the user's split and exercises; the app still sets loads, ramps and deloads. */
+export interface CustomTemplate {
+  v: 1;
+  weeks: number;
+  deload: 'auto' | 'off';
+  days: { id: string; type: TemplateDayType; exercises: TemplateExercise[] }[];
+  /** Warnings the user chose to keep (never blockers). */
+  dismissed?: { day: string; rule: string }[];
+  derivedFrom?: 'app' | 'blank';
 }

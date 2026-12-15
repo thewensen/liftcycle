@@ -27,6 +27,8 @@ import { Button, Card, Lockup, Notice, Segmented, Sheet, useToast } from './comp
 import { DISCLAIMER, GLOSSARY, TABS_HELP } from './copy';
 import { PLAN_SETTINGS_HASH } from './routes';
 import { EquipmentEditor, equipmentError } from './onboarding/EquipmentEditor';
+import { SavedLocationsCard } from './quick/SavedLocations';
+import { CustomExercisesCard } from './custom/CustomExerciseSheet';
 import { fmtDate, shareOrDownload } from './util';
 
 type Page = 'root' | 'equipment' | 'preferences' | 'backup' | 'about' | 'account';
@@ -158,7 +160,7 @@ function EquipmentPage({ profile, onBack }: { profile: StoredProfile; onBack: ()
   }
   return (
     <Sub title="Equipment and weights" onBack={onBack}>
-      <div style={{ paddingBottom: 80 }}><EquipmentEditor value={eq} onChange={setEq} /></div>
+      <div style={{ paddingBottom: 80 }}><EquipmentEditor value={eq} onChange={setEq} /><SavedLocationsCard /><CustomExercisesCard /></div>
       <div className="footer above-tabs"><div className="inner"><Button variant="primary" block disabled={!!equipmentError(eq)} onClick={saveIt}>Save equipment</Button></div></div>
       {ask && (
         <Sheet title={`${ask.length} exercise${ask.length > 1 ? 's need' : ' needs'} your old equipment. Swap them for the rest of this cycle?`} onClose={() => setAsk(null)}

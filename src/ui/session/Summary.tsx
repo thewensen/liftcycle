@@ -1,7 +1,14 @@
+import { useEffect, useState } from 'react';
 import { CheckCircle2, Trophy } from 'lucide-react';
 import { getExercise } from '../../engine';
+import type { MuscleGroup } from '../../engine';
+import { COUNTS_EDIT_MS, getActiveMeso, getLogs, nextPlannedSession, setAdhocCounts, weekSetsNow } from '../../data/app';
 import type { PR } from '../../data/app';
-import { Badge, Button, Card } from '../components';
+import { db } from '../../data/instance';
+import { Badge, Button, Card, Segmented } from '../components';
+import { MUSCLE_LABEL } from '../copy';
+import { sessionName } from '../dayName';
+import { localDay } from '../util';
 import { useStoredInAccount } from '../account/storedIn';
 import { useUnits } from '../util';
 
@@ -13,6 +20,40 @@ export interface SummaryData {
   below: string[];
   lightDay: boolean;
   deload: boolean;
+  /** A Quick workout: its log, what it counts as, when it was saved and the muscles it worked. */
+  adhoc?: { logId: string; counts: 'instead' | 'extra'; at: string; muscles: MuscleGroup[] };
+}
+
+const COUNTS_LABEL = { instead: "Counted as today's session", extra: 'Counted as an extra' } as const;
+
+/** Done screen extras for a Quick workout: what it counted as (changeable for 10 minutes), this week's sets, next up. */
+function QuickDone({ adhoc }: { adhoc: NonNullable<SummaryData['adhoc']> }) {
+  const [counts, setCounts] = useState(adhoc.counts);
+  const [week, setWeek] = useState<Record<MuscleGroup, number> | null>(null);
+  const [next, setNext] = useState<string | null>(null);
+  const editable = Date.now() - Date.parse(adhoc.at) < COUNTS_EDIT_MS;
+  useEffect(() => {
+    weekSetsNow(db, localDay(new Date())).then(setWeek).catch(() => undefined);
+    getActiveMeso(db).then(async (m) => {
+      const s = m ? nextPlannedSession(m, await getLogs(db, m.id)) : null;
+      setNext(s ? `Day ${s.day} · ${sessionName(s)}` : null);
+    }).catch(() => undefined);
+  }, [counts]);
+  return (
+    <Card className="mt16 stack" data-testid="quick-done">
+      <Badge tone="go" icon={<CheckCircle2 size={14} aria-hidden />}>{COUNTS_LABEL[counts]}</Badge>
+      {editable && (
+        <Segmented label="Counts as" value={counts} options={[{ value: 'instead', label: "Today's session" }, { value: 'extra', label: 'An extra' }]}
+          onChange={async (c) => { if (await setAdhocCounts(db, adhoc.logId, c, new Date().toISOString())) setCounts(c); }} />
+      )}
+      {week && adhoc.muscles.length > 0 && (
+        <ul className="list" aria-label="Sets this week">
+          {adhoc.muscles.map((g) => <li key={g} className="row num" style={{ minHeight: 40 }}><span className="grow">{MUSCLE_LABEL[g]}</span><b>{Math.round(week[g] ?? 0)} sets this week</b></li>)}
+        </ul>
+      )}
+      {next && <p className="muted num">Next up: {next}</p>}
+    </Card>
+  );
 }
 
 /** Session summary (spec 3.3): duration, sets, PR cards, below-target list in a neutral tone. */
@@ -22,11 +63,12 @@ export function Summary({ data, onDone }: { data: SummaryData; onDone: () => voi
   return (
     <main className="app with-footer">
       <p className="eyebrow">Session saved</p>
-      <h1>Session done</h1>
+      <h1>{data.adhoc ? 'Quick workout done' : 'Session done'}</h1>
       <div className="row mt12" style={{ gap: 12 }}>
         <Card className="grow"><p className="eyebrow">Time</p><p className="display num">{data.minutes}<span className="muted"> min</span></p></Card>
         <Card className="grow"><p className="eyebrow">Sets</p><p className="display num">{data.sets}<span className="muted"> / {data.planned}</span></p></Card>
       </div>
+      {data.adhoc && <QuickDone adhoc={data.adhoc} />}
       {data.prs.length > 0 && (
         <section className="stack mt16">
           <h3>New bests</h3>

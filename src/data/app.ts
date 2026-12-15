@@ -1,13 +1,13 @@
 // Application services: glue between the pure engine and IndexedDB.
 import {
-  ALL_GROUPS, BACKFILL_SOURCE, backfillCandidates, backfillMarker, blendParams, canDo, currentWeek, gapSessions, matchBackfill, weekStartIso, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
+  ALL_GROUPS, BACKFILL_SOURCE, generateFromTemplate, hasExercise, backfillCandidates, backfillMarker, blendParams, canDo, currentWeek, gapSessions, matchBackfill, weekStartIso, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
   checkStartingWeight, estimateFromRelated, hasOwnData, isLoadable, knownLifts, loadableLoads, seedLiftState,
   auditSwap, SAFETY_RULES, explainPlan, profileOf, missingFor, suggestedPriorities, weekVolume, weekVolumeChange, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, reorderSession, substitute, swapPlanned, updateLiftState,
   advanceRun, planLink, suggestLink, normaliseRunPlan, repeatWeekRef, structureError,
   buildC25kCycle, CARDIO_MODALITIES, continuousStructure, LEGACY_C25K_CYCLE_ID, linkToCycle,
 } from '../engine';
 import type {
-  CycleChange, Equipment, GenerateInput, PlanExplanation, EquipmentProfile, Goals, LiftState, MuscleGroup, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
+  AdhocInfo, CustomTemplate, CycleChange, Equipment, GenerateInput, PlanExplanation, EquipmentProfile, Goals, LiftState, MuscleGroup, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
   BackfillMatch, VolumeChange, CardioCycle, CardioModality, CardioSessionType, Segment, RunClock, RunLog, RunPlan, RunProgramRef, RunStructure, Track, Weakness,
 } from '../engine';
 import { getEquipment, mergeSnapshots, replayLiftStates } from './backup';
@@ -164,9 +164,9 @@ export async function prescribeSession(
 
 /** Today's prescription for one planned exercise (after its lift state changed mid-session, e.g. a starting weight was set). */
 export async function prescribeExercise(
-  db: LiftCycleDB, planned: PlannedExercise, opts: { deload?: boolean; lightDay?: boolean; now: string },
+  db: LiftCycleDB, planned: PlannedExercise, opts: { deload?: boolean; lightDay?: boolean; now: string; equipment?: EquipmentProfile },
 ): Promise<Prescription> {
-  const eq = await loadEquipment(db);
+  const eq = opts.equipment ?? await loadEquipment(db);
   const state = (await liftStatesFor(db, [planned.exerciseId], opts.now, eq)).get(planned.exerciseId)!;
   return prescribe(planned, state, { deload: opts.deload, lightDay: opts.lightDay }, eq);
 }
@@ -205,9 +205,9 @@ export async function setStartingWeight(
 
 /** Prescription for a swapped exercise, from the planned exercise it replaces and this session's options. */
 export async function prescribeSwap(
-  db: LiftCycleDB, planned: PlannedExercise, toId: string, opts: { deload?: boolean; lightDay?: boolean; now: string; session?: Pick<PlannedSession, 'zones'> },
+  db: LiftCycleDB, planned: PlannedExercise, toId: string, opts: { deload?: boolean; lightDay?: boolean; now: string; session?: Pick<PlannedSession, 'zones'>; equipment?: EquipmentProfile },
 ): Promise<Prescription> {
-  const eq = await loadEquipment(db);
+  const eq = opts.equipment ?? await loadEquipment(db);
   const state = (await liftStatesFor(db, [toId], opts.now, eq)).get(toId)!;
   return prescribe(swapPlanned(planned, toId, opts.session), state, { deload: opts.deload, lightDay: opts.lightDay }, eq);
 }
@@ -217,9 +217,12 @@ export async function completeSession(db: LiftCycleDB, input: {
   sets: LoggedSet[]; readiness?: number; lightDay?: boolean; now: string; clearDraftKey?: string;
   /** Swaps used in this session (planned id -> done id); today-only ones exist nowhere else. */
   swaps?: Record<string, string>;
+  /** Quick workout: the ad hoc block and the equipment it was built for (loads were snapped with it). */
+  adhoc?: AdhocInfo;
+  equipment?: EquipmentProfile;
 }): Promise<LiftState[]> {
   const profile = await getProfile(db);
-  const eq = getEquipment(profile);
+  const eq = input.equipment ?? getEquipment(profile);
   const months = profile ? profile.experienceMonths + monthsSince(profile.createdAt, input.now) : 12;
   const states = await liftStatesFor(db, input.prescriptions.map((p) => p.exerciseId), input.now, eq);
   const updated = input.prescriptions.map((p) =>
@@ -232,6 +235,7 @@ export async function completeSession(db: LiftCycleDB, input: {
     // Saved so merge replay reproduces this session: deload chosen on Today, swaps and equipment.
     deload: input.session.deload, equipment: eq,
     ...(input.swaps && Object.keys(input.swaps).length ? { swaps: { ...input.swaps } } : {}),
+    ...(input.adhoc ? { adhoc: input.adhoc } : {}),
   };
   await db.transaction('rw', [db.logs, db.lifts, db.kv], async () => {
     await db.logs.put(log);
@@ -252,6 +256,9 @@ export interface SessionDraftRef {
   swapsToday?: Record<string, string>;
   /** Swaps made in this session for the rest of the cycle (planned id -> done id). */
   swapsCycle?: Record<string, string>;
+  /** Quick workout: its ad hoc block (`planned` is filled in when it is saved) and the equipment it was built for. */
+  adhoc?: Omit<AdhocInfo, 'planned'>;
+  equipment?: EquipmentProfile;
 }
 
 export type FinishResult = { ok: true } | { ok: false; message: string };
@@ -269,6 +276,7 @@ export async function finishDraft(db: LiftCycleDB, draft: SessionDraftRef, input
     id: input.id, meso, session: draft.session, prescriptions: draft.prescriptions, sets: input.sets,
     readiness: draft.readiness, lightDay: draft.lightDay, now: input.now, clearDraftKey: DRAFT_KEY,
     swaps: { ...draft.swapsCycle, ...draft.swapsToday },
+    ...(draft.adhoc ? { adhoc: { ...draft.adhoc, planned: draft.session.exercises, zones: draft.session.zones }, equipment: draft.equipment } : {}),
   });
   return { ok: true };
 }
@@ -292,7 +300,7 @@ export interface ReviewDraft {
  * Draft the end-of-cycle review. `skip` lists weakness evidence lines the user switched off: those
  * weaknesses are not acted on (their changes disappear) but are still reported.
  */
-export async function draftReview(db: LiftCycleDB, opts: { goals?: Goals; now: string; nextId: string; skip?: string[] }): Promise<ReviewDraft | null> {
+export async function draftReview(db: LiftCycleDB, opts: { goals?: Goals; now: string; nextId: string; skip?: string[]; appBuilt?: boolean }): Promise<ReviewDraft | null> {
   const prev = await getActiveMeso(db);
   const profile = await getProfile(db);
   if (!prev || !profile) return null;
@@ -309,6 +317,14 @@ export async function draftReview(db: LiftCycleDB, opts: { goals?: Goals; now: s
     priorities: profile.priorities ?? [],
     sessionMinutes: (await getSettings(db)).sessionMinutes,
   });
+  // A custom plan carries over (the user's exercises; Auto fields re-run with the new cycle's progression), unless
+  // the user lets the app build the next one. A plan chosen "At my next cycle" starts here.
+  const template = profile.pendingTemplate ?? (!opts.appBuilt && prev.authoring === 'custom' ? prev.template : undefined);
+  if (template) {
+    const input = await planInput(db, next, { ...profile, goals }, next.id, opts.now);
+    const custom = generateFromTemplate(template, { ...input, index: next.index, blockPhase: next.blockPhase, adjustments: next.adjustments });
+    return { prev, weaknesses, changes, next: { ...custom, startE1rm: next.startE1rm } };
+  }
   return { prev, weaknesses, changes, next };
 }
 
@@ -322,7 +338,10 @@ export async function acceptReview(db: LiftCycleDB, draft: ReviewDraft, opts: { 
     await db.mesocycles.put({ ...draft.prev, status: 'complete', updatedAt: opts.now });
     await db.mesocycles.put(draft.next);
     await db.reviews.put(review);
-    if (profile && opts.goals) await db.kv.put({ key: 'profile', value: { ...profile, goals: normaliseGoals(opts.goals), updatedAt: opts.now } });
+    if (profile && (opts.goals || profile.pendingTemplate)) {
+      const { pendingTemplate: _used, ...rest } = profile;
+      await db.kv.put({ key: 'profile', value: { ...rest, ...(opts.goals ? { goals: normaliseGoals(opts.goals) } : {}), updatedAt: opts.now } });
+    }
   });
 }
 
@@ -356,8 +375,9 @@ export async function swapForCycle(
     const exercises = has
       ? s.exercises.filter((e) => !olds.has(e.exerciseId))
       : s.exercises.map((e) => (olds.has(e.exerciseId) ? swapPlanned(e, toId, s) : e));
-    // The new exercise takes its own place in the order (1.6+ plans; older plans keep their order).
-    return reorderSession({ ...s, exercises }, meso.priorities);
+    // The new exercise takes its own place in the order (1.6+ plans; older plans keep their order). A custom
+    // plan keeps the user's order.
+    return meso.template ? { ...s, exercises } : reorderSession({ ...s, exercises }, meso.priorities);
   });
   const swaps = { ...meso.adjustments.swaps };
   if (fromId !== root) delete swaps[fromId];
@@ -521,6 +541,7 @@ export function weeklySetsByMuscle(logs: LoggedSession[], from: string, to: stri
     if (l.date < from || l.date >= to) continue;
     for (const s of l.sets) {
       if (s.warmup || (s.rir !== undefined && s.rir > 4)) continue;
+      if (!hasExercise(s.exerciseId)) continue; // a custom exercise whose record has not arrived yet
       for (const m of getExercise(s.exerciseId).muscles) if (m.group in out) out[m.group] += m.weight; // core is not tracked
     }
   }
@@ -770,7 +791,11 @@ export async function chooseSessionLength(db: LiftCycleDB, choice: { use: number
   }
 }
 
-export async function previewRebuild(db: LiftCycleDB, now: string, token: string = rebuildToken(now)): Promise<RebuildResult> {
+/**
+ * `template`: rebuild from this custom plan (null: back to the app's generator). Absent: the cycle's own
+ * authoring (a custom cycle regenerates from its template, never from the app generator).
+ */
+export async function previewRebuild(db: LiftCycleDB, now: string, token: string = rebuildToken(now), opts: { template?: CustomTemplate | null } = {}): Promise<RebuildResult> {
   if (await db.kv.get(DRAFT_KEY)) {
     return { ok: false, reason: "A session is in progress. Finish or discard it first, so its sets aren't saved against a plan that changed under them." };
   }
@@ -784,7 +809,8 @@ export async function previewRebuild(db: LiftCycleDB, now: string, token: string
   const k = (meso.rebuilds ?? 0) + 1;
   const input = await planInput(db, meso, profile, `${meso.id}-r${k}-${token}`, now);
   const { priorities = [] } = input;
-  const fresh = generateMesocycle(input);
+  const template = opts.template !== undefined ? opts.template : meso.template ?? null;
+  const fresh = template ? generateFromTemplate(template, input) : generateMesocycle(input);
   const kept = meso.sessions.filter((s) => done.has(s.id));
   const replaced = meso.sessions.filter((s) => !done.has(s.id));
   // From the current week on; in the current week only as many new days as are still to do.
@@ -793,7 +819,7 @@ export async function previewRebuild(db: LiftCycleDB, now: string, token: string
   // Every cycle ends with a deload. If the rebuilt cycle is shorter and the user is already at or past
   // its deload week, carry the deload over to the next free week (this week if nothing is done yet).
   const deloadSource = fresh.sessions.some((s) => s.deload) ? fresh.sessions.filter((s) => s.deload) : replaced.filter((s) => s.deload);
-  if (deloadSource.length && !added.some((s) => s.deload)) {
+  if (deloadSource.length && !added.some((s) => s.deload) && template?.deload !== 'off') {
     const dw = doneThisWeek === 0 && !added.some((s) => s.week === week) ? week : Math.max(week, ...added.map((s) => s.week)) + 1;
     const first = deloadSource[0].week;
     for (const s of deloadSource.filter((x) => x.week === first)) added.push({ ...s, id: `${fresh.id}-w${dw}d${s.day}`, week: dw });
@@ -804,6 +830,7 @@ export async function previewRebuild(db: LiftCycleDB, now: string, token: string
     goals: fresh.goals, equipmentSnapshot: fresh.equipmentSnapshot, substitutions: fresh.substitutions, dropped: fresh.dropped,
     priorities, rebuilds: k, retired: [...(meso.retired ?? []), ...replaced], engineVersion: fresh.engineVersion, updatedAt: now,
   };
+  if (template) { rebuilt.authoring = 'custom'; rebuilt.template = template; } else { delete rebuilt.authoring; delete rebuilt.template; }
   // Compare a whole week: this one if nothing is done in it yet, else the next (not the deload).
   const lastWork = Math.max(...rebuilt.sessions.filter((s) => !s.deload).map((s) => s.week));
   const compareWeek = doneThisWeek === 0 || week >= lastWork ? week : week + 1;
@@ -1079,3 +1106,4 @@ export async function setRunDraft(db: LiftCycleDB, d: RunDraft): Promise<void> {
 export async function clearRunDraft(db: LiftCycleDB): Promise<void> {
   await db.kv.delete(RUN_DRAFT_KEY);
 }
+export * from './custom';

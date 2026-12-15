@@ -33,7 +33,7 @@ describe('record mapping', () => {
   it('round-trips the real v6 data losslessly, every kind, through JSON', () => {
     const d = v6Data();
     const recs = toRecords(d);
-    expect(new Set(recs.map((r) => r.kind))).toEqual(new Set(SYNC_KINDS.filter((k) => k !== 'review')));
+    expect(new Set(recs.map((r) => r.kind))).toEqual(new Set(SYNC_KINDS.filter((k) => k !== 'review' && k !== 'custom_exercise' && k !== 'location')));
     const back = fromRecords(decodeAll(asRows(d)).map((r) => ({ kind: r.kind, data: r.data! })), d.settings);
     expect(canonical(back)).toBe(canonical(d));
   });
@@ -49,6 +49,8 @@ describe('record mapping', () => {
     s.reviews = [{ id: 'r1', mesoId: 'm1', weaknesses: [], changes: [], nextMesoId: 'm2', createdAt: '2027-02-01T00:00:00.000Z', updatedAt: '2027-02-01T00:00:00.000Z', ...extra }];
     s.runs = s.runs.map((r) => ({ ...r, ...extra }));
     s.cardioCycles = s.cardioCycles.map((c) => ({ ...c, ...extra }));
+    s.customExercises = [{ id: 'x_1', name: 'Band Fly', primary: 'chest', loadType: 'band', equipment: ['band'], pattern: 'isolation', updatedAt: '2027-02-01T00:00:00.000Z', ...extra }];
+    s.locations = [{ id: 'loc1', name: 'Home', equipment: s.profile!.equipment!, updatedAt: '2027-02-01T00:00:00.000Z', ...extra }];
     const recs = toRecords(d);
     expect(new Set(recs.map((r) => r.kind))).toEqual(new Set(SYNC_KINDS));
     const back = fromRecords(decodeAll(asRows(d)).map((r) => ({ kind: r.kind, data: r.data! })), d.settings);

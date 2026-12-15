@@ -40,14 +40,14 @@ export interface LocalStore {
 
 export const fingerprintOf = (d: LocalData) => hashOf(d);
 
-const TABLE: Record<Exclude<SyncKind, 'profile' | 'settings'>, 'mesocycles' | 'logs' | 'lifts' | 'reviews' | 'runs' | 'cardioCycles'> = {
-  mesocycle: 'mesocycles', log: 'logs', lift: 'lifts', review: 'reviews', run: 'runs', cardio_cycle: 'cardioCycles',
+const TABLE: Record<Exclude<SyncKind, 'profile' | 'settings'>, 'mesocycles' | 'logs' | 'lifts' | 'reviews' | 'runs' | 'cardioCycles' | 'customExercises' | 'locations'> = {
+  mesocycle: 'mesocycles', log: 'logs', lift: 'lifts', review: 'reviews', run: 'runs', cardio_cycle: 'cardioCycles', custom_exercise: 'customExercises', location: 'locations',
 };
 
 async function readLocal(db: LiftCycleDB): Promise<LocalData> {
   const [snap, settings] = await Promise.all([readSnapshot(db), db.kv.get(SETTINGS_KEY)]);
   return {
-    snapshot: { ...snap, runs: snap.runs ?? [], cardioCycles: snap.cardioCycles ?? [] },
+    snapshot: { ...snap, runs: snap.runs ?? [], cardioCycles: snap.cardioCycles ?? [], customExercises: snap.customExercises ?? [], locations: snap.locations ?? [] },
     settings: (settings?.value as Json | undefined) ?? null,
   };
 }
@@ -68,7 +68,7 @@ export function dexieStore(db: LiftCycleDB): LocalStore {
     async clearState() { await db.kv.delete(SYNC_STATE_KEY); },
     async write(w) {
       try {
-        await db.transaction('rw', [db.kv, db.mesocycles, db.logs, db.lifts, db.reviews, db.runs, db.cardioCycles], async () => {
+        await db.transaction('rw', [db.kv, db.mesocycles, db.logs, db.lifts, db.reviews, db.runs, db.cardioCycles, db.customExercises, db.locations], async () => {
           if (fingerprintOf(await readLocal(db)) !== w.base) throw new Refused();
           if (w.requireNoSession && await inSession()) throw new Refused();
           for (const p of w.puts) {

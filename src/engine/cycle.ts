@@ -771,7 +771,8 @@ export function swapPlanned(pe: PlannedExercise, toId: string, session?: Pick<Pl
   const to = getExercise(toId);
   const scheme: Scheme = to.main && pe.scheme !== 'dp' ? pe.scheme : 'dp';
   const reasons = [...pe.reasons, `Swapped in for ${getExercise(pe.exerciseId).name}`];
-  if (!session?.zones) return { ...pe, exerciseId: toId, scheme, reasons };
+  // A custom plan's fixed range stays with the slot; otherwise no zones = the old rule.
+  if (!session?.zones || pe.pinned?.reps) return { ...pe, exerciseId: toId, scheme, reasons };
   const [repMin, repMax] = zoneOf(toId, session.zones);
   return { ...pe, exerciseId: toId, scheme, repMin, repMax, reasons };
 }

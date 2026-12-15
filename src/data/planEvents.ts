@@ -46,7 +46,7 @@ export function watchPlanChanges(db: LiftCycleDB): () => void {
     subs.push(() => { t.hook('creating').unsubscribe(fn as never); t.hook('updating').unsubscribe(fn as never); t.hook('deleting').unsubscribe(fn as never); });
   };
   const any = () => { after(); };
-  for (const t of [db.mesocycles, db.logs, db.lifts, db.runs, db.cardioCycles]) hook(t, any);
+  for (const t of [db.mesocycles, db.logs, db.lifts, db.runs, db.cardioCycles, db.customExercises, db.locations]) hook(t, any);
   const kv = (key: unknown) => { if (PLAN_KV.has(key as string)) after(); };
   db.kv.hook('creating', kv); db.kv.hook('deleting', kv);
   const upd = (_m: unknown, key: unknown) => { if (PLAN_KV.has(key as string)) after(); };

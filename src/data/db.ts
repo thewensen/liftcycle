@@ -1,6 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie';
-import { LEGACY_DEFAULT_EQUIPMENT, migrateLegacyCardio, migrateLegacyEquipment, migratePlateInventory, sanitiseEquipment } from '../engine';
-import type { CardioCycle, LiftState, LoggedSession, Mesocycle, RunLog } from '../engine';
+import { setCustomExercises, LEGACY_DEFAULT_EQUIPMENT, migrateLegacyCardio, migrateLegacyEquipment, migratePlateInventory, sanitiseEquipment } from '../engine';
+import type { CardioCycle, CustomExercise, LiftState, LoggedSession, Mesocycle, RunLog, SavedLocation } from '../engine';
 import { inferLightDay } from './backup';
 import type { Review, Snapshot, StoredProfile } from './backup';
 import { notifyPlanChanged } from './planEvents';
@@ -43,6 +43,8 @@ const STORES = {
 const STORES_V5 = { ...STORES, runs: 'id, date' };
 /** v6 adds cardio cycles (the Couch-to-5K program and, later, other cardio programs). */
 const STORES_V6 = { ...STORES_V5, cardioCycles: 'id, status, index' };
+/** v7 adds custom exercises and saved locations (Quick workout). Ad hoc logs and custom plans are optional fields. */
+const STORES_V7 = { ...STORES_V6, customExercises: 'id, updatedAt', locations: 'id, updatedAt' };
 
 interface KV {
   key: string;
@@ -57,6 +59,8 @@ export class LiftCycleDB extends Dexie {
   reviews!: EntityTable<Review, 'id'>;
   runs!: EntityTable<RunLog, 'id'>;
   cardioCycles!: EntityTable<CardioCycle, 'id'>;
+  customExercises!: EntityTable<CustomExercise, 'id'>;
+  locations!: EntityTable<SavedLocation, 'id'>;
 
   constructor(name = 'liftcycle') {
     super(name);
@@ -124,11 +128,13 @@ export class LiftCycleDB extends Dexie {
       const changed = out.runs.filter((r, i) => r !== runs[i]);
       if (changed.length) await runsTable.bulkPut(changed);
     });
+    // v7: two new tables (custom exercises, saved locations). Nothing existing changes, so there is no data to upgrade.
+    this.version(7).stores(STORES_V7).upgrade(() => {});
   }
 }
 
 export async function readSnapshot(db: LiftCycleDB): Promise<Snapshot> {
-  const [profileRow, mesocycles, logs, lifts, reviews, runs, cardioCycles] = await Promise.all([
+  const [profileRow, mesocycles, logs, lifts, reviews, runs, cardioCycles, customExercises, locations] = await Promise.all([
     db.kv.get('profile'),
     db.mesocycles.toArray(),
     db.logs.toArray(),
@@ -136,8 +142,10 @@ export async function readSnapshot(db: LiftCycleDB): Promise<Snapshot> {
     db.reviews.toArray(),
     db.runs.toArray(),
     db.cardioCycles.toArray(),
+    db.customExercises.toArray(),
+    db.locations.toArray(),
   ]);
-  return { profile: (profileRow?.value as StoredProfile) ?? null, mesocycles, logs, lifts, reviews, runs, cardioCycles };
+  return { profile: (profileRow?.value as StoredProfile) ?? null, mesocycles, logs, lifts, reviews, runs, cardioCycles, customExercises, locations };
 }
 
 /**
@@ -147,8 +155,9 @@ export async function readSnapshot(db: LiftCycleDB): Promise<Snapshot> {
  * An in-progress run is not tied to a cycle and is kept.
  */
 export async function writeSnapshot(db: LiftCycleDB, s: Snapshot): Promise<void> {
-  await db.transaction('rw', [db.kv, db.mesocycles, db.logs, db.lifts, db.reviews, db.runs, db.cardioCycles], async () => {
-    await Promise.all([db.mesocycles.clear(), db.logs.clear(), db.lifts.clear(), db.reviews.clear(), db.runs.clear(), db.cardioCycles.clear(), db.kv.delete('profile')]);
+  await db.transaction('rw', [db.kv, db.mesocycles, db.logs, db.lifts, db.reviews, db.runs, db.cardioCycles, db.customExercises, db.locations], async () => {
+    await Promise.all([db.mesocycles.clear(), db.logs.clear(), db.lifts.clear(), db.reviews.clear(), db.runs.clear(), db.cardioCycles.clear(),
+      db.customExercises.clear(), db.locations.clear(), db.kv.delete('profile')]);
     const draft = (await db.kv.get(DRAFT_KEY))?.value as { mesoId?: string } | undefined;
     if (draft && !s.mesocycles.some((m) => m.id === draft.mesoId && m.status === 'active')) await db.kv.delete(DRAFT_KEY);
     if (s.profile) await db.kv.put({ key: 'profile', value: s.profile });
@@ -158,7 +167,10 @@ export async function writeSnapshot(db: LiftCycleDB, s: Snapshot): Promise<void>
     await db.reviews.bulkPut(s.reviews);
     await db.runs.bulkPut(s.runs ?? []);
     await db.cardioCycles.bulkPut(s.cardioCycles ?? []);
+    await db.customExercises.bulkPut(s.customExercises ?? []);
+    await db.locations.bulkPut(s.locations ?? []);
   });
+  setCustomExercises(s.customExercises ?? []);
   notifyPlanChanged(); // clear() fires no table hooks, so say so once the replace has committed
 }
 

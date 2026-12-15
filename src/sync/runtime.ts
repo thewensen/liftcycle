@@ -13,7 +13,7 @@ import { createSupabaseTransport } from './supabaseTransport';
 import { diffLocal } from './tracker';
 import { browserLocks, guardedSync, LOCK_NAME } from './guard';
 
-const TABLES = ['mesocycles', 'logs', 'lifts', 'reviews', 'runs', 'cardioCycles'] as const;
+const TABLES = ['mesocycles', 'logs', 'lifts', 'reviews', 'runs', 'cardioCycles', 'customExercises', 'locations'] as const;
 const SYNCED_KV = new Set(['profile', SETTINGS_KEY]);
 
 /** Forget the sync state on this device. Local data is kept. */

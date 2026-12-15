@@ -275,7 +275,7 @@ describe('multi-device merge', () => {
 });
 
 describe('schema v2', () => {
-  it('SCHEMA_VERSION is 6', () => expect(SCHEMA_VERSION).toBe(6));
+  it('SCHEMA_VERSION is 7', () => expect(SCHEMA_VERSION).toBe(7));
 
   it('a v2 backup parses, imports and round-trips with its equipment and light day', async () => {
     expect(JSON.parse(backupV2).schemaVersion).toBe(2);
@@ -383,7 +383,7 @@ describe('schema v2', () => {
   it('a v4 backup (plate inventory, pair counts, bar weights) parses, imports and round-trips', async () => {
     expect(JSON.parse(backupV4).schemaVersion).toBe(4);
     const file = parseBackup(backupV4);
-    expect(file).toEqual({ ...JSON.parse(backupV4), schemaVersion: 6, runs: [], cardioCycles: [] }); // v4 -> v6 only adds empty run and cardio cycle lists (no runs: no Couch-to-5K cycle)
+    expect(file).toEqual({ ...JSON.parse(backupV4), schemaVersion: SCHEMA_VERSION, runs: [], cardioCycles: [], customExercises: [], locations: [] }); // v4 -> v7 only adds empty lists (no runs: no Couch-to-5K cycle)
     const eq = file.profile!.equipment!;
     expect(eq.plates[0]).toEqual({ kg: 20, pairs: 1 });
     expect(eq.bars.ez).toBe(7.5);

@@ -13,6 +13,7 @@ import { goalBlend } from './copy';
 import { PlanCheck } from './PlanCheck';
 import { SESSION_LENGTHS } from '../engine';
 import { CardioPlanSettings } from './runs/CardioPlanSettings';
+import { PlanTypeCard } from './custom/PlanTypeCard';
 
 const GOAL_CHOICES: [string, Goals][] = [
   ['Build muscle', { hyp: 1, str: 0, fit: 0, fat: 0 }], ['Get strong', { hyp: 0, str: 1, fit: 0, fat: 0 }], ['Balanced', { hyp: 0.6, str: 0.4, fit: 0, fat: 0 }],
@@ -82,6 +83,7 @@ export function PlanSettings({ settings, onChanged, onReview, onBack }: { settin
       {stale && <StalePlanNotice onRebuild={() => setRebuild(true)} />}
 
       <p className="eyebrow group-title">Lifting</p>
+      <div style={{ marginBottom: 12 }}><PlanTypeCard onChanged={onChanged} /></div>
       <Card className="stack">
         <h3>Goals</h3>
         <p className="muted">Now: {goalBlend(profile.goals)}</p>

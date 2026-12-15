@@ -65,7 +65,7 @@ describe('Dexie v5 -> v6: Couch-to-5K moves into the fixed-id cardio cycle', () 
 
     const db = new LiftCycleDB(name);
     const snap = await readSnapshot(db);
-    expect(db.verno).toBe(6);
+    expect(db.verno).toBe(SCHEMA_VERSION);
     // Nothing resets: same next run, same schedule.
     expect(await nextRun(db)).toEqual(before);
     expect(await getRunPlan(db)).toEqual(normaliseRunPlan(v5.profile.runPlan));
@@ -147,7 +147,7 @@ describe('older backups import into v6', () => {
 
   it('the v6 fixture parses unchanged: walks, rides, the cycle and its cursor', async () => {
     const file = parseBackup(backupV6);
-    expect(file).toEqual(JSON.parse(backupV6));
+    expect(file).toEqual({ ...JSON.parse(backupV6), schemaVersion: SCHEMA_VERSION, customExercises: [], locations: [] }); // v6 -> v7 only adds empty lists
     const db = freshDb();
     await writeSnapshot(db, file);
     expect(await nextRun(db)).toEqual(prog(1, 3)); // the cursor on the cycle
@@ -177,7 +177,7 @@ describe('cardio in backups and merges', () => {
     const snap = await readSnapshot(db);
     expect(snap.cardioCycles).toHaveLength(1);
     const file = parseBackup(JSON.stringify(toBackup(snap, '2026-12-06T00:00:00.000Z')));
-    expect(file.schemaVersion).toBe(6);
+    expect(file.schemaVersion).toBe(SCHEMA_VERSION);
     const db2 = freshDb();
     await writeSnapshot(db2, file);
     const back = await readSnapshot(db2);

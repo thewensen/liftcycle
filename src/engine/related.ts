@@ -10,9 +10,9 @@
 // discounted (70-80% of the predicted working load), the first sessions stay RIR-led, and the user
 // can set their own starting weight.
 import { estimate1RM, pctOf1RM } from './e1rm';
-import { getExercise, hasExercise } from './exercises';
+import { getExercise, hasExercise, isCustomId } from './exercises';
 import { isLoadable, snapLoad } from './equipment';
-import type { EquipmentProfile, KnownLift, LiftSeed, LiftState, SeedConfidence } from './types';
+import type { EquipmentProfile, KnownLift, LiftSeed, LiftState, Pattern, SeedConfidence } from './types';
 
 /** Lift families. Every related exercise is expressed as a fraction of one of these. */
 export type Anchor = 'squat' | 'deadlift' | 'bench' | 'ohp' | 'row' | 'pulldown';
@@ -190,7 +190,24 @@ export const SEED_DISCOUNT = { sameFamilyMedium: 0.8, sameFamilyLow: 0.75, other
 
 /** Relation of an exercise (from the table; unknown ids or unloadable targets: null). */
 export function relationFor(id: string): Relation | null {
-  return hasExercise(id) ? RELATIONS[id] ?? null : null;
+  if (!hasExercise(id)) return null;
+  if (isCustomId(id)) return customRelation(id);
+  return RELATIONS[id] ?? null;
+}
+
+/**
+ * A custom exercise has no table entry: a conservative low-confidence relation from its pattern and load type
+ * (compounds only; isolation, bodyweight and band ones start light or from "Set my starting weight").
+ */
+const CUSTOM_RELATION: Partial<Record<Pattern, [Anchor, number]>> = {
+  squat: ['squat', 0.6], hinge: ['deadlift', 0.5], lunge: ['squat', 0.35], h_push: ['bench', 0.6], v_push: ['ohp', 0.6], h_pull: ['row', 0.6], v_pull: ['pulldown', 0.7],
+};
+function customRelation(id: string): Relation | null {
+  const ex = getExercise(id);
+  const base = CUSTOM_RELATION[ex.pattern];
+  if (!base) return null;
+  const per = ex.loadType === 'dumbbell' || ex.loadType === 'kettlebell' ? 0.45 : ex.loadType === 'barbell' || ex.loadType === 'stack' ? 1 : 0;
+  return per ? r(base[0], Math.round(base[1] * per * 100) / 100) : null;
 }
 
 const BW_SOURCES = ['pull_up', 'chin_up'];

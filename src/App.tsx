@@ -7,7 +7,7 @@ import { getProfile, getRunDraft, getSettings } from './data/app';
 import type { RunDraft } from './data/app';
 import { DEFAULT_SETTINGS, DRAFT_KEY, getMeta } from './data/db';
 import type { Settings as AppSettings } from './data/db';
-import { db } from './data/instance';
+import { customReady, db } from './data/instance';
 import { ToastProvider } from './ui/components';
 import { A2hsPrompt } from './ui/a2hs/A2hsPrompt';
 import { Onboarding } from './ui/onboarding/Onboarding';
@@ -63,6 +63,7 @@ export function App() {
   const [onboarded, setOnboarded] = useState(0);
 
   const refresh = useCallback(async () => {
+    await customReady;
     const [profile, s, d, run] = await Promise.all([getProfile(db), getSettings(db), getMeta<Draft>(db, DRAFT_KEY), getRunDraft(db)]);
     setSettings(s);
     applyTheme(s.theme);

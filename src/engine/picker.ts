@@ -1,4 +1,4 @@
-import { EXERCISES } from './exercises';
+import { customExerciseIds, EXERCISES, getExercise } from './exercises';
 import type { Equipment, Exercise, MuscleGroup, Pattern } from './types';
 
 export interface LibraryFilter {
@@ -14,10 +14,10 @@ export interface LibraryFilter {
   exclude?: string[];
 }
 
-/** Library exercises matching every filter set, in library order. Pure; the swap sheet's "Choose any exercise" list. */
+/** Library exercises (then the user's own, not archived) matching every filter set, in library order. The swap sheet's "Choose any exercise" list. */
 export function searchLibrary(f: LibraryFilter = {}): Exercise[] {
   const words = (f.query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
-  return EXERCISES.filter((e) => {
+  return [...EXERCISES, ...customExerciseIds().map(getExercise)].filter((e) => {
     if (f.exclude?.includes(e.id)) return false;
     if (f.muscle && !e.muscles.some((m) => m.group === f.muscle)) return false;
     if (f.pattern && e.pattern !== f.pattern) return false;

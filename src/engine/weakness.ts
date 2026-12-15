@@ -1,5 +1,5 @@
 import { blendParams, weaknessWeight } from './goals';
-import { ALL_GROUPS, getExercise, PAIRS } from './exercises';
+import { ALL_GROUPS, getExercise, hasExercise, PAIRS } from './exercises';
 import { isStalled } from './progression';
 import type { Goals, LiftState, LoggedSession, Mesocycle, MuscleGroup, Weakness, WeaknessType } from './types';
 
@@ -119,6 +119,7 @@ export function detectWeaknesses(input: DetectInput): Weakness[] {
 
   // Stalls
   for (const s of liftStates) {
+    if (!hasExercise(s.exerciseId)) continue; // a custom exercise whose record has not arrived yet
     const ex = getExercise(s.exerciseId);
     const scheme = ex.main ? (s.track === 'novice' ? 'lp' : 'dup') : 'dp';
     if (isStalled(s, scheme)) {
