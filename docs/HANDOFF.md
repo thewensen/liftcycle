@@ -10,7 +10,7 @@ Accounts and cloud sync (Supabase, migrations 0001–0002 run; 0003 needed for c
 
 ## Open items
 - Supabase accounts: plan written, paused by the user. Open decisions: new Sydney project vs reuse FitRPG's; sign-in methods; free vs Pro; what to sync; analytics (the plan's JSON `records` table needs a flattened analytics layer).
-- Cardio follow-ups: drag-to-move, apply recovery-week alignment, Endurance share in the goal mix, couch-to-5K weeks 5–8 unverified.
+- Cardio follow-ups: drag-to-move, apply recovery-week alignment, Endurance share in the goal mix.
 - Known edge cases: older backup resets run schedule; no test for a hard session moved onto a heavy-legs day; trims count already-logged sessions.
 
 ## Working agreement
