@@ -8,7 +8,7 @@ import { BackupError, mergeSnapshots, parseBackup, replayLiftStates, runsToCsv, 
 import type { Snapshot } from './backup';
 import {
   clearRunDraft, completeSession, deleteRun, draftReview, getActiveMeso, getAllLogs, getLogs, getRunDraft, listRuns, nextPlannedSession, nextRun, onboard,
-  prescribeSession, restoreRun, saveRun, setRunDraft, weeklySetsByMuscle,
+  prescribeSession, restoreRun, saveRun, saveRunPlan, setRunDraft, weeklySetsByMuscle,
 } from './app';
 import { USER_WEEK1 } from '../engine';
 import type { RunLog } from '../engine';
@@ -147,6 +147,36 @@ describe('runs in backups', () => {
     expect(mergeSnapshots(result, incoming).summary.added).toBe(0);
     // A file or caller without runs leaves the local runs alone.
     expect(mergeSnapshots(local, empty).result.runs).toEqual(local.runs);
+  });
+
+  it('merging an older backup with a newer profile keeps the run schedule', async () => {
+    for (const raw of [backupV4, backupV5]) {
+      const db = await lifter();
+      const plan = { runsPerWeek: 2, runDays: [2, 4], liftDays: [1, 3, 5], pins: [{ slot: 1, weekday: 2 }] };
+      await saveRunPlan(db, plan, day(1));
+      const local = await readSnapshot(db);
+      const file = parseBackup(raw);
+      // The fixture's profile is newer, so it wins the merge, but it predates the run schedule.
+      expect(file.profile!.updatedAt > local.profile!.updatedAt).toBe(true);
+      expect(file.profile!.runPlan).toBeUndefined();
+      const { result } = mergeSnapshots(local, file);
+      expect(result.profile!.disclaimerAcceptedAt).toBe(file.profile!.disclaimerAcceptedAt);
+      expect(result.profile!.runPlan).toEqual(plan);
+      await writeSnapshot(db, result);
+      expect((await readSnapshot(db)).profile!.runPlan).toEqual(plan);
+      // Either side can be the older one (a sync from an older device): same result, and merging again changes nothing.
+      expect(mergeSnapshots({ ...file, runs: [] }, local).result.profile!.runPlan).toEqual(plan);
+      expect(mergeSnapshots(result, file).result.profile).toEqual(result.profile);
+    }
+  });
+
+  it('a newer profile that has its own run schedule still wins it', () => {
+    const empty: Snapshot = { profile: null, mesocycles: [], logs: [], lifts: [], reviews: [] };
+    const base = JSON.parse(backupV5).profile;
+    const older = { ...base, updatedAt: day(1), runPlan: { runsPerWeek: 2, runDays: [2, 4], liftDays: [1, 3, 5] } };
+    const newer = { ...base, updatedAt: day(2), runPlan: { runsPerWeek: 3, runDays: [], liftDays: [] } };
+    expect(mergeSnapshots({ ...empty, profile: older }, { ...empty, profile: newer }).result.profile!.runPlan).toEqual(newer.runPlan);
+    expect(mergeSnapshots({ ...empty, profile: newer }, { ...empty, profile: older }).result.profile!.runPlan).toEqual(newer.runPlan);
   });
 
   it('rejects damaged run records', () => {
