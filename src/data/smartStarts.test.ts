@@ -8,7 +8,7 @@ import {
   applyRebuild, completeSession, deleteLog, getActiveMeso, getLogs, getProfile, liftStatesFor, nextPlannedSession, onboard, prescribeCycle,
   prescribeExercise, prescribeSession, prescribeSwap, previewRebuild, restoreLog, setStartingWeight,
 } from './app';
-import { DEFAULT_EQUIPMENT, getExercise, loadJumpCap, plateBreakdown, swapPlanned } from '../engine';
+import { DEFAULT_EQUIPMENT, getExercise, plateBreakdown, swapPlanned } from '../engine';
 import type { EquipmentProfile, LiftState, Mesocycle, PlannedExercise, Prescription } from '../engine';
 
 let n = 0;
@@ -112,11 +112,11 @@ describe('estimate from related lifts (app)', () => {
       await completeSession(db, { id: `c-${k}`, meso, session: s, prescriptions: rx, sets, now: day(1 + 2 * k) });
     }
     expect(loads.length).toBeGreaterThan(2);
-    for (let i = 1; i < loads.length; i++) expect(loads[i]).toBeLessThanOrEqual(loads[i - 1] * 1.5 + 1e-9);
-    expect(loads[1]).toBeGreaterThan(loads[0] * (1 + loadJumpCap(false))); // faster than the strict per-session cap
+    for (let i = 1; i < loads.length; i++) expect(loads[i]).toBeLessThanOrEqual(loads[i - 1] * 2 + 1e-9);
+    expect(loads[1]).toBeGreaterThan(loads[0] * 1.05); // no per-session % cap: easy sets lead
   });
 
-  it('"Set my starting weight": seeds the lift from the user\'s set, flagged, strictly capped, only before any history', async () => {
+  it('"Set my starting weight": seeds the lift from the user\'s set, flagged, only before any history', async () => {
     const db = await lifter();
     const meso = (await getActiveMeso(db))!;
     const pe = plannedOf(meso, 'row');
@@ -127,7 +127,7 @@ describe('estimate from related lifts (app)', () => {
     expect(row.e1rm).toBeCloseTo(60 * (1 + 8 / 30), 6);
     const mine = await prescribeExercise(db, pe, { now: day(1) });
     expect(mine.load).toBeGreaterThan(estimated.load);
-    expect(mine.load).toBeLessThanOrEqual(60 * (1 + loadJumpCap(false)) + 1e-9);
+    expect(mine.load).toBeLessThanOrEqual(60 * (1 + 8 / 30));
     expect(mine.reasons).toContain('Starting weight you set: 60 kg x 8');
     expect(mine.reasons.some((r) => r.startsWith('Estimated from'))).toBe(false);
     // Bad input and bodyweight exercises are refused.
@@ -164,15 +164,14 @@ describe('estimate from related lifts (app)', () => {
     expect((await db.lifts.get('row'))!.origin!.baseline).toBeNull();
     // A normal value is accepted straight away (another lift).
     expect((await setStartingWeight(db, 'db_row', { load: 20, reps: 10 }, day(1))).ok).toBe(true);
-    // Confirmed: saved as a baseline, and the strict cap applies from there.
+    // Confirmed: saved as a baseline, and the load starts from it.
     expect((await setStartingWeight(db, 'row', { load: high, reps: 8 }, day(1), { confirmed: true })).ok).toBe(true);
     const rx = await prescribeExercise(db, pe, { now: day(1) });
-    expect(rx.load).toBeLessThanOrEqual(high * (1 + loadJumpCap(false)) + 1e-9);
-    // After a session the next jump is still within the strict cap (it has a baseline now).
+    expect(rx.load).toBeLessThanOrEqual(high * (1 + 8 / 30));
+    // After a session the next load is earned from the sets: finite and on the kit.
     await train(db, 1, 4, (p) => (p.exerciseId === 'row' ? p.targetRir + 2 : p.targetRir));
-    const row = (await db.lifts.get('row'))!;
     const next = await prescribeExercise(db, pe, { now: day(20) });
-    expect(next.load).toBeLessThanOrEqual(row.workingLoad * (1 + loadJumpCap(false)) + 1e-9);
+    expect(Number.isFinite(next.load) && next.load > 0).toBe(true);
   });
 
   it('Rebuild plan uses the same estimates for the same exercises', async () => {

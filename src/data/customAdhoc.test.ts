@@ -64,12 +64,11 @@ const template = (): CustomTemplate => ({
 afterEach(() => setCustomExercises([]));
 
 describe('custom plan (data layer)', () => {
-  it('blocks saving while a safety cap is broken, then starts from this week keeping logs and lift states', async () => {
+  it('blocks saving while the heavy-hinge rule is broken, then starts from this week keeping logs and lift states', async () => {
     const db = await setup();
     const done = await logNext(db, 0);
     const bad = template();
-    bad.days[0].exercises[0] = auto('bench', { sets: 6 });
-    bad.days[0].exercises.push(auto('incline_db', { sets: 6 }), auto('cable_fly', { sets: 6 }));
+    bad.days[1].exercises.push(auto('deadlift', { repMin: 10, repMax: 12 })); // heavy hinge for 12 reps: the safety rule
     const refused = await applyCustomPlan(db, bad, 'now', day(1));
     expect(refused.ok).toBe(false);
     expect((await getActiveMeso(db))!.authoring).toBeUndefined();
@@ -154,9 +153,9 @@ describe('custom plan safety (data layer)', () => {
     let draft = (await draftReview(db, { now: day(40), nextId: 'm2' }))!;
     expect(draft.next.authoring).toBeUndefined();
     expect(draft.notice).toBeTruthy();
-    // well formed but breaks a safety rule (three heavy lifts on a day)
+    // well formed but breaks a safety rule (a heavy hinge for 12 reps)
     const heavy = template();
-    heavy.days[1].exercises = [auto('squat'), auto('deadlift'), auto('front_squat'), auto('leg_curl')];
+    heavy.days[1].exercises = [auto('squat'), auto('deadlift', { repMin: 10, repMax: 12 }), auto('leg_curl')];
     await pending(db, heavy);
     draft = (await draftReview(db, { now: day(40), nextId: 'm2' }))!;
     expect(draft.next.authoring).toBeUndefined();

@@ -16,7 +16,7 @@ import {
   getSettings, impossibleInActive, nextPlannedSession, pickSession, weekChoices, onboard, prescribeSession, prescribeSwap, saveSettings, swapForCycle,
   updateEquipment,
 } from './app';
-import { ALL_GROUPS, takesSmallestStep, blendParams, canDo, DEFAULT_EQUIPMENT, isMachine, MACHINES, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, HARD_CAP_FACTOR, HOME_DEFAULT, initLiftState, LEGACY_DEFAULT_EQUIPMENT, MAX_SETS, plateBreakdown, plateInventory, plateStock, barWeightFor, normaliseGoals, PRIORITY_BONUS, substitute, weeklySets, weekVolume } from '../engine';
+import { ALL_GROUPS, blendParams, canDo, DEFAULT_EQUIPMENT, isMachine, MACHINES, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, HARD_CAP_FACTOR, HOME_DEFAULT, initLiftState, LEGACY_DEFAULT_EQUIPMENT, MAX_SETS, plateBreakdown, plateInventory, plateStock, barWeightFor, normaliseGoals, PRIORITY_BONUS, substitute, weeklySets, weekVolume } from '../engine';
 import type { EquipmentProfile, LoggedSession, LoggedSet, MuscleGroup } from '../engine';
 
 let n = 0;
@@ -1483,10 +1483,10 @@ describe('small accessories catching up: replay, merge and backups', () => {
     for (const l of [...snap.logs].sort((a, b) => (a.date < b.date ? -1 : 1))) {
       for (const s of l.sets) if (!s.warmup) logged.set(s.exerciseId, [...(logged.get(s.exerciseId) ?? []).filter((x) => x !== s.load), s.load]);
     }
-    // Some small accessory rose by more than the 5% cap between two sessions (and within 1.5x).
+    // Easy sets move loads by more than the old 5% cap (no % cap: the user's reps and RIR lead).
     const jumps = [...logged].flatMap(([id, loads]) => loads.slice(1).map((l, k) => ({ id, ratio: l / loads[k] })));
-    expect(jumps.some((j) => j.ratio > 1.05 + 1e-9 && takesSmallestStep(getExercise(j.id)))).toBe(true);
-    expect(jumps.every((j) => j.ratio <= 1.5 + 1e-9)).toBe(true);
+    expect(jumps.some((j) => j.ratio > 1.05 + 1e-9)).toBe(true);
+    expect(jumps.every((j) => Number.isFinite(j.ratio) && j.ratio > 0)).toBe(true);
     // Replay equals live.
     expect(strip(replayLiftStates(snap.lifts, snap.logs, snap.mesocycles, snap.profile))).toEqual(strip(snap.lifts));
     // Merge with a device that has fewer logs: replay reaches the same states, both ways.
@@ -1500,13 +1500,14 @@ describe('small accessories catching up: replay, merge and backups', () => {
     expect(sortLifts((await readSnapshot(db2)).lifts)).toEqual(sortLifts(snap.lifts));
   });
 
-  it('main lifts with a baseline never jump past the cap with easy sets', async () => {
+  it('main lifts with easy sets rise from the sets, never past the outlier guard', async () => {
     const db = await setup(24);
     await trainEasy(db, 6);
     const snap = await readSnapshot(db);
     for (const id of ['squat', 'bench']) {
       const loads = snap.logs.sort((a, b) => (a.date < b.date ? -1 : 1)).flatMap((l) => l.sets.filter((s) => s.exerciseId === id && !s.warmup).slice(0, 1).map((s) => s.load));
-      for (let k = 1; k < loads.length; k++) expect(loads[k] / loads[k - 1], id).toBeLessThanOrEqual(1 + (id === 'squat' ? 0.075 : 0.05) + 1e-9);
+      for (let k = 1; k < loads.length; k++) expect(loads[k] / loads[k - 1], id).toBeLessThanOrEqual(1.5);
+      expect(loads.at(-1)!, id).toBeGreaterThan(loads[0]);
     }
   });
 });

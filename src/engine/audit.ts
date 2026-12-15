@@ -26,8 +26,14 @@ export const HARD_RULES: AuditRule[] = [
   'hinge-duplicate', 'time-cap', 'goal-reps', 'variation', 'near-identical', 'demanding-first',
 ];
 export const SOFT_RULES: AuditRule[] = ['volume-low', 'volume-high', 'small-muscle', 'frequency', 'time', 'coverage', 'repeat-variant', 'near-identical'];
-/** Safety caps: a swap that breaks one is blocked. The other hard rules are preferences a swap may override after a warning. */
-export const SAFETY_RULES: AuditRule[] = ['heavy-pair', 'hinge', 'session-sets', 'muscle-session-sets', 'exercise-sets'];
+/**
+ * Safety rules: a swap or custom plan that breaks one is blocked. Only the heavy-hinge rule (heavy days, 6 reps at
+ * most) is a safety rule. Set limits (session, muscle, exercise), the time cap and the heavy pair are quality
+ * rules: the generator avoids them, and a user's swap or custom plan gets a warning, not a block.
+ */
+export const SAFETY_RULES: AuditRule[] = ['hinge'];
+/** Quality limits that were safety blocks before: shown as warnings on swaps and custom plans. */
+export const QUALITY_LIMIT_RULES: AuditRule[] = ['heavy-pair', 'session-sets', 'muscle-session-sets', 'exercise-sets', 'time-cap'];
 
 /** Why a soft target is missed (filled in by `explainPlan`, which compares with other settings). */
 export type Cause = 'time' | 'equipment' | 'days' | 'split';

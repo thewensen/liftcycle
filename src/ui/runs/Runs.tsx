@@ -151,6 +151,7 @@ function NextCardioHero({ w, runs, onStart, onSetup }: { w: CardioWeek; runs: Ru
         {rx.recovery && <Badge tone="light" icon={<Feather size={14} aria-hidden />}>Recovery week</Badge>}
         {rx.taper && <Badge tone="light" icon={<Feather size={14} aria-hidden />}>Taper</Badge>}
         {rx.capped.length > 0 && <Badge tone="warn" icon={<Shield size={14} aria-hidden />}>Capped</Badge>}
+        {rx.needsConfirm && <Badge tone="warn" icon={<Shield size={14} aria-hidden />}>Long run</Badge>}
       </div>
       <p className="small mt8" data-testid="rx-target"><b>{targetText(rx)}</b></p>
       <PhaseSummary rx={rx} />
@@ -162,7 +163,11 @@ function NextCardioHero({ w, runs, onStart, onSetup }: { w: CardioWeek; runs: Ru
       {rx.rest ? (
         <div className="mt12"><Notice tone="light" title="Rest today">This week's cardio minutes are used up. Move this session to next week.</Notice></div>
       ) : (
-        <Button variant="primary" size="lg" block className="mt16" icon={<Play aria-hidden />} onClick={() => onStart(draftFromPrescription(cycle, rx, uid()))}>
+        <Button variant="primary" size="lg" block className="mt16" icon={<Play aria-hidden />} onClick={() => {
+          // Long-run advice: a continuous run well over this month's longest asks first (never trimmed).
+          if (rx.needsConfirm && !window.confirm('This run is longer than your longest this month. Start it anyway?')) return;
+          onStart(draftFromPrescription(cycle, rx, uid()));
+        }}>
           {rx.modality === 'run' ? 'Start run' : 'Start session'}
         </Button>
       )}

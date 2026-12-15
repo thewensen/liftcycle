@@ -5,116 +5,60 @@ import { getExercise } from './exercises';
 import { hasOwnData, seedConfidenceReason, seedLoad, seedReason } from './related';
 import type { EquipmentProfile, Exercise, LiftSeed, LiftState, LoggedSet, Outcome, PlannedExercise, Prescription, Track } from './types';
 
-/** Hard cap on engine-prescribed load increase per session (plan 2.5). */
-export function loadJumpCap(lower: boolean): number {
-  return lower ? 0.075 : 0.05;
-}
+/**
+ * Outlier guard (G2, data hygiene, not a strength limit): a session whose e1RM is more than this factor
+ * of the lift's current e1RM, or a load over `OUTLIER_LOAD_FACTOR` x the plan, does not move the lift
+ * until a second session confirms it.
+ */
+export const OUTLIER_E1RM_FACTOR = 1.5;
+export const OUTLIER_LOAD_FACTOR = 2;
+/** A second session within this fraction of the pending estimate confirms it. */
+const OUTLIER_CONFIRM_TOLERANCE = 0.1;
 
-/** While calibrating, e1RM may grow at most this factor per session (guards fat-fingered loads). */
-export const CALIBRATION_E1RM_GROWTH = 1.5;
-/** While calibrating, prescribed load may be at most this factor of the last working load. */
-export const CALIBRATION_LOAD_CAP = 1.5;
-
-/** Reps that may be added on top of the target while the next load jump is too big. */
-export const MAX_EXTRA_REPS = 5;
+/** Reps above the range after which the "outgrown" advice shows (advice only, never a ceiling). */
+export const OUTGROWN_ADVICE_REPS = 5;
 
 const EPS = 1e-6;
 
-/**
- * Next load after a successful session, or null when the lifter should add reps instead.
- * STRICT safety rule (user decision, PR #2): the jump never exceeds the per-session load cap
- * (+5% upper / +7.5% lower), not even for the scheme's nominal step. When the smallest jump the
- * equipment offers is bigger than the cap, the load holds and reps go up instead.
- */
-export function progressedLoad(ex: Exercise, eq: EquipmentProfile, load: number, nominal: number): number | null {
-  if (!isLoadable(ex)) return null;
-  const allowed = load * loadJumpCap(ex.lower);
-  const near = snapLoad(ex, eq, load + nominal, 'round');
-  if (near > load + EPS && near - load <= allowed + EPS) return near;
-  const up = nextLoad(ex, eq, load, 1);
-  if (up > load + EPS && up - load <= allowed + EPS) return up;
-  return null;
+/** Epley capacity of a set: the e1RM it implies counting the reps left (missing RIR counts as the target). */
+function setCapacity(s: LoggedSet, targetRir: number): number {
+  return s.load * (1 + (s.reps + Math.max(0, s.rir ?? targetRir)) / 30);
+}
+
+/** Reps Epley predicts at `load` with `rir` left, from a capacity (e1RM). */
+export function predictedReps(capacity: number, load: number, rir: number): number {
+  if (!(load > 0)) return Infinity;
+  return Math.floor(30 * (capacity / load - 1) + EPS) - rir;
 }
 
 /**
- * Small single-joint accessories on dumbbells or a cable/machine stack (curls, raises, flyes,
- * extensions, pushdowns, face pulls, leg curls/extensions, calf raises). Once the hold-and-add-reps
- * path has maxed out, these may take the smallest available step even past the % cap (user decision).
- * Barbell lifts, main lifts and compound patterns (squat, hinge, presses, rows, pulls, lunges) never do.
+ * Performance-led step (evidence: ACSM 2009 double progression; RIR autoregulation, Helms 2018): after
+ * every set made the top of the range at or above the target RIR, the heaviest load the equipment offers
+ * that the most conservative set predicts for the bottom of the range at the target RIR. At least one
+ * equipment step; null when even the smallest step predicts fewer reps than the bottom (hold, add reps).
+ * No % cap: the user's own reps and RIR are the evidence.
  */
-export function takesSmallestStep(ex: Exercise): boolean {
-  return !ex.main && ex.pattern === 'isolation' && (ex.loadType === 'dumbbell' || ex.loadType === 'stack');
-}
-
-/** Largest jump the accessory exception may take: max(25% of the current load, 2.5 kg). */
-export function accessoryStepLimit(load: number): number {
-  return Math.max(0.25 * load, 2.5);
-}
-
-/**
- * The load a small accessory steps up to once its extra reps are used up, or null when it must hold:
- * not a small accessory, nothing heavier available, or the smallest step is over the accessory limit.
- */
-export function accessoryStep(ex: Exercise, eq: EquipmentProfile, load: number): number | null {
-  if (!takesSmallestStep(ex)) return null;
-  const up = nextLoad(ex, eq, load, 1);
-  return up > load + EPS && up - load <= accessoryStepLimit(load) + EPS ? up : null;
-}
-
-/** Sessions (e1RM points or logged sessions) a small accessory may catch up for, from an estimated start. */
-export const CATCH_UP_SESSIONS = 3;
-/** Sets count as easy for catching up when every one makes the top of the range with this many reps left over the target. */
-export const CATCH_UP_RIR_MARGIN = 2;
-/** Most reps left the logger can record ("4+"). */
-export const RIR_REPORT_MAX = 4;
-
-/** Reps left every set needs for a catch-up: target + 2, or "4+" when that is above what the logger records. */
-export function catchUpRir(targetRir: number): number {
-  return Math.min(targetRir + CATCH_UP_RIR_MARGIN, RIR_REPORT_MAX);
-}
-
-/** Reason on a small accessory whose load rose faster because its first sets were easy. */
-export const CATCH_UP_REASON = 'Catching up: your first sets were easy';
-
-/**
- * A small accessory that may catch up faster (user decision): `takesSmallestStep`, started from an
- * estimate (related-lift seed or the conservative default) with no baseline at all (a baseline the user
- * set, entered or imported keeps the strict rules), and still calibrating: fewer than 3 e1RM points and
- * fewer than 3 logged sessions (high-rep easy sets give no e1RM, so logged sessions end it too).
- * Older states without an origin stay strict.
- */
-export function canCatchUp(state: LiftState): boolean {
-  const ex = getExercise(state.exerciseId);
-  return takesSmallestStep(ex) && !!state.origin && !state.origin.baseline
-    && state.e1rmHistory.length < CATCH_UP_SESSIONS && state.outcomes.length < CATCH_UP_SESSIONS;
-}
-
-/** Most a catch-up may raise the load in one session: the calibration limit (1.5x) and the accessory step limit. */
-export function catchUpLimit(load: number): number {
-  return Math.min(load * CALIBRATION_LOAD_CAP, load + accessoryStepLimit(load));
-}
-
-/**
- * Load a small accessory catches up to after easy sets (every set at the top of the range with at least
- * `catchUpRir` reps left reported), or null to use the normal rules. The target is the load for the bottom
- * of the range at the target RIR, from the most conservative set (Epley on reps + reps left), floored to a
- * load the equipment offers, and at least the smallest available step; never over `catchUpLimit`. Null
- * when nothing heavier fits the limit.
- */
-export function catchUpLoad(ex: Exercise, eq: EquipmentProfile, load: number, work: LoggedSet[], bottom: number, rir: number): number | null {
-  if (!isLoadable(ex) || load <= 0 || !work.length) return null;
-  const capacity = Math.min(...work.map((s) => s.load * (1 + (s.reps + Math.max(0, s.rir ?? 0)) / 30)));
-  const limit = catchUpLimit(load);
-  const want = Math.min(limit, capacity * pctOf1RM(bottom, rir));
-  if (!Number.isFinite(want)) return null;
-  let up = snapLoad(ex, eq, want, 'floor');
-  // Clearly easy sets earn at least the smallest available step (as the accessory exception does once reps max out).
+export function performanceLoad(ex: Exercise, eq: EquipmentProfile, load: number, work: LoggedSet[], bottom: number, rir: number): number | null {
+  if (!isLoadable(ex) || !(load > 0) || !work.length) return null;
+  const capacity = Math.min(...work.map((s) => setCapacity(s, rir)));
+  if (!Number.isFinite(capacity) || capacity <= 0) return null;
+  let up = snapLoad(ex, eq, capacity * pctOf1RM(bottom, rir), 'floor');
   if (up <= load + EPS) up = nextLoad(ex, eq, load, 1);
-  return up > load + EPS && up <= limit + EPS ? up : null;
+  if (!(up > load + EPS)) return null;
+  // Epley to the nearest rep: a step that predicts 9.95 reps for a bottom of 10 is the classic double-progression step.
+  return 30 * (capacity / up - 1) - rir >= bottom - 0.5 ? up : null;
 }
 
-/** Reason (and UI hint trigger) when a lift is held at the cap with its reps maxed out. */
-export const OUTGROWN_REASON = 'Held: reps maxed and the next jump is over the safety cap';
+/** Novice linear step for lp: the classic novice jump (5 kg lower / 2.5 kg upper, halved after a reset), snapped to the kit. */
+export function noviceLoad(ex: Exercise, eq: EquipmentProfile, load: number, resets: number): number | null {
+  if (!isLoadable(ex)) return null;
+  let up = snapLoad(ex, eq, load + noviceStep(ex.lower, resets), 'round');
+  if (up <= load + EPS) up = nextLoad(ex, eq, load, 1);
+  return up > load + EPS ? up : null;
+}
+
+/** Reason (and UI hint trigger) when a lift has added many reps because the next equipment step is too big. */
+export const OUTGROWN_REASON = 'Held: reps well past the range and the next weight is too big a jump';
 
 /** Reason on an e1RM-driven lift that starts from an estimate (its first sessions are RIR-led). */
 export const SEED_CALIBRATION_REASON = 'Calibration: estimated start; enter honest RIR so the app can learn your level';
@@ -124,7 +68,7 @@ export function repsFirstReason(ex: Exercise, eq: EquipmentProfile, load: number
   if (!isLoadable(ex)) return 'No added weight on this exercise: progress by adding reps.';
   const j = smallestJump(ex, eq, load);
   if (j === null) return 'This is the heaviest weight your equipment allows: adding reps.';
-  return `Your smallest jump is ${Number(j.toFixed(2))} kg; adding reps first.`;
+  return `Next weight (${Number((load + j).toFixed(2))} kg) is too big a jump for your reps yet: adding reps first.`;
 }
 
 /** Novice LP step in kg. Halves after the first reset. */
@@ -254,35 +198,13 @@ export function prescribe(
   let rir = plan.targetRir;
   let load: number;
   let byE1rm = false;
-  const extra = Math.min(MAX_EXTRA_REPS, state.extraReps ?? 0);
+  const extra = Math.max(0, state.extraReps ?? 0);
   const basis = state.planE1rm ?? state.e1rm;
 
   if ((plan.scheme === 'dup' || plan.scheme === 'block') && state.e1rm !== null && basis !== null) {
     byE1rm = true;
+    // The load the estimate predicts for the bottom of the range at the target RIR (no % cap).
     load = snapLoad(ex, eq, basis * pctOf1RM(repMin, rir));
-    const working = snapLoad(ex, eq, state.workingLoad, 'floor');
-    const cap = snapLoad(ex, eq, working * (1 + loadJumpCap(ex.lower)), 'floor');
-    const calCap = snapLoad(ex, eq, working * CALIBRATION_LOAD_CAP, 'floor');
-    // Strict cap applies while calibrating too, unless the lift has no baseline at all: then the first
-    // estimates come only from the user's own logged sets and the looser calibration limit is used.
-    const strict = !isCalibrating(state) || hasBaseline(state);
-    if (strict && load > cap) {
-      load = cap;
-      reasons.push('Capped: max load jump per session');
-      if (cap <= working + EPS && isLoadable(ex)) {
-        // The smallest jump is bigger than the cap: hold the load and earn it with reps (up to the range top).
-        const repsAtLoad = Math.floor(30 * (state.e1rm / working - 1) - rir + EPS);
-        const r = Math.min(repMax, repsAtLoad);
-        if (r > reps) {
-          reps = r;
-          reasons.push(repsFirstReason(ex, eq, working));
-        }
-        if (reps >= repMax) reasons.push(OUTGROWN_REASON);
-      }
-    } else if (!strict && load > calCap) {
-      load = calCap;
-      reasons.push('Capped: calibration load sanity limit');
-    }
     reasons.push(`From e1RM ${basis.toFixed(1)} kg: ${repMin} reps @ RIR ${rir}`);
     reasons.push(`Double progression: reach ${repMax} reps on all sets, then add weight`);
   } else {
@@ -299,12 +221,9 @@ export function prescribe(
     else reasons.push('Calibration: start light; enter honest RIR so the app can learn your level');
     if (seed) reasons.push(seedReason(seed), seedConfidenceReason(seed));
     if (extra > 0) reasons.push(repsFirstReason(ex, eq, load));
-    // Outgrown hint for every lift that will hold: strictly capped lifts, and small accessories whose
-    // smallest step is over the accessory limit (they need smaller dumbbells or plates).
-    if (extra >= MAX_EXTRA_REPS && isLoadable(ex) && accessoryStep(ex, eq, load) === null) reasons.push(OUTGROWN_REASON);
+    // Advice only: many reps past the range means the next equipment step is a big jump for this lift.
+    if (extra >= OUTGROWN_ADVICE_REPS && isLoadable(ex)) reasons.push(OUTGROWN_REASON);
   }
-
-  if (state.catchUp && !state.painFlag && !opts.deload) reasons.push(CATCH_UP_REASON);
 
   if (state.origin?.userSet && state.origin.baseline && state.outcomes.length === 0) {
     const b = state.origin.baseline;
@@ -365,7 +284,7 @@ export function autoregulate(
   }
   if (done.rir !== undefined && done.rir > target.targetRir + 2 && isLoadable(ex)) {
     const up = snapLoad(ex, eq, target.load * 1.025);
-    if (up > target.load + EPS && up <= target.load * (1 + loadJumpCap(ex.lower)) + EPS) {
+    if (up > target.load + EPS) {
       return { load: up, message: 'Easier than planned: you can add a little weight to the remaining sets', kind: 'offer_up' };
     }
   }
@@ -374,22 +293,26 @@ export function autoregulate(
 
 export type OverrideStatus = 'ok' | 'confirm' | 'blocked';
 
-/** Plan 2.5 override policy for a user-entered load. */
+/** Typo guard on a user-entered load: confirm above +20% or below -30% of the plan. */
+export const OVERRIDE_CONFIRM_UP = 0.2;
+export const OVERRIDE_CONFIRM_DOWN = 0.3;
+
+/**
+ * Override policy for a user-entered load. Never blocks a heavier load except on a pain-flagged lift;
+ * a large deviation asks for a confirm (catches typos). `ctx.novice`/`weeksInApp` are kept for callers.
+ */
 export function checkOverride(
   prescribed: number,
   entered: number,
-  ctx: { novice: boolean; weeksInApp: number; painFlag: boolean },
+  ctx: { novice?: boolean; weeksInApp?: number; painFlag: boolean },
 ): { status: OverrideStatus; pct: number; message: string | null } {
   if (prescribed <= 0) return { status: 'ok', pct: 0, message: null };
   const pct = (entered - prescribed) / prescribed;
   if (ctx.painFlag && entered > prescribed) {
     return { status: 'blocked', pct, message: 'This exercise is pain-flagged. Clear the flag before going heavier.' };
   }
-  if (pct > 0.1 && ctx.novice && ctx.weeksInApp < 8) {
-    return { status: 'blocked', pct, message: 'In your first 8 weeks you can go at most 10% above the plan.' };
-  }
-  if (Math.abs(pct) > 0.1) {
-    return { status: 'confirm', pct, message: `This is ${Math.round(Math.abs(pct) * 100)}% ${pct > 0 ? 'above' : 'below'} your plan.` };
+  if (pct > OVERRIDE_CONFIRM_UP || pct < -OVERRIDE_CONFIRM_DOWN) {
+    return { status: 'confirm', pct, message: `This is ${Math.round(Math.abs(pct) * 100)}% ${pct > 0 ? 'above' : 'below'} your plan. Is that right?` };
   }
   return { status: 'ok', pct, message: null };
 }
@@ -418,7 +341,6 @@ export function updateLiftState(
   const work = sets.filter((s) => !s.warmup);
   const next: LiftState = { ...state, outcomes: [...state.outcomes], e1rmHistory: [...state.e1rmHistory], updatedAt: ctx.date };
   if (work.length === 0) return next; // skipped: no change
-  delete next.catchUp; // set again below only when this session's easy sets earn a catch-up
 
   const pain = work.some((s) => s.pain);
   next.painFlag = pain;
@@ -426,11 +348,27 @@ export function updateLiftState(
   // e1RM trend (all schemes, so graduation can seed it). Override sets never feed it.
   const eligible = work.filter((s) => !s.override);
   const se = eligible.length ? sessionE1RM(eligible, ctx.experienceMonths) : null;
+  // Outlier guard (G2): a session implying > 1.5x the current e1RM, or a load > 2x the plan, is held as
+  // pending until a second consistent session confirms it; meanwhile it moves nothing.
+  // Only once the lift has data of its own: from a conservative guess, a much heavier first set is the calibration.
+  const typoLoad = state.e1rm !== null && plan.load > 0 && eligible.some((s) => s.load > plan.load * OUTLIER_LOAD_FACTOR);
+  // Epley on every set (high-rep sets too, which the e1RM trend ignores), so a mistyped 40-rep set is caught.
+  const implied = eligible.length ? Math.max(...eligible.map((x) => setCapacity(x, plan.targetRir))) : null;
+  const spike = implied !== null && state.e1rm !== null && implied > state.e1rm * OUTLIER_E1RM_FACTOR;
+  if (typoLoad || spike) {
+    const confirmed = implied !== null && state.pendingE1rm !== undefined && Math.abs(implied - state.pendingE1rm) <= state.pendingE1rm * OUTLIER_CONFIRM_TOLERANCE;
+    if (!confirmed) {
+      if (implied !== null) next.pendingE1rm = implied; else delete next.pendingE1rm;
+      next.outcomes = pushOutcome(next.outcomes, 'repeat');
+      return next;
+    }
+  }
+  delete next.pendingE1rm;
   if (se !== null) {
-    // While calibrating, take the higher estimate so a lifter who started light reaches realistic
-    // loads quickly, but cap growth per session so one bad entry cannot stick.
+    // While calibrating, take the higher estimate so a lifter who started light reaches realistic loads
+    // quickly (the outlier guard above stops a single bad entry); then the smoothed trend.
     const trend = isCalibrating(state)
-      ? (state.e1rm === null ? se : Math.max(state.e1rm, Math.min(se, state.e1rm * CALIBRATION_E1RM_GROWTH)))
+      ? (state.e1rm === null ? se : Math.max(state.e1rm, se))
       : updateTrend(state.e1rm, se, ex.lower);
     next.e1rm = trend;
     next.e1rmHistory = [...next.e1rmHistory, { date: ctx.date, value: trend }].slice(-24);
@@ -460,20 +398,11 @@ export function updateLiftState(
 
   if (plan.scheme === 'lp' || plan.scheme === 'dp') {
     const lp = plan.scheme === 'lp';
-    // Small accessory from an estimated start with clearly easy sets: catch up faster (user decision),
-    // within the calibration limit and the accessory step limit. Pain and deload sessions returned above.
-    const easy = !lp && topHit && canCatchUp(state) && work.every((s) => s.rir !== undefined && s.rir >= catchUpRir(plan.targetRir));
-    const caught = easy ? catchUpLoad(ex, eq, plan.load, work, bottom, plan.targetRir) : null;
-    const normal = caught === null ? null : progressedLoad(ex, eq, plan.load, ex.increment);
-    if (caught !== null && (normal === null || caught > normal + EPS)) {
-      next.workingLoad = caught;
-      next.extraReps = 0;
-      next.catchUp = true;
-      next.missStreak = 0;
-      next.outcomes = pushOutcome(next.outcomes, 'progress');
-    } else if (topHit) {
-      // Top of the range on every set: more load (within the caps), reps back to the bottom.
-      progressOrAddReps(next, ex, eq, plan.load, lp ? noviceStep(ex.lower, state.resets) : ex.increment);
+    if (topHit) {
+      // Top of the range on every set at the target RIR: the novice step (lp) or the heaviest load the
+      // sets predict for the bottom of the range (dp), reps back to the bottom; else hold and add reps.
+      const up = lp ? noviceLoad(ex, eq, plan.load, state.resets) : performanceLoad(ex, eq, plan.load, work, bottom, plan.targetRir);
+      progressOrAddReps(next, plan.load, up);
       next.missStreak = 0;
     } else if (belowRange) {
       next.missStreak = state.missStreak + 1;
@@ -518,9 +447,9 @@ export function updateLiftState(
       // First sessions are RIR-led: the basis follows the estimate; the range only guides.
       if (next.e1rm !== null) next.planE1rm = next.e1rm;
     } else if (topHit) {
-      // Earned: raise the basis so the same range gives at least the next allowed load (the strict cap
-      // still applies in prescribe; when no jump fits the cap the lift holds and adds reps).
-      const up = progressedLoad(ex, eq, plan.load, ex.increment);
+      // Earned: raise the basis to the load the sets predict for the bottom of the range (at least one
+      // equipment step when the sets support it; else the lift holds and the aim adds reps).
+      const up = performanceLoad(ex, eq, plan.load, work, repRange(plan)[0], plan.targetRir);
       const need = up === null ? 0 : up / pctOf1RM(repRange(plan)[0], plan.targetRir);
       next.planE1rm = Math.max(basis, next.e1rm ?? 0, need);
     } else {
@@ -531,28 +460,15 @@ export function updateLiftState(
   return next;
 }
 
-/** Successful session: add load if the equipment allows a safe jump, else add a rep. */
-function progressOrAddReps(next: LiftState, ex: Exercise, eq: EquipmentProfile, load: number, nominal: number) {
-  const up = progressedLoad(ex, eq, load, nominal);
-  const extra = next.extraReps ?? 0;
+/** Successful session: take the earned load, or hold and add a rep above the range (no ceiling). */
+function progressOrAddReps(next: LiftState, load: number, up: number | null) {
+  next.outcomes = pushOutcome(next.outcomes, 'progress');
   if (up !== null) {
     next.workingLoad = up;
     next.extraReps = 0;
-    next.outcomes = pushOutcome(next.outcomes, 'progress');
-  } else if (extra < MAX_EXTRA_REPS) {
-    next.workingLoad = load;
-    next.extraReps = extra + 1;
-    next.outcomes = pushOutcome(next.outcomes, 'progress');
-  } else if (accessoryStep(ex, eq, load) !== null) {
-    // Small accessory with reps maxed (user decision): take the smallest available step even past
-    // the % cap (within the accessory step limit), and start again at the bottom of the rep range.
-    next.workingLoad = accessoryStep(ex, eq, load)!;
-    next.extraReps = 0;
-    next.outcomes = pushOutcome(next.outcomes, 'progress');
   } else {
-    // Load cannot rise within the cap and reps are maxed: hold (the review can suggest a variation).
     next.workingLoad = load;
-    next.outcomes = pushOutcome(next.outcomes, 'repeat');
+    next.extraReps = (next.extraReps ?? 0) + 1;
   }
 }
 
@@ -646,10 +562,17 @@ export function nextStep(prev: LiftState, next: LiftState, plan: Prescription, e
   const outcome = next.outcomes[next.outcomes.length - 1];
   if (outcome === 'reset') return step('reset', null, 'two tough sessions in a row, a short step back');
   const same = Math.abs(rx.load - plan.load) <= EPS;
-  if (!same && rx.load > plan.load) return step('load_up', null, `you hit ${plan.repMax - extraNow} on every set`);
+  if (!same && rx.load > plan.load) return step('load_up', null, loadUpReason(next, plan, rx));
   if (!same) return step('reset', null, 'a short step back while the plan settles');
   if (next.missStreak > prev.missStreak) return step('repeat', rx.aimReps ?? null, `a set fell below ${plan.reps}`);
   const heldAtCap = (next.extraReps ?? 0) > (prev.extraReps ?? 0) || (rx.reps > plan.reps && outcome === 'progress');
-  if (heldAtCap) return step('reps_first', rx.aimReps ?? null, 'your smallest jump is over the safety cap');
+  if (heldAtCap) return step('reps_first', rx.aimReps ?? null, 'the next weight is too big a jump for your reps yet');
   return step('add_reps', rx.aimReps ?? null, `aim ${rx.aimReps} on every set`);
+}
+
+/** "You did 3x10 with 4 reps left; this weight should give 6+ reps at 2 left." */
+function loadUpReason(next: LiftState, plan: Prescription, rx: Prescription): string {
+  const reps = next.lastSets?.reps ?? [];
+  const did = reps.length ? `${reps.length}x${Math.min(...reps)}` : `${plan.repMax} on every set`;
+  return `you did ${did} at the target effort; this weight should give ${rx.reps}+ reps with ${rx.targetRir} left`;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { C25K, runningSecs } from '../runs';
 import { addDays, mondayOf, weekdayOf } from '../runSchedule';
-import { longestRecentRunSecs, MIN_RUN_CAP_SECS, SINGLE_RUN_CAP, weeklyRampCap } from './caps';
+import { CONSISTENT_WEEKS, LONG_RUN_CONFIRM, longestRecentRunSecs, weeklyRampCap } from './caps';
 import { CARDIO_GOALS, generateCardioCycle, weekSessions } from './generate';
 import type { CardioGoal } from './generate';
 import { continuousStructure } from './legacy';
@@ -60,21 +60,19 @@ const cyc = (goal: CardioGoal, modality: CardioModality = 'run', weeks = 8, per 
   generateCardioCycle({ id: 'cy', at: at(START), goal, modality, weeks, sessionsPerWeek: per, baselineWeeklyMins: baseline }).cycle;
 
 describe('Couch to 5K path', () => {
-  it('a user who completes every run follows the C25K table, trimmed only where the 110% cap binds', () => {
+  it('a user who completes every run is never prescribed less than the last run, and the week 1 run is the table', () => {
     const cycle = c25k();
     const { rxs } = simulate(cycle, 70, () => ({ rpe: 5 }));
     expect(rxs).toHaveLength(27);
-    const table = C25K.flatMap((w) => w.runs);
+    expect(rxs[0].rx.structure).toEqual(C25K[0].runs[0]);
     rxs.forEach(({ rx }, i) => {
       expect(rx.sessionId).toBe(cycle.sessions[i].id);
-      if (rx.capped.length) {
-        expect(rx.capped).toEqual(['single-run']);
-        expect(rx.reasons.join(' ')).toMatch(/110% of your longest run/);
-        expect(runningSecs(rx.structure!)).toBeLessThan(runningSecs(table[i]));
-      } else expect(rx.structure).toEqual(table[i]);
+      if (!i) return;
+      const prev = rxs[i - 1].rx.structure!;
+      const longest = (st: typeof prev) => Math.max(...st.blocks.map((b) => b.run));
+      // Never easier than the last run, unless the template's longest interval is already longer (the template takes over).
+      expect(runningSecs(rx.structure!) >= 0.85 * runningSecs(prev) || longest(rx.structure!) > longest(prev)).toBe(true);
     });
-    // The NHS jumps from 20' to 25' (week 6 run 3) and from 25' to 28' (week 8) are over 110%.
-    expect(rxs.filter(({ rx }) => rx.capped.length).map(({ rx }) => rx.sessionId)).toEqual(['cz-w6r3', 'cz-w7r1', 'cz-w8r1']);
   });
 
   it('honours a skip/repeat cursor until a program run is saved after it', () => {
@@ -223,14 +221,13 @@ describe('property sweep: prescriptions always respect the caps', () => {
       for (const weeks of [4, 6, 9, 12]) for (const per of [1, 2, 3, 4, 5]) for (const [bi, behave] of behaviours.entries()) for (const withPrior of [false, true]) {
         const cycle = generateCardioCycle({ id: 'p', at: at(START), goal, modality, weeks, sessionsPerWeek: per, rampPct: bi === 2 ? 0 : undefined }).cycle;
         const perWeek = weekSessions(cycle, 1).length;
-        const entry = Math.min(...weekSessions(cycle, 1).map((s) => (s.structure ? runningSecs(s.structure) : segmentsSecs(s.segments!))));
-        const { logs, rxs } = simulate(cycle, weeks * 7 + 21, behave, perWeek, withPrior ? prior : []);
+                const { logs, rxs } = simulate(cycle, weeks * 7 + 21, behave, perWeek, withPrior ? prior : []);
         for (const { day, rx, state } of rxs) {
           finite(rx);
           if (rx.modality === 'run') {
             const longest = longestRecentRunSecs(logs.filter((l) => l.date.slice(0, 10) < day).map((l) => ({ day: l.date.slice(0, 10), runSecs: logRunSecs(l) })), day);
-            const cap = Math.max(MIN_RUN_CAP_SECS, longest > 0 ? Math.floor(longest * SINGLE_RUN_CAP) : entry);
-            expect(rx.runSecs).toBeLessThanOrEqual(cap);
+            // Long-run advice: a continuous run over +10% on the 30-day longest asks for a confirm; run/walk never does.
+            expect(rx.needsConfirm).toBe(!rx.structure && longest > 0 && rx.runSecs > longest * LONG_RUN_CONFIRM);
             expect(rx.structure ? runningSecs(rx.structure) : segmentsSecs(rx.segments)).toBe(rx.runSecs);
           }
           expect(state.week).toBeGreaterThanOrEqual(1);
@@ -245,7 +242,7 @@ describe('property sweep: prescriptions always respect the caps', () => {
             if (!first) continue;
             const firstFull = weekdayOf(first) === 1 ? first : addDays(mondayOf(first), 7);
             const prev = [3, 2, 1].map((k) => addDays(monday, -7 * k)).filter((m) => m >= firstFull).map((m) => byWeek.get(m) ?? 0);
-            const cap = weeklyRampCap({ recentWeeksMins: prev, rampPct: cycle.rampPct, baselineWeeklyMins: cycle.origin.baselineWeeklyMins, floorMins: weekSessions(cycle, rx.week).length * MIN_SESSION_MINS }).capMins;
+            const cap = weeklyRampCap({ recentWeeksMins: prev, rampPct: cycle.rampPct, baselineWeeklyMins: cycle.origin.baselineWeeklyMins, floorMins: weekSessions(cycle, rx.week).length * MIN_SESSION_MINS, consistent: (Date.parse(day) - Date.parse(first)) / 86400000 >= CONSISTENT_WEEKS * 7 }).capMins;
             if (cap === null) continue;
             const doneBefore = rxs.filter((x) => mondayOf(x.day) === monday && x.day < day).reduce((a, x) => a + (logs.find((l) => l.plannedSessionId === x.rx.sessionId && l.date.slice(0, 10) === x.day)?.durationSecs ?? 0) / 60, 0);
             expect(doneBefore + rx.totalSecs / 60).toBeLessThanOrEqual(Math.max(cap, doneBefore) + 1e-9);
@@ -307,7 +304,7 @@ describe('late and merged logs', () => {
   }, 30_000);
 });
 
-describe('cap floors and easier run/walk after pain', () => {
+describe('session floors and easier run/walk after pain', () => {
   it('a run with no entry level in the plan still gets a valid session', () => {
     // A mixed cycle whose first week is a ride: the run sessions have no entry run to take a cap from.
     const ride = cyc('base', 'cycle', 6, 2);
@@ -319,7 +316,6 @@ describe('cap floors and easier run/walk after pain', () => {
     expect(rx.modality).toBe('run');
     expect(rx.segments.length).toBeGreaterThan(0);
     expect(rx.runSecs).toBeGreaterThanOrEqual(1);
-    expect(rx.runSecs).toBeLessThanOrEqual(MIN_RUN_CAP_SECS);
   });
 
   it('incline walk and cycling plans never come back empty, even after very short sessions', () => {

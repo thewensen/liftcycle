@@ -3,7 +3,7 @@ import {
   ANCHOR_LINKS, checkStartingWeight, estimateFromRelated, hasOwnData, maxPlausibleE1rm, knownLifts, RELATIONS, relationFor, SEED_DISCOUNT, seedLiftState, seedLoad,
 } from './related';
 import {
-  CALIBRATION_LOAD_CAP, hasBaseline, initLiftState, loadJumpCap, prescribe, seededStart, updateLiftState,
+  hasBaseline, initLiftState, prescribe, seededStart, updateLiftState,
 } from './progression';
 import {
   barWeightFor, DEFAULT_EQUIPMENT, HOME_DEFAULT, isLoadable, lightestLoad, loadableLoads, plateBreakdown, plateStock, snapLoad,
@@ -161,15 +161,14 @@ describe('seeded starting load', () => {
     expect(next.origin!.seed).toEqual(s.origin!.seed); // kept for replay
     expect(next.e1rm).toBeCloseTo(rx.load * (1 + 10 / 30), 6); // from the user's own sets only
   });
-  it('sets that feel easy catch up fast, within the calibration cap (no baseline)', () => {
+  it('sets that feel easy catch up fast (no baseline)', () => {
     const s = seeded('row', BENCH);
     const rx = prescribe(plan('row'), s);
     const easy = updateLiftState(s, rx, Array.from({ length: 3 }, () => ({ exerciseId: 'row', load: rx.load, reps: 10, rir: 2 })), { date: NOW, experienceMonths: 24 });
     const rx2 = prescribe(plan('row'), easy);
-    expect(rx2.load).toBeGreaterThan(rx.load * (1 + loadJumpCap(false))); // faster than the strict per-session cap
-    expect(rx2.load).toBeLessThanOrEqual(rx.load * CALIBRATION_LOAD_CAP + 1e-9);
+    expect(rx2.load).toBeGreaterThan(rx.load * 1.05); // no per-session % cap: the user's own sets lead
     const hard = updateLiftState(s, rx, Array.from({ length: 3 }, () => ({ exerciseId: 'row', load: rx.load, reps: 10, rir: 6 })), { date: NOW, experienceMonths: 24 });
-    expect(prescribe(plan('row'), hard).load).toBeLessThanOrEqual(rx.load * CALIBRATION_LOAD_CAP + 1e-9);
+    expect(Number.isFinite(prescribe(plan('row'), hard).load)).toBe(true);
   });
   it('deload, light day and pain rules still apply on top of the estimate', () => {
     const s = seeded('row', [{ exerciseId: 'bench', e1rm: 120 }]);
@@ -219,20 +218,21 @@ describe('caps and floors across a sweep of exercises, equipment and strengths',
       }
     }
   });
-  it('after the first session the usual caps hold: calibration limit without a baseline, strict cap with one', () => {
+  it('after the first session loads stay finite, on the kit and above the bar', () => {
     for (const [eqName, eq] of EQS) {
       for (const [who, f] of STRENGTHS) {
         for (const id of ['row', 'rdl', 'front_squat', 'incline_bench', 'db_bench', 'pulldown', 'leg_press', 'curl', 'smith_row', 'hex_deadlift']) {
           const s = initLiftState(id, 'main', null, NOW, eq, { seed: estimateFromRelated(id, knownAt(f)) });
           const p = plan(id);
           const rx = prescribe(p, s, {}, eq);
-          // Sandbagged sets (far more reps in reserve than asked): the next load still respects the cap.
+          // Sandbagged sets: the next load follows the user's sets, finite and on the kit.
           const after = updateLiftState(s, rx, Array.from({ length: 3 }, () => ({ exerciseId: id, load: rx.load, reps: p.repMax, rir: 2 })), { date: NOW, experienceMonths: 24 }, eq);
           const next = prescribe(p, after, {}, eq);
           const tag = `${id} / ${eqName} / ${who}`;
           const working = snapLoad(id, eq, after.workingLoad, 'floor');
-          if (p.scheme === 'dup') expect(next.load, tag).toBeLessThanOrEqual(Math.max(working * CALIBRATION_LOAD_CAP, lightestLoad(id, eq)) + 1e-9);
-          else expect(next.load, tag).toBeLessThanOrEqual(Math.max(working * (1 + loadJumpCap(getExercise(id).lower)), lightestLoad(id, eq)) + 1e-9);
+          expect(Number.isFinite(next.load), tag).toBe(true);
+          expect(next.load, tag).toBe(snapLoad(id, eq, next.load));
+          expect(next.load, tag).toBeGreaterThanOrEqual(Math.min(working, lightestLoad(id, eq)) - 1e-9);
           if (getExercise(id).loadType === 'barbell') expect(next.load, tag).toBeGreaterThanOrEqual(barWeightFor(id, eq));
         }
       }
@@ -268,13 +268,13 @@ describe('seedLiftState', () => {
     const legacy = { ...fresh, origin: undefined };
     expect(seedLiftState(legacy, seed, DEFAULT_EQUIPMENT)).toBe(legacy);
   });
-  it('a starting weight the user set is a baseline: strict cap, flagged, and explained', () => {
+  it('a starting weight the user set is a baseline: flagged and explained', () => {
     const s = initLiftState('row', 'main', { load: 60, reps: 8 }, NOW, DEFAULT_EQUIPMENT, { userSet: true });
     expect(s.origin).toMatchObject({ userSet: true, baseline: { load: 60, reps: 8 } });
     expect(s.origin!.seed).toBeUndefined();
     expect(hasBaseline(s)).toBe(true);
     const rx = prescribe(plan('row'), s);
-    expect(rx.load).toBeLessThanOrEqual(60 * (1 + loadJumpCap(false)) + 1e-9);
+    expect(rx.load).toBeLessThanOrEqual(60);
     expect(rx.reasons).toContain('Starting weight you set: 60 kg x 8');
   });
 });

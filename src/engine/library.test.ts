@@ -3,7 +3,6 @@ import { canDo, DEFAULT_EQUIPMENT, HOME_DEFAULT, isLoadable, ALL_EQUIPMENT, EQUI
 import { ACCESSORY_FOR, ALL_GROUPS, EXERCISES, getExercise } from './exercises';
 import { EMPTY_ADJUSTMENTS, generateMesocycle, planDays, TEMPLATES } from './cycle';
 import { smallestJump } from './equipment';
-import { accessoryStep, takesSmallestStep } from './progression';
 import type { Equipment, EquipmentProfile, MuscleGroup } from './types';
 
 const kit = (...available: Equipment[]): EquipmentProfile => ({ ...HOME_DEFAULT, gymType: 'custom', available: [...available, 'bodyweight'] });
@@ -59,15 +58,6 @@ describe('exercise library', () => {
     }
   });
 
-  it('barbell and Smith lifts are strictly capped, never taking the accessory step', () => {
-    for (const e of EXERCISES.filter((x) => x.loadType === 'barbell')) {
-      expect(takesSmallestStep(e), e.id).toBe(false);
-      expect(accessoryStep(e, COMMERCIAL, 100), e.id).toBeNull();
-    }
-    // Machine and dumbbell isolation accessories keep the documented exception.
-    expect(takesSmallestStep(getExercise('seated_calf_raise'))).toBe(true);
-    expect(takesSmallestStep(getExercise('machine_curl'))).toBe(true);
-  });
 
   it('movement groups hold the same movement on different kit', () => {
     for (const id of ['calf_raise', 'squat', 'bench', 'ohp', 'row', 'deadlift', 'hip_thrust', 'curl', 'leg_curl', 'leg_ext', 'lateral_raise', 'cable_fly', 'db_triceps_ext']) {
