@@ -37,6 +37,7 @@ const RULES: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^Capped: max load jump per session$/, () => 'Weight capped: it never jumps more than 5% (upper body) or 7.5% (lower body) in one session.'],
   [/^Held: reps maxed and the next jump is over the safety cap$/, () => "You've outgrown this weight. Smaller dumbbells or plates (e.g. microplates) let you keep progressing."],
   [/^\+(\d+) set\(s\) to bring a muscle up to its target$/, (m) => `${m[1] === '1' ? 'One set' : `${m[1]} sets`} added so a muscle you want to grow starts at its target.`],
+  [/^Fewer sets: keeps the session within its cap$/, () => 'A set fewer here so the whole session fits its set cap and your session length.'],
   [/^Fewer sets: these muscles are already ahead$/, () => 'A set fewer here: these muscles already get plenty, so the time goes to the ones behind.'],
   [/^Capped: calibration load sanity limit$/, () => 'Weight capped while we learn your level.'],
   [/^From e1RM ([\d.]+) kg: (\d+) reps @ RIR (\d+)$/, (m) => `Your estimated max is ${Number(m[1])} kg. This weight lets you make at least ${m[2]} reps with ${m[3]} left, the bottom of your range (rounded to what your kit allows).`],

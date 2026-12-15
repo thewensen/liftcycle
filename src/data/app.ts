@@ -2,7 +2,7 @@
 import {
   ALL_GROUPS, BACKFILL_SOURCE, backfillCandidates, backfillMarker, blendParams, canDo, currentWeek, gapSessions, matchBackfill, weekStartIso, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
   checkStartingWeight, estimateFromRelated, hasOwnData, isLoadable, knownLifts, loadableLoads, seedLiftState,
-  missingFor, suggestedPriorities, weekVolume, weekVolumeChange, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, substitute, swapPlanned, updateLiftState,
+  missingFor, suggestedPriorities, weekVolume, weekVolumeChange, normaliseEquipment, normaliseGoals, planNextCycle, prescribe, reorderSession, substitute, swapPlanned, updateLiftState,
   advanceRun, nextProgramRun, planLink, suggestLink, normaliseRunPlan, repeatWeekRef, structureError,
   buildC25kCycle, CARDIO_MODALITIES, continuousStructure, LEGACY_C25K_CYCLE_ID, linkToCycle,
 } from '../engine';
@@ -85,6 +85,7 @@ export async function onboard(db: LiftCycleDB, input: OnboardInput): Promise<Mes
   const meso = generateMesocycle({
     id: input.mesoId, index: 1, goals, daysPerWeek: input.daysPerWeek, liftTracks: tracksOf(lifts),
     defaultTrack: track, adjustments: EMPTY_ADJUSTMENTS, liftStates: lifts, now: input.now, equipment, preferred: input.preferred, priorities,
+    sessionMinutes: (await getSettings(db)).sessionMinutes,
   });
   await db.transaction('rw', [db.kv, db.mesocycles, db.lifts], async () => {
     await db.kv.put({ key: 'profile', value: profile });
@@ -204,11 +205,11 @@ export async function setStartingWeight(
 
 /** Prescription for a swapped exercise, from the planned exercise it replaces and this session's options. */
 export async function prescribeSwap(
-  db: LiftCycleDB, planned: PlannedExercise, toId: string, opts: { deload?: boolean; lightDay?: boolean; now: string },
+  db: LiftCycleDB, planned: PlannedExercise, toId: string, opts: { deload?: boolean; lightDay?: boolean; now: string; session?: Pick<PlannedSession, 'zones'> },
 ): Promise<Prescription> {
   const eq = await loadEquipment(db);
   const state = (await liftStatesFor(db, [toId], opts.now, eq)).get(toId)!;
-  return prescribe(swapPlanned(planned, toId), state, { deload: opts.deload, lightDay: opts.lightDay }, eq);
+  return prescribe(swapPlanned(planned, toId, opts.session), state, { deload: opts.deload, lightDay: opts.lightDay }, eq);
 }
 
 export async function completeSession(db: LiftCycleDB, input: {
@@ -306,6 +307,7 @@ export async function draftReview(db: LiftCycleDB, opts: { goals?: Goals; now: s
     liftStates: lifts, weaknesses: weaknesses.filter((w) => !opts.skip?.includes(w.evidence)), id: opts.nextId, now: opts.now,
     equipment: getEquipment(profile),
     priorities: profile.priorities ?? [],
+    sessionMinutes: (await getSettings(db)).sessionMinutes,
   });
   return { prev, weaknesses, changes, next };
 }
@@ -353,8 +355,9 @@ export async function swapForCycle(
     const has = s.exercises.some((e) => e.exerciseId === toId);
     const exercises = has
       ? s.exercises.filter((e) => !olds.has(e.exerciseId))
-      : s.exercises.map((e) => (olds.has(e.exerciseId) ? swapPlanned(e, toId) : e));
-    return { ...s, exercises };
+      : s.exercises.map((e) => (olds.has(e.exerciseId) ? swapPlanned(e, toId, s) : e));
+    // The new exercise takes its own place in the order (1.6+ plans; older plans keep their order).
+    return reorderSession({ ...s, exercises }, meso.priorities);
   });
   const swaps = { ...meso.adjustments.swaps };
   if (fromId !== root) delete swaps[fromId];
@@ -612,7 +615,7 @@ export async function restoreEquipmentSwap(db: LiftCycleDB, fromId: string, now:
       const from = restored.find((f) => pe.reasons.includes(tag(f)));
       if (!from) return pe;
       const reasons = pe.reasons.filter((r) => r !== tag(from));
-      if (getExercise(from).main) return { ...swapPlanned(pe, from), reasons };
+      if (getExercise(from).main) return { ...swapPlanned(pe, from, s), reasons };
       return { ...pe, exerciseId: from, scheme: 'dp' as const, repMin: acc[0], repMax: acc[1], reasons };
     });
     return { ...s, exercises };
@@ -711,6 +714,7 @@ export async function previewRebuild(db: LiftCycleDB, now: string, token: string
     id: `${meso.id}-r${k}-${token}`, index: meso.index, goals: normaliseGoals(profile.goals), daysPerWeek: profile.daysPerWeek,
     liftTracks: tracksOf(lifts), defaultTrack: initialTrack(profile.experienceMonths), adjustments: meso.adjustments,
     blockPhase: meso.blockPhase, liftStates: lifts, now, equipment: getEquipment(profile), priorities,
+    sessionMinutes: (await getSettings(db)).sessionMinutes,
   });
   const kept = meso.sessions.filter((s) => done.has(s.id));
   const replaced = meso.sessions.filter((s) => !done.has(s.id));

@@ -28,7 +28,10 @@ describe('goals', () => {
   it('chooses the model from goals and track', () => {
     expect(chooseModel(HYP, 'novice')).toBe('lp');
     expect(chooseModel(HYP, 'main')).toBe('dup');
-    expect(chooseModel({ hyp: 0.6, str: 0.4, fit: 0, fat: 0 }, 'main')).toBe('block');
+    // Block only from 60% strength (R4.4): the 60/40 default is DUP with one intent per day.
+    expect(chooseModel({ hyp: 0.6, str: 0.4, fit: 0, fat: 0 }, 'main')).toBe('dup');
+    expect(chooseModel({ hyp: 0.3, str: 0.7, fit: 0, fat: 0 }, 'main')).toBe('block');
+    expect(chooseModel({ hyp: 1, str: 0, fit: 0, fat: 0 }, 'main')).toBe('dup');
     expect(chooseModel({ hyp: 0.7, str: 0.3, fit: 0, fat: 0 }, 'main')).toBe('dup');
   });
   it('weights weakness types by goal', () => {
@@ -84,12 +87,14 @@ describe('generateMesocycle', () => {
     const m = gen();
     const squats = m.sessions.filter((s) => s.week === 1).flatMap((s) => s.exercises.filter((e) => e.exerciseId === 'squat'));
     expect(squats).toHaveLength(2);
-    expect(squats[0].repMax).toBeLessThan(squats[1].repMin);
+    expect(squats[0].repMax).toBeLessThanOrEqual(squats[1].repMin);
+    expect(squats[0].repMin).toBeLessThan(squats[1].repMin);
   });
   it('rep shift inverts the heavy/moderate order', () => {
     const m = gen({ adjustments: { ...EMPTY_ADJUSTMENTS, repShift: ['squat'] } });
     const squats = m.sessions.filter((s) => s.week === 1).flatMap((s) => s.exercises.filter((e) => e.exerciseId === 'squat'));
-    expect(squats[0].repMin).toBeGreaterThan(squats[1].repMax);
+    expect(squats[0].repMin).toBeGreaterThanOrEqual(squats[1].repMax);
+    expect(squats[0].repMin).toBeGreaterThan(squats[1].repMin);
   });
   it('hypertrophy ramps accessory volume in the second half', () => {
     const m = gen();
@@ -157,7 +162,7 @@ describe('equipment in plan generation', () => {
   it('records substitutions and explains them', () => {
     const m = gen({ daysPerWeek: 2, equipment: HOME_DEFAULT });
     expect(m.substitutions!.leg_press).toBe('goblet_squat');
-    expect(m.engineVersion).toBe('1.5.0');
+    expect(m.engineVersion).toBe('1.6.0');
     expect(m.equipmentSnapshot).toEqual(HOME_DEFAULT);
     const goblet = m.sessions[1].exercises.find((e) => e.exerciseId === 'goblet_squat')!;
     expect(goblet.reasons).toContain('Equipment swap: replaces Leg Press');
@@ -247,6 +252,7 @@ describe('rep ranges for every exercise and goal', () => {
   it('weekly undulation shifts the range: heavy and moderate days differ', () => {
     const m = gen();
     const squats = m.sessions.filter((s) => s.week === 1).flatMap((s) => s.exercises.filter((e) => e.exerciseId === 'squat'));
-    expect(squats.map((e) => [e.repMin, e.repMax])).toEqual([[6, 8], [10, 12]]);
+    // R4.2: heavy primary zone round(6-2s)..round(8-2s); moderate 8-10 below 50% strength.
+    expect(squats.map((e) => [e.repMin, e.repMax])).toEqual([[6, 8], [8, 10]]);
   });
 });

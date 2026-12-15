@@ -49,7 +49,7 @@ export function SwapSheet({ planned, session, eq: eqIn, exclude, opts, root, onP
 
   useEffect(() => {
     const now = new Date().toISOString();
-    Promise.all(alternativesFor(planned.exerciseId, eq, exclude).slice(0, 6).map((id) => prescribeSwap(db, planned, id, { ...opts, now }))).then(setAlts);
+    Promise.all(alternativesFor(planned.exerciseId, eq, exclude).slice(0, 6).map((id) => prescribeSwap(db, planned, id, { ...opts, now, session }))).then(setAlts);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planned.exerciseId]);
 
@@ -58,7 +58,7 @@ export function SwapSheet({ planned, session, eq: eqIn, exclude, opts, root, onP
     if (!chosen) return;
     let live = true;
     const now = new Date().toISOString();
-    prescribeSwap(db, planned, chosen, { ...opts, now }).then((r) => live && setRx(r));
+    prescribeSwap(db, planned, chosen, { ...opts, now, session }).then((r) => live && setRx(r));
     swapVolumeChanges(db, session, planned.exerciseId, chosen, scope, root).then((c) => live && setNote(volumeNote(c)));
     return () => { live = false; setRx(null); setNote(null); };
     // eslint-disable-next-line react-hooks/exhaustive-deps

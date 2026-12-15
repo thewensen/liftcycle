@@ -81,11 +81,11 @@ export function blendParams(goals: Goals): BlendedParams {
   };
 }
 
-/** Model for the main lifts. Strength >= 0.4 uses a block layout (concurrent hybrid). */
+/** Model for the main lifts. Block periodisation only when strength is 60% or more (R4.4); below, DUP with one intent per day. */
 export function chooseModel(goals: Goals, track: Track): Model {
   if (track === 'novice') return 'lp';
   const g = normaliseGoals(goals);
-  if (g.str >= 0.4) return 'block';
+  if (g.str >= 0.6) return 'block';
   return 'dup';
 }
 

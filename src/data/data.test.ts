@@ -16,7 +16,7 @@ import {
   getSettings, impossibleInActive, nextPlannedSession, pickSession, weekChoices, onboard, prescribeSession, prescribeSwap, saveSettings, swapForCycle,
   updateEquipment,
 } from './app';
-import { ALL_GROUPS, takesSmallestStep, blendParams, canDo, DEFAULT_EQUIPMENT, isMachine, MACHINES, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, HARD_CAP_FACTOR, HOME_DEFAULT, initLiftState, LEGACY_DEFAULT_EQUIPMENT, plateBreakdown, plateInventory, plateStock, barWeightFor, normaliseGoals, PRIORITY_BONUS, substitute, weeklySets, weekVolume } from '../engine';
+import { ALL_GROUPS, takesSmallestStep, blendParams, canDo, DEFAULT_EQUIPMENT, isMachine, MACHINES, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, HARD_CAP_FACTOR, HOME_DEFAULT, initLiftState, LEGACY_DEFAULT_EQUIPMENT, MAX_SETS, plateBreakdown, plateInventory, plateStock, barWeightFor, normaliseGoals, PRIORITY_BONUS, substitute, weeklySets, weekVolume } from '../engine';
 import type { EquipmentProfile, LoggedSession, LoggedSet, MuscleGroup } from '../engine';
 
 let n = 0;
@@ -611,7 +611,7 @@ describe('merge replay with what was actually done (PR #2 review)', () => {
     const from = s1.exercises.find((e) => e.exerciseId === 'bench')!;
     const swapped = { ...s1, exercises: s1.exercises.map((e) => (e === from ? { ...e, exerciseId: 'db_bench' } : e)) };
     const rx = await prescribeSession(a, s1, { now: day(1) });
-    rx[s1.exercises.indexOf(from)] = await prescribeSwap(a, from, 'db_bench', { now: day(1) });
+    rx[s1.exercises.indexOf(from)] = await prescribeSwap(a, from, 'db_bench', { now: day(1), session: s1 });
     const draft = { mesoId: meso.id, session: swapped, prescriptions: rx, readiness: 3, swapsToday: { bench: 'db_bench' } };
     expect((await finishDraft(a, draft, { id: 'x1', sets: asPrescribed(rx), now: day(1) })).ok).toBe(true);
     expect((await a.logs.get('x1'))!.swaps).toEqual({ bench: 'db_bench' });
@@ -628,7 +628,7 @@ describe('merge replay with what was actually done (PR #2 review)', () => {
     const from = s1.exercises.find((e) => e.exerciseId === 'bench')!;
     const swapped = { ...s1, exercises: s1.exercises.map((e) => (e === from ? { ...e, exerciseId: 'incline_db' } : e)) };
     const rx = await prescribeSession(a, s1, { now: day(1) });
-    rx[s1.exercises.indexOf(from)] = await prescribeSwap(a, from, 'incline_db', { now: day(1) });
+    rx[s1.exercises.indexOf(from)] = await prescribeSwap(a, from, 'incline_db', { now: day(1), session: s1 });
     const draft = { mesoId: meso.id, session: swapped, prescriptions: rx, readiness: 3, swapsToday: { bench: 'incline_db' } };
     await finishDraft(a, draft, { id: 'x1', sets: asPrescribed(rx), now: day(1) });
     expect((await a.logs.get('x1'))!.swaps).toEqual({ bench: 'incline_db' });
@@ -823,7 +823,7 @@ describe('re-importing FitRPG history after new exercises were added', () => {
 });
 
 describe('plan fixes (live Cycle tab report)', () => {
-  const KEEP = ['leg_press', 'leg_ext', 'leg_curl', 'calf_raise', 'curl', 'lateral_raise', 'incline_db'];
+  const KEEP = ['leg_press', 'leg_ext', 'leg_curl', 'calf_raise', 'curl', 'lateral_raise', 'cable_fly', 'db_ohp'];
   const onboardWith = async (equipment: EquipmentProfile, baselines: Record<string, { load: number; reps: number; rir?: number } | null> = {}) => {
     const db = freshDb();
     await onboard(db, { experienceMonths: 24, goals: { hyp: 0.6, str: 0.4 }, daysPerWeek: 4, baselines, now: day(0), mesoId: 'm1', equipment });
@@ -944,7 +944,7 @@ describe('equipment variants and the user\'s usual exercises (bug 1 follow-up)',
     expect((await getProfile(db))!.equipment!.available).toEqual(expect.arrayContaining(['dumbbell', 'm_leg_press', 'cable']));
     expect((await getActiveMeso(db))!.substitutions).toEqual({});
     const plan = await ids(db);
-    for (const id of ['leg_press', 'leg_ext', 'leg_curl', 'calf_raise', 'curl', 'incline_db', 'lateral_raise']) expect(plan.has(id), id).toBe(true);
+    for (const id of ['leg_press', 'leg_ext', 'leg_curl', 'calf_raise', 'curl', 'cable_fly', 'db_ohp', 'lateral_raise']) expect(plan.has(id), id).toBe(true);
   });
 });
 
@@ -1070,9 +1070,14 @@ describe('weakness-first first cycle', () => {
     const v = weekVolume(meso, 1);
     const [floor] = blendParams(normaliseGoals(GOALS)).setsBand;
     const others = ALL_GROUPS.filter((g) => !priorities.includes(g));
+    // A priority is ahead of every other muscle, or already at its ceiling: every exercise that trains it
+    // is at the per-exercise set cap at the peak week (calves: one calf raise per day, R2.4).
+    const peak = Math.max(...meso.sessions.filter((s) => !s.deload).map((s) => s.week));
+    const maxed = (p: string) => meso.sessions.filter((s) => s.week === peak).flatMap((s) => s.exercises)
+      .filter((e) => getExercise(e.exerciseId).muscles.some((m) => m.group === p && m.weight >= 1)).every((e) => e.sets >= MAX_SETS.accessory);
     for (const p of priorities) {
       expect(v[p], p).toBeGreaterThanOrEqual(floor + PRIORITY_BONUS);
-      for (const o of others) expect(v[p], `${p} vs ${o}`).toBeGreaterThanOrEqual(v[o]);
+      for (const o of others) if (!maxed(p)) expect(v[p], `${p} vs ${o}`).toBeGreaterThanOrEqual(v[o]);
     }
     for (const g of ALL_GROUPS) expect(v[g], g).toBeGreaterThanOrEqual(floor); // ramp from the floor, not below
     expect(meso.priorities).toEqual(priorities);

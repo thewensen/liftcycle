@@ -312,7 +312,7 @@ export function replayLiftStates(lifts: LiftState[], logs: LoggedSession[], meso
     const session = m?.sessions.find((x) => x.id === log.plannedSessionId) ?? m?.retired?.find((x) => x.id === log.plannedSessionId);
     // Today-only (and cycle) swaps live on the log: replay what was actually done.
     const swaps = log.swaps ?? {};
-    const planned = session?.exercises.map((e) => (swaps[e.exerciseId] ? swapPlanned(e, swaps[e.exerciseId]) : e)) ?? [];
+    const planned = session?.exercises.map((e) => (swaps[e.exerciseId] ? swapPlanned(e, swaps[e.exerciseId], session) : e)) ?? [];
     const here: { i: number; pe: PlannedExercise }[] = [];
     lifts.forEach((lift, i) => {
       if (!open[i]) return;

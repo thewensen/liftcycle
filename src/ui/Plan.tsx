@@ -205,6 +205,7 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
                     <div className="muted">{isDone ? 'Done' : isNext ? 'Next up' : 'Upcoming'} · {s.exercises.length} exercises</div>
                   </div>
                 </summary>
+                {s.why && <p className="muted small" data-testid="session-why" style={{ margin: '0 16px 8px' }}>{s.why}</p>}
                 {sx.map((p) => {
                   const prev = last[p.exerciseId];
                   const diff = prev !== undefined && p.load > 0 ? Math.round((p.load - prev) * 100) / 100 : null;
