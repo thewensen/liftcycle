@@ -205,6 +205,11 @@ describe('e1RM-driven (DUP/block) updates', () => {
     expect(s.e1rm!).toBeLessThanOrEqual(start.e1rm! * 1.025 + 1e-9);
     expect(s.outcomes).toEqual(['progress']);
   });
+  it('never lowers the next load after a completed session, even with low logged RIR', () => {
+    const settled = { ...start, e1rmHistory: [1, 2, 3].map((i) => ({ date: `d${i}`, value: start.e1rm! })) };
+    const s = updateLiftState(settled, plan, sets('bench', plan.load, [plan.repMin, plan.repMin, plan.repMin], 0), ctx);
+    expect(prescribe(dupPlan, s).load).toBeGreaterThanOrEqual(plan.load);
+  });
   it('excludes override sets from the e1RM update when other sets exist', () => {
     const logged = [...sets('bench', 90, [7, 7], 2), { exerciseId: 'bench', load: 120, reps: 7, rir: 2, override: true }];
     const a = updateLiftState(start, plan, logged, ctx);
