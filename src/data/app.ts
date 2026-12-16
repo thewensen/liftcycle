@@ -13,6 +13,7 @@ import type {
 import { getEquipment, mergeSnapshots, replayLiftStates } from './backup';
 import type { MergeSummary, Review, StoredProfile } from './backup';
 import { DEFAULT_SETTINGS, DRAFT_KEY, readSnapshot, RUN_DRAFT_KEY, SETTINGS_KEY, writeSnapshot } from './db';
+import { csvToIronLedger, isHistoryCsv } from './importers/csvHistory';
 import { convertIronLedger, parseIronLedger, resolveImport, resolveRuns } from './importers/ironLedger';
 import type { ImportResolution, IronLedgerImport, RunImportCounts } from './importers/ironLedger';
 import type { LiftCycleDB, Settings } from './db';
@@ -610,7 +611,7 @@ export async function updateProfile(db: LiftCycleDB, patch: Partial<Pick<StoredP
 
 /** Parse and convert an Iron Ledger export for preview. Throws ImportError with a user-facing message. */
 export function readIronLedger(text: string, now: string): IronLedgerImport {
-  return convertIronLedger(parseIronLedger(text), now);
+  return convertIronLedger(isHistoryCsv(text) ? csvToIronLedger(text, now) : parseIronLedger(text), now);
 }
 
 /** What importing would do against the stored data, for the preview (updated / unchanged / skipped older). */

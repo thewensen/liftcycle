@@ -249,7 +249,7 @@ function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () =
       <Card className="stack mt12">
         <h3>Import from FitRPG / Iron Ledger</h3>
         <p className="muted">Bring in your workout and cardio history. In FitRPG open Settings, tap "Export my data", then pick that file here. It's added to what you have; nothing is replaced.</p>
-        <label className="btn block">Import from FitRPG / Iron Ledger<input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => pickIronLedger(e.target.files?.[0])} /></label>
+        <label className="btn block">Import from FitRPG, Strong or Hevy<input type="file" accept="application/json,.json,text/csv,.csv" className="sr-only" onChange={(e) => pickIronLedger(e.target.files?.[0])} /></label>
       </Card>
       <Card className="stack mt12">
         <h3>Protected storage</h3>
