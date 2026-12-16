@@ -52,10 +52,24 @@ describe('Couch to 5K follows the user', () => {
     expect(runs(hard)).toEqual([360]);
     expect(hard.reasons.join(' ')).toMatch(/4x6-min runs again .*felt hard \(RPE 7\)/);
     const painful = next([...wk1, w2, log(2, 2, '2026-12-10', { structure: s6, rpe: 5, pain: true })], '2026-12-12');
-    expect(runs(painful)[0]).toBeLessThan(360);
+    expect(runs(painful)).toEqual([300]); // pain: one level back, not a quarter off
+    expect(painful.reasons.join(' ')).toMatch(/flagged pain, so one level back/);
     const stopped = next([...wk1, w2, log(2, 2, '2026-12-10', { structure: s6, rpe: 5, stoppedEarly: true })], '2026-12-12');
     expect(runs(stopped)).toEqual([300]);
     expect(stopped.reasons.join(' ')).toMatch(/cut short, so one level back/);
+  });
+
+  it('an easy run (RPE 3 or less) moves on to the next level at once, inside the same week', () => {
+    const w2 = log(2, 1, '2026-12-08', { rpe: 3, structure: s6 });
+    const second = next([...wk1, w2], '2026-12-10');
+    expect([second.week, second.slot]).toEqual([2, 2]);
+    expect(runs(second)).toEqual([420]);
+    expect(second.reasons.join(' ')).toContain('(last run 6): your last run felt easy (RPE 3), so on to the next level now');
+    // a good but not easy run still holds the level for the rest of the week
+    expect(runs(next([...wk1, log(2, 1, '2026-12-08', { rpe: 4, structure: s6 })], '2026-12-10'))).toEqual([360]);
+    // never on pain or a cut-short run, however easy it felt
+    expect(runs(next([...wk1, log(2, 1, '2026-12-08', { rpe: 2, pain: true, structure: s6 })], '2026-12-10'))).toEqual([300]);
+    expect(runs(next([...wk1, log(2, 1, '2026-12-08', { rpe: 2, stoppedEarly: true, structure: s6 })], '2026-12-10'))).toEqual([300]);
   });
 
   it('never easier than the last completed level after a good run', () => {

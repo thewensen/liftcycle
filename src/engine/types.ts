@@ -107,6 +107,11 @@ export interface LoggedSet {
   pain?: boolean;
   /** Set where the user exceeded the prescription by more than the soft cap. */
   override?: boolean;
+  /**
+   * The user confirmed this set's numbers when the outlier guard (G2) asked ("Yes, it's right"): it counts
+   * at once instead of waiting for a second session. Absent = not asked or not confirmed.
+   */
+  confirmed?: boolean;
 }
 
 export interface LoggedSession {

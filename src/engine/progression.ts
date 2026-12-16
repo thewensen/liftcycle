@@ -8,12 +8,23 @@ import type { EquipmentProfile, Exercise, LiftSeed, LiftState, LoggedSet, Outcom
 /**
  * Outlier guard (G2, data hygiene, not a strength limit): a session whose e1RM is more than this factor
  * of the lift's current e1RM, or a load over `OUTLIER_LOAD_FACTOR` x the plan, does not move the lift
- * until a second session confirms it.
+ * until a second session confirms it, or the user confirms the set when asked (`LoggedSet.confirmed`).
  */
 export const OUTLIER_E1RM_FACTOR = 1.5;
 export const OUTLIER_LOAD_FACTOR = 2;
 /** A second session within this fraction of the pending estimate confirms it. */
 const OUTLIER_CONFIRM_TOLERANCE = 0.1;
+
+/**
+ * Would this set trip the outlier guard (G2)? Its Epley capacity is over 1.5x the lift's e1RM, or its load is
+ * over 2x the plan. Only once the lift has an e1RM of its own. The session screen uses this to ask
+ * "Is that right?" straight away; a confirmed set (`LoggedSet.confirmed`) counts at once.
+ */
+export function isOutlierSet(e1rm: number | null, plan: Pick<Prescription, 'load' | 'targetRir'>, set: Pick<LoggedSet, 'load' | 'reps' | 'rir' | 'warmup' | 'override'>): boolean {
+  if (e1rm === null || set.warmup || set.override) return false;
+  const typoLoad = plan.load > 0 && set.load > plan.load * OUTLIER_LOAD_FACTOR;
+  return typoLoad || setCapacity(set as LoggedSet, plan.targetRir) > e1rm * OUTLIER_E1RM_FACTOR;
+}
 
 /** Reps above the range after which the "outgrown" advice shows (advice only, never a ceiling). */
 export const OUTGROWN_ADVICE_REPS = 5;
@@ -356,7 +367,9 @@ export function updateLiftState(
   const implied = eligible.length ? Math.max(...eligible.map((x) => setCapacity(x, plan.targetRir))) : null;
   const spike = implied !== null && state.e1rm !== null && implied > state.e1rm * OUTLIER_E1RM_FACTOR;
   if (typoLoad || spike) {
-    const confirmed = implied !== null && state.pendingE1rm !== undefined && Math.abs(implied - state.pendingE1rm) <= state.pendingE1rm * OUTLIER_CONFIRM_TOLERANCE;
+    // The user confirmed every outlying set on the spot ("Yes, it's right"): no second session needed.
+    const userConfirmed = eligible.filter((x) => isOutlierSet(state.e1rm, plan, x)).every((x) => x.confirmed);
+    const confirmed = userConfirmed || (implied !== null && state.pendingE1rm !== undefined && Math.abs(implied - state.pendingE1rm) <= state.pendingE1rm * OUTLIER_CONFIRM_TOLERANCE);
     if (!confirmed) {
       if (implied !== null) next.pendingE1rm = implied; else delete next.pendingE1rm;
       next.outcomes = pushOutcome(next.outcomes, 'repeat');
