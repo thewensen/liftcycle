@@ -359,3 +359,20 @@ describe('plate inventory migration', () => {
     expect(s.plates).toEqual([{ kg: 20, pairs: 2 }, { kg: 5, pairs: 3 }]);
   });
 });
+
+describe('landmine (one-sided) loading', () => {
+  it('puts plates on one end only', async () => {
+    const { platesOnOneSide, plateBreakdown: pb } = await import('./equipment');
+    expect(platesOnOneSide('landmine_press')).toBe(true);
+    expect(platesOnOneSide('bench')).toBe(false);
+    const e = eq();
+    const bar = barWeightFor('landmine_press', e);
+    const loads = loadableLoads('landmine_press', e);
+    expect(loads[0]).toBe(bar);
+    expect(loads).toContain(bar + 1.25); // one 1.25 kg plate
+    expect(loadableLoads('bench', e)).not.toContain(bar + 1.25);
+    const r = pb(e, bar + 25, bar, 1);
+    expect(r.exact).toBe(true);
+    expect(r.perSide.reduce((a, b) => a + b, 0)).toBe(25);
+  });
+});

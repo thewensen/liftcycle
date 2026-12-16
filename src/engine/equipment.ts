@@ -296,6 +296,15 @@ export function barFor(ex: Exercise | string, eq: EquipmentProfile): BarType {
   return 'barbell';
 }
 
+/**
+ * Asymmetric (landmine) lifts: every setup needs the landmine, so plates go on the one end only.
+ * Their loads are bar + one set of plates, not bar + 2 x plates.
+ */
+export function platesOnOneSide(ex: Exercise | string): boolean {
+  const e = typeof ex === 'string' ? getExercise(ex) : ex;
+  return e.loadType === 'barbell' && e.requires.every((g) => g.includes('landmine'));
+}
+
 /** Weight of a bar type in kg (profiles without `bars` use `barWeight` for every bar). */
 export function barWeightOf(eq: EquipmentProfile, bar: BarType): number {
   return bar === 'barbell' ? eq.barWeight : eq.bars?.[bar] ?? eq.barWeight;
@@ -311,8 +320,8 @@ export function barWeightFor(ex: Exercise | string | undefined, eq: EquipmentPro
  * counts honoured). When `total` can't be made, the nearest loadable total is used instead (ties go
  * down) and `exact` is false. `bar` defaults to the main barbell.
  */
-export function plateBreakdown(eq: EquipmentProfile, total: number, bar: number = eq.barWeight): { perSide: number[]; achieved: number; exact: boolean } {
-  const side = (total - bar) / 2;
+export function plateBreakdown(eq: EquipmentProfile, total: number, bar: number = eq.barWeight, sides: 1 | 2 = 2): { perSide: number[]; achieved: number; exact: boolean } {
+  const side = (total - bar) / sides;
   if (side <= EPS) return { perSide: [], achieved: r2(bar), exact: Math.abs(total - bar) < EPS };
   const t = plateTable(eq);
   const target = (side * U) / t.unit;
@@ -322,20 +331,21 @@ export function plateBreakdown(eq: EquipmentProfile, total: number, bar: number 
   while (hi < t.count.length && t.count[hi] < 0) hi++;
   const v = hi < t.count.length && hi - target < target - lo - EPS ? hi : lo;
   const perSide = readPlan(t, v);
-  const achieved = r2(bar + 2 * perSide.reduce((a, b) => a + b, 0));
+  const achieved = r2(bar + sides * perSide.reduce((a, b) => a + b, 0));
   return { perSide, achieved, exact: Math.abs(achieved - total) < EPS };
 }
 
 // ---- Loadable weights per load type ----
 
 /** Every total the bar can be loaded to: bar + 2 x a set of owned plates, ascending. */
-function barbellLoads(eq: EquipmentProfile, bar: number): number[] {
+function barbellLoads(eq: EquipmentProfile, bar: number, sides: 1 | 2 = 2): number[] {
   const t = plateTable(eq);
-  const cached = t.loads.get(bar);
+  const key = sides === 1 ? -(bar + 1) : bar;
+  const cached = t.loads.get(key);
   if (cached) return cached;
   const out: number[] = [];
-  for (let v = 0; v < t.count.length; v++) if (t.count[v] >= 0) out.push(r2(bar + (2 * v * t.unit) / U));
-  t.loads.set(bar, out);
+  for (let v = 0; v < t.count.length; v++) if (t.count[v] >= 0) out.push(r2(bar + (sides * v * t.unit) / U));
+  t.loads.set(key, out);
   return out;
 }
 
@@ -365,7 +375,7 @@ function stackLoads(eq: EquipmentProfile): number[] {
 export function loadableLoads(ex: Exercise | string, eq: EquipmentProfile): number[] {
   const e = typeof ex === 'string' ? getExercise(ex) : ex;
   switch (e.loadType) {
-    case 'barbell': return barbellLoads(eq, barWeightFor(e, eq));
+    case 'barbell': return barbellLoads(eq, barWeightFor(e, eq), platesOnOneSide(e) ? 1 : 2);
     case 'dumbbell': return dumbbellLoads(eq);
     case 'kettlebell': return kettlebellLoads(eq);
     case 'stack': return stackLoads(eq);
