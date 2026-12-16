@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { CalendarX, Dumbbell, Feather, Info, Replace, Settings2, Sparkles, Timer } from 'lucide-react';
 import { getExercise, isMainLift } from '../engine';
 import type { EquipmentProfile, LiftState, LoggedSession, Mesocycle, Prescription } from '../engine';
-import { equipmentSwaps, isPlanStale, getActiveMeso, getLogs, lastLoads, loadEquipment, nextPlannedSession, prescribeCycle, restoreEquipmentSwap, swapForCycle } from '../data/app';
+import { equipmentSwaps, isPlanStale, getActiveMeso, getLogs, lastLoads, loadEquipment, nextPlannedSession, prescribeCycle, restoreEquipmentSwap, setExerciseOverride, swapForCycle } from '../data/app';
 import type { EquipmentSwap } from '../data/app';
 import { WeeklyVolume } from './PlanExplained';
 import { BackfillNotice, BackfillSheet, useBackfillOffer } from './BackfillSheet';
@@ -275,6 +275,7 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
               <p className="muted" data-testid="why-this-weight">{whyLine(detailRx)}{extraRepsNote(detailRx) ? ` (${extraRepsNote(detailRx)})` : ''}</p>
             </>
           )}
+          {next && detailRx && <CustomiseExercise key={detail} id={detail} rx={detailRx} onSaved={() => { setDetail(null); load(); }} />}
           <h3 className="mt16">Last sessions</h3>
           {recent.length === 0 ? <p className="muted">Not trained yet this cycle.</p> : (
             <ul className="list">{recent.map((l) => (
@@ -299,5 +300,34 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
         );
       })()}
     </main>
+  );
+}
+
+/** Fix sets and rep range for one exercise on the sessions still to do. A Rebuild plan resets them. */
+function CustomiseExercise({ id, rx, onSaved }: { id: string; rx: Prescription; onSaved: () => void }) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [sets, setSets] = useState(rx.sets);
+  const [lo, setLo] = useState(rx.repMin);
+  const [hi, setHi] = useState(rx.repMax);
+  const [err, setErr] = useState('');
+  const num = (label: string, v: number, set: (n: number) => void) => (
+    <label className="row between" style={{ minHeight: 44 }}>{label}
+      <input type="number" inputMode="numeric" className="num" style={{ width: 72 }} value={v} onChange={(e) => set(Number(e.target.value))} /></label>
+  );
+  if (!open) return <button type="button" className="link mt16" onClick={() => setOpen(true)}>Customise sets and reps</button>;
+  return (
+    <div className="mt16">
+      <h3>Customise</h3>
+      {num('Sets', sets, setSets)}{num('Lowest reps', lo, setLo)}{num('Top reps', hi, setHi)}
+      {err && <p className="muted" role="alert">{err}</p>}
+      <p className="muted small">Applies to sessions you have not done yet. Rebuilding your plan resets it.</p>
+      <Button block onClick={async () => {
+        const r = await setExerciseOverride(db, id, { sets, repMin: lo, repMax: hi }, new Date().toISOString());
+        if (!r.ok) { setErr(r.reason); return; }
+        toast({ message: `${getExercise(id).name} updated for ${r.changed} session${r.changed === 1 ? '' : 's'}` });
+        onSaved();
+      }}>Save</Button>
+    </div>
   );
 }
