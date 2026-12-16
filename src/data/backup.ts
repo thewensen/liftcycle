@@ -249,6 +249,15 @@ function unionRetired<S extends { id: string }, C extends { id: string; sessions
 }
 
 /**
+ * The newer profile wins, but nothing ever removes a run schedule once saved, so a winner without `runPlan` is
+ * from a file or device that never had one (a backup from before v5, or an older app). Keep the other side's
+ * schedule rather than resetting runs per week, run days, lifting days and pins to the defaults.
+ */
+function keepRunPlan(winner: StoredProfile | null, other: StoredProfile | null | undefined): StoredProfile | null {
+  return winner && !winner.runPlan && other?.runPlan ? { ...winner, runPlan: other.runPlan } : winner;
+}
+
+/**
  * Merge an imported backup into local data. Union by id; on duplicates the newer `updatedAt` wins.
  * Only one mesocycle may be active: the most recently created stays active, others are archived.
  * Idempotent: merging the same file twice changes nothing the second time.
@@ -274,6 +283,7 @@ export function mergeSnapshots(local: Snapshot, incoming: Snapshot): { result: S
   const locations = mergeBy(local.locations ?? [], incoming.locations ?? [], (l) => l.id, summary);
   let profile = local.profile;
   if (incoming.profile && (!profile || incoming.profile.updatedAt > profile.updatedAt)) profile = incoming.profile;
+  profile = keepRunPlan(profile, profile === local.profile ? incoming.profile : local.profile);
 
   // Replay needs the merged custom exercises registered; the global registry is restored (the write path sets it once it succeeds).
   const replayed = withCustomExercises(customExercises, () => replayLiftStates(lifts, logs, fixed, profile));

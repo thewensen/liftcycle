@@ -166,6 +166,19 @@ describe('moved sessions and calendar order', () => {
     expect([FRI, SUN, MON]).not.toContain(dayOf(cal, 'l'));
   });
 
+  it('a hard session moved onto a heavy-legs day stays there, gets the same-day advice, and the rest avoid heavy legs', () => {
+    const cal = planCalendarWeek({ lifts, cardio: [C('i', 'intervals'), C('t', 'tempo'), C('e', 'easy')], fixed: [{ sessionId: 'i', weekday: FRI }] });
+    const moved = cal.placements.find((p) => p.sessionId === 'i')!;
+    expect(moved).toMatchObject({ weekday: FRI, chosen: true, afterLift: true, gapHours: 6 });
+    expect(moved.notes[0]).toMatch(/Same day as heavy legs: lift first, then this session 6-8 hours/);
+    // The other hard session is still kept off heavy legs (and off the days next to the moved one).
+    expect([MON, FRI]).not.toContain(dayOf(cal, 't'));
+    expect([THU, SAT]).not.toContain(dayOf(cal, 't'));
+    // The user chose that day: the note says so, not that no other day was free.
+    expect(cal.notes.some((n) => /no other day was free/.test(n))).toBe(false);
+    expect(cal.notes.some((n) => /You moved a hard session onto a heavy-legs day/.test(n))).toBe(true);
+  });
+
   it('warns about hard sessions on back-to-back days when the user puts them there', () => {
     const cal = planCalendarWeek({ lifts: [], cardio: [C('t', 'tempo'), C('l', 'long')], fixed: [{ sessionId: 't', weekday: SAT }, { sessionId: 'l', weekday: SUN }] });
     expect(cal.placements.every((p) => p.notes.some((n) => /back-to-back/.test(n)))).toBe(true);

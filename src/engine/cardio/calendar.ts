@@ -201,7 +201,9 @@ export function planCalendarWeek(a: {
     if (hardness !== 'easy' && (hardDays.has(next(d)) || hardDays.has((d + 6) % 7))) pn.push('Hard sessions on back-to-back days: keep one of them easy if you can.');
     return { sessionId: s.id, type: s.type, hardness, weekday: d, chosen: chosen.includes(d) || fixedDay.has(s.id), afterLift: !!lift, gapHours, notes: pn };
   });
-  if (placements.some((p) => p.gapHours !== null)) notes.push('A hard session shares a day with heavy legs because no other day was free.');
+  // Only the planner's own placements were forced; a session the user moved there is their choice.
+  if (placements.some((p) => p.gapHours !== null && !fixedDay.has(p.sessionId))) notes.push('A hard session shares a day with heavy legs because no other day was free.');
+  if (placements.some((p) => p.gapHours !== null && fixedDay.has(p.sessionId))) notes.push('You moved a hard session onto a heavy-legs day: lift first and keep the hours apart.');
   const calendar: CalendarDay[] = WEEK.map((weekday) => {
     const lift = a.lifts.find((l) => l.weekday === weekday);
     const cardio = placements.filter((p) => p.weekday === weekday);
