@@ -459,3 +459,8 @@ textarea.text-input { min-height: 88px; padding: 12px 14px; resize: vertical; }
 .stat-tile { background: var(--surface-2); border-radius: var(--r-md); padding: 10px 12px; display: grid; gap: 2px; }
 .stat-tile b { font-size: 17px; } .stat-tile span { font-size: 13px; color: var(--text-2); }
 .row-sub { display: block; font-size: 13px; color: var(--text-2); font-weight: 400; }
+
+/* UX polish: press feedback, no overscroll bounce, small-text floor */
+html, body { overscroll-behavior-y: none; }
+.list-row:active, .tab:active, .seg button:active, .exnav button:active, .opt:active, .set:active { background: var(--surface-3); }
+.muted.small, .small { min-height: 0; font-size: max(13px, .8125rem); }
