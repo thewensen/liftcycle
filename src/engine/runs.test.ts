@@ -77,10 +77,10 @@ describe('Couch-to-5K program', () => {
     expect(runs(8, 3)).toEqual([28]);
   });
 
-  it('keeps the user\'s week 1 and labels what could not be verified', () => {
+  it('keeps the user\'s week 1 and has every NHS week verified', () => {
     expect(C25K[0].source).toBe('user-example');
     expect(C25K.slice(1).every((w) => w.source === 'nhs')).toBe(true);
-    expect(C25K.filter((w) => !w.verified).map((w) => w.week)).toEqual([5, 6, 7, 8]);
+    expect(C25K.filter((w) => !w.verified).map((w) => w.week)).toEqual([]);
   });
 
   it('returns copies, so editing a run never changes the template', () => {

@@ -80,11 +80,11 @@ for (const theme of ['light', 'dark'] as const) {
     await btn(page, 'Back to plan').click();
     await expect(page.getByRole('region', { name: 'Next run' })).toContainText('Week 1 · Run 1');
 
-    // An unverified program week is labelled.
+    // Program weeks name their source (weeks 2-9: the NHS plan).
     await btn(page, 'Log a cardio session').click();
     const form = page.getByRole('dialog');
     await form.getByRole('group', { name: 'Program week' }).getByRole('button', { name: 'Week 6' }).click();
-    await expect(form.getByTestId('program-source')).toContainText('check against your program');
+    await expect(form.getByTestId('program-source')).toContainText('NHS Couch to 5K');
     await form.getByRole('group', { name: 'Program week' }).getByRole('button', { name: 'Week 3' }).click();
     await expect(form.getByTestId('program-source')).toContainText('NHS Couch to 5K');
     await shot(page, '72-run-program-source', theme, false);
