@@ -24,3 +24,4 @@ export * from './quality';
 export * from './custom';
 export * from './quick';
 export { estimateMinutes } from './session';
+export * from './trends';

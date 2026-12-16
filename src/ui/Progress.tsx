@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { usePlanVersion } from './usePlanVersion';
 import { LineChart as LineIcon, Trash2 } from 'lucide-react';
-import { estimate1RM, getExercise, isMainLift, isStalled, MAIN_LIFTS } from '../engine';
+import { estimate1RM, getExercise, repPrs, liftWeeklyVolume, isMainLift, isStalled, MAIN_LIFTS } from '../engine';
 import type { LiftState, LoggedSession, Mesocycle } from '../engine';
 import { bestE1rm, exerciseName, deleteLog, getActiveMeso, getAllLogs, getProfile, restoreLog, setsTarget, weeklySetsByMuscle } from '../data/app';
 import type { StoredProfile } from '../data/backup';
@@ -145,6 +145,20 @@ export function Progress({ onGoToday, sub }: { onGoToday: () => void; sub?: stri
             <p className="muted mt8">Estimated from your sets. It's not a tested max.</p>
             <button type="button" className="link" onClick={() => toggle('e1rm')}>{tables.e1rm ? 'Show as chart' : 'Show as table'}</button>
           </Card>
+          {(() => {
+            const rp = repPrs(logs, cur.exerciseId).slice(0, 8);
+            const wv = liftWeeklyVolume(logs, cur.exerciseId).slice(-6).reverse();
+            return rp.length ? (
+              <Card className="mt12">
+                <p className="eyebrow">Best reps at each weight</p>
+                <table className="data-table num mt8"><thead><tr><th>Weight</th><th>Best reps</th><th>When</th></tr></thead>
+                  <tbody>{rp.map((r) => <tr key={r.load}><td>{u.fmt(r.load)}</td><td>{r.reps}</td><td>{fmtShort(r.date)}</td></tr>)}</tbody></table>
+                <p className="eyebrow mt12">Recent weeks</p>
+                <table className="data-table num mt8"><thead><tr><th>Week of</th><th>Sets</th><th>Total lifted</th></tr></thead>
+                  <tbody>{wv.map((w) => <tr key={w.week}><td>{fmtShort(w.week)}</td><td>{w.sets}</td><td>{u.fmt(Math.round(w.tonnage))}</td></tr>)}</tbody></table>
+              </Card>
+            ) : null;
+          })()}
           {stalled && <div className="mt12"><Notice tone="warn" title={`${SHORT[cur.exerciseId] ?? getExercise(cur.exerciseId).name} hasn't moved in a few weeks.`}>Your review will suggest a fix.</Notice></div>}
         </>
       ) : <p className="muted mt12">Your estimated max appears once a main lift has a few sessions.</p>}

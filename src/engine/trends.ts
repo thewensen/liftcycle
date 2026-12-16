@@ -1,0 +1,52 @@
+// Progress analytics derived from logs (pure; no schema). Warm-up sets never count.
+import type { LoggedSession } from './types';
+
+export interface RepPr {
+  load: number;
+  reps: number;
+  date: string;
+}
+
+/** Best reps at each load for one exercise, heaviest first. Ties keep the earliest date. */
+export function repPrs(logs: readonly LoggedSession[], exerciseId: string): RepPr[] {
+  const best = new Map<number, RepPr>();
+  const ordered = [...logs].sort((a, b) => a.date.localeCompare(b.date));
+  for (const l of ordered) {
+    for (const s of l.sets) {
+      if (s.warmup || s.exerciseId !== exerciseId || !(s.load > 0) || !(s.reps > 0)) continue;
+      const cur = best.get(s.load);
+      if (!cur || s.reps > cur.reps) best.set(s.load, { load: s.load, reps: s.reps, date: l.date });
+    }
+  }
+  return [...best.values()].sort((a, b) => b.load - a.load);
+}
+
+export interface WeekVolume {
+  /** Monday of the week, YYYY-MM-DD (UTC). */
+  week: string;
+  sets: number;
+  tonnage: number;
+}
+
+function mondayOf(iso: string): string {
+  const d = new Date(iso);
+  const day = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - day);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Working sets and tonnage (kg x reps) of one exercise per week, oldest first. */
+export function liftWeeklyVolume(logs: readonly LoggedSession[], exerciseId: string): WeekVolume[] {
+  const weeks = new Map<string, WeekVolume>();
+  for (const l of logs) {
+    for (const s of l.sets) {
+      if (s.warmup || s.exerciseId !== exerciseId) continue;
+      const wk = mondayOf(l.date);
+      const w = weeks.get(wk) ?? { week: wk, sets: 0, tonnage: 0 };
+      w.sets += 1;
+      w.tonnage += s.load * s.reps;
+      weeks.set(wk, w);
+    }
+  }
+  return [...weeks.values()].sort((a, b) => a.week.localeCompare(b.week));
+}
