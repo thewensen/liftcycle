@@ -216,6 +216,10 @@ export function prescribe(
     byE1rm = true;
     // The load the estimate predicts for the bottom of the range at the target RIR (no % cap).
     load = snapLoad(ex, eq, basis * pctOf1RM(repMin, rir));
+    // Never lower than the last session's load unless a reset (two misses) just happened: a completed
+    // session must not drop the weight because a logged RIR or the plate rounding nudged the estimate.
+    const last = state.outcomes[state.outcomes.length - 1];
+    if (last !== undefined && last !== 'reset' && state.workingLoad > 0) load = Math.max(load, snapLoad(ex, eq, state.workingLoad, 'floor'));
     reasons.push(`From e1RM ${basis.toFixed(1)} kg: ${repMin} reps @ RIR ${rir}`);
     reasons.push(`Double progression: reach ${repMax} reps on all sets, then add weight`);
   } else {
