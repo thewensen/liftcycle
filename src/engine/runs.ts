@@ -28,15 +28,10 @@ const MIN = 60;
  * https://www.nhs.uk/better-health/get-active/get-running-with-couch-to-5k/couch-to-5k-running-plan/
  * (also https://www.nhs.uk/live-well/exercise/running-and-aerobic-exercises/get-running-with-couch-to-5k/).
  *
- * HOW IT WAS CHECKED (be honest about it): nhs.uk could not be fetched directly from the build
- * environment, so the intervals were checked against search-engine summaries of the NHS pages, and
- * the run totals the NHS lists (week 1 28'30", week 2 29', week 3 25', week 4 31'30", week 5 run 1 31',
- * week 9 40' with warm-up and cool-down) were recomputed from the intervals below.
- *   - Weeks 2, 3, 4 and 9: matched the NHS summaries. `verified: true`.
- *   - Week 5: runs 1 and 2 matched; run 3 (20' continuous) is from the common plan. `verified: false`.
- *   - Weeks 6, 7 and 8: 5'/8'/5', 10'/10', 25' continuous, then 25' and 28' x3, matched one summary and
- *     the commonly published plan, but not a page I could read. `verified: false`; the UI says
- *     "check against your program".
+ * HOW IT WAS CHECKED: weeks 5-9 were checked against the NHS running plan page (first link above)
+ * on 15 Dec 2026; every interval and the run total it lists matched (week 5 31'/31'/30', week 6
+ * 34'/33'/35', week 7 35', week 8 38', week 9 40', each with the 5' warm-up and cool-down walks).
+ * Weeks 2-4 matched summaries of the same page earlier. All are `verified: true`.
  *   - Week 1: THE USER'S OWN VARIANT, 4 x (5' run + 2' walk). It is far harder than the NHS week 1
  *     (7 x (1' jog + 1'30" walk) + 1' jog, kept as `C25K_STANDARD_WEEK1`), so NHS weeks 2-4 are
  *     easier than the user's week 1. The user can edit any interval.
@@ -71,11 +66,12 @@ export const C25K: ProgramWeek[] = [
   // NHS week 4: 3' jog, 1'30" walk, 5' jog, 2'30" walk, 3' jog, 1'30" walk, 5' jog (31'30").
   { week: 4, source: 'nhs', verified: true, runs: same(wrap(ladder([3, 5, 3, 5], [1.5, 2.5, 1.5]))) },
   // NHS week 5: run 1 is 5' / 5' / 5' with 3' walks (31'), run 2 is 8' + 8' with a 5' walk (31'), run 3 is 20' continuous (30').
-  { week: 5, source: 'nhs', verified: false, runs: [wrap(ladder([5, 5, 5], [3, 3])), wrap(ladder([8, 8], [5])), continuous(20)] },
+  { week: 5, source: 'nhs', verified: true, runs: [wrap(ladder([5, 5, 5], [3, 3])), wrap(ladder([8, 8], [5])), continuous(20)] },
   // NHS week 6: run 1 is 5' / 8' / 5' with 3' walks (34'), run 2 is 10' + 10' with a 3' walk (33'), run 3 is 25' continuous (35').
-  { week: 6, source: 'nhs', verified: false, runs: [wrap(ladder([5, 8, 5], [3, 3])), wrap(ladder([10, 10], [3])), continuous(25)] },
-  { week: 7, source: 'nhs', verified: false, runs: same(continuous(25)) },
-  { week: 8, source: 'nhs', verified: false, runs: same(continuous(28)) },
+  { week: 6, source: 'nhs', verified: true, runs: [wrap(ladder([5, 8, 5], [3, 3])), wrap(ladder([10, 10], [3])), continuous(25)] },
+  // NHS weeks 7 and 8: 25' (35') and 28' (38') continuous, all three runs.
+  { week: 7, source: 'nhs', verified: true, runs: same(continuous(25)) },
+  { week: 8, source: 'nhs', verified: true, runs: same(continuous(28)) },
   { week: 9, source: 'nhs', verified: true, runs: same(continuous(30)) },
 ];
 
