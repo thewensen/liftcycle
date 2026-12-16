@@ -4,15 +4,16 @@ import {
   checkStartingWeight, estimateFromRelated, hasOwnData, isLoadable, knownLifts, loadableLoads, seedLiftState,
   auditSwap, SAFETY_RULES, explainPlan, profileOf, missingFor, suggestedPriorities, weekVolume, weekVolumeChange, normaliseEquipment, normaliseGoals, planNextCycle, nextStep, prescribe, reorderSession, substitute, swapPlanned, updateLiftState,
   advanceRun, planLink, suggestLink, normaliseRunPlan, repeatWeekRef, structureError,
-  buildC25kCycle, c25kView, CARDIO_MODALITIES, continuousStructure, LEGACY_C25K_CYCLE_ID, linkToCycle,
+  applyExerciseOverride, buildC25kCycle, c25kView, CARDIO_MODALITIES, continuousStructure, LEGACY_C25K_CYCLE_ID, linkToCycle,
 } from '../engine';
 import type {
-  AdhocInfo, CustomTemplate, CycleChange, Equipment, GenerateInput, PlanExplanation, EquipmentProfile, Goals, LiftState, MuscleGroup, NextStep, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
+  ExerciseOverride, AdhocInfo, CustomTemplate, CycleChange, Equipment, GenerateInput, PlanExplanation, EquipmentProfile, Goals, LiftState, MuscleGroup, NextStep, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
   BackfillMatch, VolumeChange, CardioCycle, CardioModality, CardioSessionType, Segment, RunClock, RunLog, RunPlan, RunProgramRef, RunStructure, Track, Weakness,
 } from '../engine';
 import { getEquipment, mergeSnapshots, replayLiftStates } from './backup';
 import type { MergeSummary, Review, StoredProfile } from './backup';
 import { DEFAULT_SETTINGS, DRAFT_KEY, readSnapshot, RUN_DRAFT_KEY, SETTINGS_KEY, writeSnapshot } from './db';
+import { csvToIronLedger, isHistoryCsv } from './importers/csvHistory';
 import { convertIronLedger, parseIronLedger, resolveImport, resolveRuns } from './importers/ironLedger';
 import type { ImportResolution, IronLedgerImport, RunImportCounts } from './importers/ironLedger';
 import type { LiftCycleDB, Settings } from './db';
@@ -610,7 +611,7 @@ export async function updateProfile(db: LiftCycleDB, patch: Partial<Pick<StoredP
 
 /** Parse and convert an Iron Ledger export for preview. Throws ImportError with a user-facing message. */
 export function readIronLedger(text: string, now: string): IronLedgerImport {
-  return convertIronLedger(parseIronLedger(text), now);
+  return convertIronLedger(isHistoryCsv(text) ? csvToIronLedger(text, now) : parseIronLedger(text), now);
 }
 
 /** What importing would do against the stored data, for the preview (updated / unchanged / skipped older). */
@@ -1136,3 +1137,17 @@ export async function clearRunDraft(db: LiftCycleDB): Promise<void> {
   await db.kv.delete(RUN_DRAFT_KEY);
 }
 export * from './custom';
+
+/** Fix sets and/or the rep range of one exercise on the active cycle's sessions not yet done. */
+export async function setExerciseOverride(
+  db: LiftCycleDB, exerciseId: string, o: ExerciseOverride, now: string,
+): Promise<{ ok: true; changed: number } | { ok: false; reason: string }> {
+  if (await db.kv.get(DRAFT_KEY)) return { ok: false, reason: 'A session is in progress. Finish or discard it first.' };
+  const meso = await getActiveMeso(db);
+  if (!meso) return { ok: false, reason: 'There is no active plan.' };
+  const logs = (await db.logs.toArray()).filter((l) => l.mesoId === meso.id);
+  const r = applyExerciseOverride(meso, logs, exerciseId, o, now);
+  if (!r.ok) return r;
+  await db.mesocycles.put(r.meso);
+  return { ok: true, changed: r.changed };
+}
