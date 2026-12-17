@@ -1,3 +1,4 @@
+import { useDismissed } from './useDismissed';
 import { useEffect, useState } from 'react';
 import { CalendarX, Dumbbell, Feather, Info, Replace, Settings2, Sparkles, Timer } from 'lucide-react';
 import { getExercise, isMainLift } from '../engine';
@@ -49,6 +50,7 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [detail, setDetail] = useState<string | null>(null);
   const [swap, setSwap] = useState<string | null>(null);
+  const { dismissed, dismiss } = useDismissed();
   const [eqSwaps, setEqSwaps] = useState<EquipmentSwap[]>([]);
   const [stale, setStale] = useState(false);
   const [backfill, setBackfill] = useState(false);
@@ -157,9 +159,9 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
         </Card>
       )}
 
-      {eqSwaps.filter((s) => s.missing.length > 0).map((s) => (
+      {eqSwaps.filter((s) => s.missing.length > 0 && !dismissed.has(`swap:${s.from}`)).map((s) => (
         <div className="mt12" key={s.from} data-testid="equipment-swap">
-          <Notice tone="info" title={`${getExercise(s.from).name} swapped for ${getExercise(s.to).name}`}
+          <Notice tone="info" onDismiss={() => dismiss(`swap:${s.from}`)} title={`${getExercise(s.from).name} swapped for ${getExercise(s.to).name}`}
             action={<Button size="sm" onClick={async () => {
               const restored = await restoreEquipmentSwap(db, s.from, new Date().toISOString());
               toast({ message: `Restored ${restored.map((id) => getExercise(id).name).join(', ')}. Equipment updated.` });

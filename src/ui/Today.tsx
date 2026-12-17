@@ -16,6 +16,7 @@ import { extraRepsNote, setsReps } from './copy';
 import { newDraft } from './session/draft';
 import type { Draft } from './session/draft';
 import { daysAgo, fmtDay, localDay, useUnits } from './util';
+import { useDismissed } from './useDismissed';
 import { usePlanVersion } from './usePlanVersion';
 import { dayNames, sessionName } from './dayName';
 import { useStoredInAccount } from './account/storedIn';
@@ -47,6 +48,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
   const [lastDate, setLastDate] = useState<string | null>(null);
   const [rx, setRx] = useState<Prescription[]>([]);
   const [readiness, setReadiness] = useState<number | null>(null);
+  const { dismissed, dismiss } = useDismissed();
   const [deloadNow, setDeloadNow] = useState(false);
   const [suggestion, setSuggestion] = useState<string | null>(null);
   const [nudge, setNudge] = useState(false);
@@ -250,12 +252,12 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
               }))} />
           </div>
         )}
-        {effective!.deload && (
-          <div className="mt12"><Notice tone="light" title="Deload week: half the sets, a bit lighter.">An easy week so you recover and come back stronger.</Notice></div>
+        {effective!.deload && !dismissed.has(`deload:${meso.id}:${effective!.week}`) && (
+          <div className="mt12"><Notice tone="light" onDismiss={() => dismiss(`deload:${meso.id}:${effective!.week}`)} title="Deload week: half the sets, a bit lighter.">An easy week so you recover and come back stronger.</Notice></div>
         )}
-        {suggestion && !session.deload && (
+        {suggestion && !session.deload && !dismissed.has(`easier:${meso.id}:${session.week}`) && (
           <div className="mt12">
-            <Notice tone="warn" title="Consider an easier session" action={
+            <Notice tone="warn" onDismiss={() => dismiss(`easier:${meso.id}:${session.week}`)} title="Consider an easier session" action={
               <label className="check"><input type="checkbox" checked={deloadNow} onChange={(e) => setDeloadNow(e.target.checked)} /><span>Make this a deload session</span></label>
             }>{suggestion}.</Notice>
           </div>
