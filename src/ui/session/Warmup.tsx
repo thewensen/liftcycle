@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Check, ChevronDown, SkipForward } from 'lucide-react';
-import { barWeightFor, generalWarmup, generalWarmupMinutes, getExercise } from '../../engine';
+import { barWeightFor, platesOnOneSide, generalWarmup, generalWarmupMinutes, getExercise } from '../../engine';
 import type { EquipmentProfile, WarmupSet } from '../../engine';
 import { Button } from '../components';
 import { useUnits } from '../util';
@@ -65,7 +65,7 @@ export function RampSets({ exerciseId, sets, eq, warm, onSet }: {
           return (
             <div key={key} className={`wset${state ? ` ${state}` : ''}`}>
               <span className="n">{state === 'done' ? <Check size={14} strokeWidth={3} aria-hidden /> : `W${i + 1}`}</span>
-              <span className="grow"><b>{what}</b>{s.kind !== 'bar' && barbell && <span className="muted small"> {plateText(eq, s.load, barWeightFor(exerciseId, eq))}</span>}{state === 'skipped' && <span className="muted small"> · skipped</span>}</span>
+              <span className="grow"><b>{what}</b>{s.kind !== 'bar' && barbell && <span className="muted small"> {plateText(eq, s.load, barWeightFor(exerciseId, eq), platesOnOneSide(exerciseId))}</span>}{state === 'skipped' && <span className="muted small"> · skipped</span>}</span>
               {state ? (
                 <Button size="sm" variant="ghost" onClick={() => onSet(key, set, null)} aria-label={`Undo warm-up set ${i + 1}`}>Undo</Button>
               ) : (

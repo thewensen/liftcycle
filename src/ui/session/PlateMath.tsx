@@ -1,4 +1,4 @@
-import { barWeightFor, getExercise, plateBreakdown } from '../../engine';
+import { barWeightFor, getExercise, plateBreakdown, platesOnOneSide } from '../../engine';
 import type { EquipmentProfile } from '../../engine';
 import { Button, Card } from '../components';
 import { useUnits } from '../util';
@@ -47,9 +47,9 @@ export function plateLayout(perSide: number[]) {
 export const emptyBarText = (barKg: number) => `Empty bar · ${Number(barKg.toFixed(2)).toLocaleString('en-AU')} kg`;
 
 /** Plates per side in words, for a load on `bar` (default: the main barbell). */
-export function plateText(eq: EquipmentProfile, load: number, bar: number = eq.barWeight): string {
-  const r = plateBreakdown(eq, load, bar);
-  return r.perSide.length ? `${r.perSide.join(' + ')} per side` : emptyBarText(bar);
+export function plateText(eq: EquipmentProfile, load: number, bar: number = eq.barWeight, one = false): string {
+  const r = plateBreakdown(eq, load, bar, one ? 1 : 2);
+  return r.perSide.length ? `${r.perSide.join(' + ')} ${one ? 'on the end' : 'per side'}` : emptyBarText(bar);
 }
 
 /** Spec 1.4 plate maths: bar drawn to scale per side plus text; dumbbells and stacks in words. */
@@ -84,12 +84,13 @@ export function PlateMath({ exerciseId, load, eq, onCantLoad }: { exerciseId: st
   }
   // Only plates the user owns, on the bar this exercise uses (barbell, EZ, Smith or trap bar).
   const bar = barWeightFor(ex, eq);
-  const r = plateBreakdown(eq, load, bar);
+  const one = platesOnOneSide(ex);
+  const r = plateBreakdown(eq, load, bar, one ? 1 : 2);
   return (
     <Card className="mt12" data-testid="plate-card">
-      <div className="row between"><h3>Load each side</h3><span className="muted num">{u.fmt(bar)} bar</span></div>
+      <div className="row between"><h3>{one ? 'Load the end of the bar' : 'Load each side'}</h3><span className="muted num">{u.fmt(bar)} bar</span></div>
       <PlateBar perSide={r.perSide} bar={bar} />
-      <p className="num" style={{ fontWeight: 650 }}>{r.perSide.length ? <>{r.perSide.join(' + ')} <span className="muted">per side</span></> : emptyBarText(bar)}</p>
+      <p className="num" style={{ fontWeight: 650 }}>{r.perSide.length ? <>{r.perSide.join(' + ')} <span className="muted">{one ? 'on the end' : 'per side'}</span></> : emptyBarText(bar)}</p>
       {!r.exact && <p className="muted mt8" role="status">Your plates can't make {u.fmt(load)}. Nearest you can load: {u.fmt(r.achieved)}.</p>}
       {onCantLoad && <Button size="sm" variant="ghost" className="mt8" onClick={onCantLoad}>Can't load this?</Button>}
     </Card>
