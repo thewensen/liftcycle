@@ -8,6 +8,7 @@ import type { StoredProfile } from '../data/backup';
 import { db } from '../data/instance';
 import { LineChart } from './charts/LineChart';
 import { Radar } from './charts/Radar';
+import { BodyHeatmap } from './charts/BodyHeatmap';
 import { VolumeBars, muscleName } from './charts/VolumeBars';
 import { Badge, Button, Card, EmptyState, Notice, Segmented, Sheet, Skeleton, useToast } from './components';
 import { fmtShort, useUnits } from './util';
@@ -168,6 +169,12 @@ export function Progress({ onGoToday, sub }: { onGoToday: () => void; sub?: stri
         <Segmented label="Period" value={range} onChange={setRange} options={[{ value: 'week', label: 'Latest week' }, { value: 'avg4', label: 'Last 4 weeks avg' }]} />
         <VolumeBars data={vol} target={target} />
         <p className="muted small">Green band: {target[0]}–{target[1]} sets a week for your goals.</p>
+      </Card>
+
+      <Card className="mt12">
+        <h3>Body heatmap</h3>
+        <p className="muted small">Darker means more sets against your target ({range === 'week' ? 'latest week' : 'last 4 weeks avg'}).</p>
+        <BodyHeatmap data={vol} target={target[0]} />
       </Card>
 
       <Card className="mt12">
