@@ -210,7 +210,7 @@ describe('caps and floors across a sweep of exercises, equipment and strengths',
           if (ex.loadType === 'barbell') expect(rx.load, tag).toBeGreaterThanOrEqual(barWeightFor(ex, eq));
           expect(snapLoad(ex, eq, rx.load), tag).toBe(rx.load);
           expect(Number.isFinite(rx.load) && rx.load > 0, tag).toBe(true);
-          const ceiling = Math.max(floor, seed.e1rm * pctOf1RM(p.repMin, p.targetRir) * SEED_DISCOUNT.sameFamilyMedium);
+          const ceiling = Math.max(floor, seed.e1rm * pctOf1RM(p.repMin, p.targetRir) * seed.discount);
           expect(rx.load, tag).toBeLessThanOrEqual(ceiling + 1e-9);
           // The empty bar / lightest weight is the floor even when it is above a very weak lifter's estimate.
           expect(rx.load, tag).toBeLessThanOrEqual(Math.max(floor, seed.e1rm));
@@ -305,5 +305,13 @@ describe('checkStartingWeight (sanity bounds for "Set my starting weight")', () 
     expect(maxPlausibleE1rm('cable_crunch')).toBe(150); // no relation: pattern ceiling
     expect(maxPlausibleE1rm('db_side_bend')).toBeCloseTo(60, 6); // per dumbbell
     for (const ex of EXERCISES.filter((e) => isLoadable(e))) expect(maxPlausibleE1rm(ex.id), ex.id).toBeGreaterThan(0);
+  });
+});
+
+describe('isolation starts', () => {
+  it('starts a pushdown near what a bench lifter can actually do, not far below it', () => {
+    const seed = estimateFromRelated('pushdown', [{ exerciseId: 'bench', e1rm: 90 }])!;
+    expect(seed.discount).toBe(SEED_DISCOUNT.isolation);
+    expect(seedLoad(seed, 12, 2)).toBeGreaterThan(18);
   });
 });

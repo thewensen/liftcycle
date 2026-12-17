@@ -102,11 +102,11 @@ export const RELATIONS: Record<string, Relation | null> = {
   low_high_fly: r('bench', 0.1),
   pec_deck: r('bench', 0.45),
   db_fly: r('bench', 0.15),
-  pushdown: r('bench', 0.35),
+  pushdown: r('bench', 0.5), // cable stacks run light on the pin; a 20 kg x 30 first set at a bench e1RM near 90 showed 0.35 was too low
   machine_triceps_ext: r('bench', 0.4),
   band_pushdown: null,
   db_triceps_ext: r('bench', 0.25),
-  cable_triceps_ext: r('bench', 0.3),
+  cable_triceps_ext: r('bench', 0.4),
   skull_crusher: r('bench', 0.35),
   db_skull_crusher: r('bench', 0.12),
   bench_dip: null,
@@ -186,7 +186,7 @@ export const ANCHOR_LINKS: { from: Anchor; to: Anchor; ratio: number; confidence
 
 /** Fraction of the predicted working load to start at: technique and skill on a new exercise come first. */
 /** Medium-confidence estimates start at 80%, other same-family or reliable-link ones at 75%, the rest at 70%. */
-export const SEED_DISCOUNT = { sameFamilyMedium: 0.8, sameFamilyLow: 0.75, otherFamily: 0.7 } as const;
+export const SEED_DISCOUNT = { sameFamilyMedium: 0.8, sameFamilyLow: 0.75, otherFamily: 0.7, isolation: 0.9 } as const;
 
 /** Relation of an exercise (from the table; unknown ids or unloadable targets: null). */
 export function relationFor(id: string): Relation | null {
@@ -271,7 +271,8 @@ export function estimateFromRelated(exerciseId: string, known: KnownLift[]): Lif
   const e1rm = xs.reduce((a, x) => a + x.value, 0) / xs.length;
   if (!(e1rm > 0) || !Number.isFinite(e1rm)) return null;
   const confidence: SeedConfidence = tier === 0 && target.confidence === 'medium' ? 'medium' : 'low';
-  const discount = tier === 3 ? SEED_DISCOUNT.otherFamily : confidence === 'medium' ? SEED_DISCOUNT.sameFamilyMedium : SEED_DISCOUNT.sameFamilyLow;
+  const isolationTarget = getExercise(exerciseId).pattern === 'isolation' && tier !== 3;
+  const discount = isolationTarget ? SEED_DISCOUNT.isolation : tier === 3 ? SEED_DISCOUNT.otherFamily : confidence === 'medium' ? SEED_DISCOUNT.sameFamilyMedium : SEED_DISCOUNT.sameFamilyLow;
   return {
     e1rm: round2(e1rm), discount, confidence,
     from: [...xs].sort((x, y) => y.k.e1rm - x.k.e1rm).map((x) => ({ exerciseId: x.k.exerciseId, e1rm: round2(x.k.e1rm) })),
