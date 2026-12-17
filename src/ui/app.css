@@ -239,16 +239,17 @@ details.why-box > summary::-webkit-details-marker { display: none; }
 .set-wrap .set { flex: 1; }
 .dock { position: fixed; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); border-radius: var(--r-lg) var(--r-lg) 0 0; box-shadow: var(--shadow-up); padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); z-index: 30; }
 .dock .inner { max-width: 398px; margin: 0 auto; }
-.timer { position: fixed; inset: auto 0 0 0; background: var(--surface); color: var(--text); border-top: 1px solid var(--line); border-radius: var(--r-lg) var(--r-lg) 0 0; box-shadow: var(--shadow-up); padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); z-index: 30; animation: rise var(--d-base) var(--ease-settle); }
-.timer .inner { max-width: 398px; margin: 0 auto; }
-.tring { position: relative; width: 176px; height: 176px; margin: 0 auto; }
+.timer { position: fixed; inset: auto 0 0 0; background: var(--surface); color: var(--text); border-top: 1px solid var(--line); border-radius: var(--r-lg) var(--r-lg) 0 0; box-shadow: var(--shadow-up); padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); z-index: 30; animation: rise var(--d-base) var(--ease-settle); }
+.timer .inner { max-width: 398px; margin: 0 auto; display: flex; align-items: center; gap: 12px; }
+.tring { position: relative; width: 76px; height: 76px; flex: none; }
 .tring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
 .tring .arc { transition: stroke-dashoffset 1s linear; }
 .tring .c { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; text-align: center; gap: 2px; }
-.tring .t { font: 600 46px/1 var(--font-num); font-variant-numeric: tabular-nums lining-nums; font-feature-settings: "tnum" 1; }
+.tring .t { font: 600 22px/1 var(--font-num); font-variant-numeric: tabular-nums lining-nums; font-feature-settings: "tnum" 1; }
 .tring small { color: var(--text-2); max-width: 120px; }
-.trow { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 14px; }
-.trow .btn { min-height: 52px; padding: 0; }
+.tring .eyebrow { display: none; }
+.trow { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; flex: 1; }
+.trow .btn { min-height: 48px; padding: 0; }
 
 /* Plate maths */
 .plates { display: block; margin: 8px 0; max-width: 100%; height: auto; }
