@@ -126,6 +126,16 @@ for (const theme of ['light', 'dark'] as const) {
     const at = await page.getByTestId('run-elapsed').textContent();
     await page.clock.fastForward('05:00');
     await expect(page.getByTestId('run-elapsed')).toHaveText(at!);
+    // The draft is saved asynchronously: wait until the paused state is stored, or the reload can race it.
+    await expect.poll(() => page.evaluate(() => new Promise<boolean>((res) => {
+      const r = indexedDB.open('liftcycle');
+      r.onerror = () => res(false);
+      r.onsuccess = () => {
+        const g = r.result.transaction('kv').objectStore('kv').get('runDraft');
+        g.onerror = () => res(false);
+        g.onsuccess = () => { r.result.close(); res(g.result?.value?.clock?.pausedAt != null); };
+      };
+    }))).toBe(true);
     await page.reload();
     await expect(page.getByTestId('run-elapsed')).toHaveText(at!);
     await expect(btn(page, 'Resume')).toBeVisible();
