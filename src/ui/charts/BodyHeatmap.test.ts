@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { heatOpacity } from './BodyHeatmap';
+import { heatLevel } from './BodyHeatmap';
 
-describe('heatOpacity', () => {
-  it('is zero with no volume and rises to a cap', () => {
-    expect(heatOpacity(0)).toBe(0);
-    expect(heatOpacity(NaN)).toBe(0);
-    expect(heatOpacity(0.5)).toBeLessThan(heatOpacity(1));
-    expect(heatOpacity(1)).toBeLessThan(heatOpacity(1.25));
-    expect(heatOpacity(5)).toBeCloseTo(0.95);
+describe('heatLevel', () => {
+  it('bins sets against target', () => {
+    expect(heatLevel(0)).toBe(0);
+    expect(heatLevel(NaN)).toBe(0);
+    expect(heatLevel(0.3)).toBe(1);
+    expect(heatLevel(0.8)).toBe(2);
+    expect(heatLevel(1)).toBe(3);
+    expect(heatLevel(2)).toBe(4);
   });
 });

@@ -173,7 +173,7 @@ export function Progress({ onGoToday, sub }: { onGoToday: () => void; sub?: stri
 
       <Card className="mt12">
         <h3>Body heatmap</h3>
-        <p className="muted small">Darker means more sets against your target ({range === 'week' ? 'latest week' : 'last 4 weeks avg'}).</p>
+        <p className="muted small">Stronger colour means more sets against your target ({range === 'week' ? 'latest week' : 'last 4 weeks avg'}).</p>
         <BodyHeatmap data={vol} target={target[0]} />
       </Card>
 
