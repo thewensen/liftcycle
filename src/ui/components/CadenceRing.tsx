@@ -33,7 +33,7 @@ export function CadenceRing({ states, size = 108, stroke = 10, gap = 26, center,
         const len = ((a1 - a0) / 360) * 2 * Math.PI * R;
         return (
           <path key={i} className={`${CLS[s]}${draw && s !== 'todo' && s !== 'dl' ? ' ring-draw' : ''}`} d={`M${x0.toFixed(2)} ${y0.toFixed(2)}A${R} ${R} 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`}
-            fill="none" strokeWidth={s === 'now' ? stroke + 2 : stroke} strokeLinecap="round" strokeDasharray={s === 'dl' ? '2 7' : undefined}
+            fill="none" strokeWidth={s === 'now' ? stroke + 2 : stroke} strokeLinecap="round" strokeDasharray={s === 'dl' ? '0.1 21' : undefined}
             style={{ '--len': len.toFixed(1), animationDelay: `${i * 60}ms` } as React.CSSProperties} />
         );
       })}

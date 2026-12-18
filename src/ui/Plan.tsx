@@ -141,13 +141,20 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
             const past = meso.sessions.filter((s) => s.week === n).every((s) => done.has(s.id));
             const label = past ? '✓' : n === nowWeek && next ? 'now' : n === deloadWeek ? 'deload' : n === peakWeek ? 'peak' : '';
             return (
-              <button type="button" key={n} className={`wk${past ? ' past' : ''}${n === deloadWeek ? ' dl' : ''}`} aria-pressed={n === w}
+              <button type="button" key={n} className={`wk${past ? ' past' : n === nowWeek && next ? ' now' : n === deloadWeek ? ' dl' : n === peakWeek ? ' pk' : ''}`} aria-pressed={n === w}
                 aria-label={`Week ${n}${past ? ', done' : ''}${n === deloadWeek ? ', deload' : n === peakWeek ? ', peak' : ''}`} onClick={() => setWeek(n)}>
                 {n}<small aria-hidden>{label}</small>
               </button>
             );
           })}
         </div>
+        <p className="wk-legend" aria-hidden>
+          <span><i style={{ '--c': 'var(--go)' } as React.CSSProperties} />Done</span>
+          <span><i style={{ '--c': 'var(--accent)' } as React.CSSProperties} />Current</span>
+          <span><i style={{ '--c': 'var(--line-strong)' } as React.CSSProperties} />Upcoming</span>
+          {peakWeek && <span><i style={{ '--c': 'var(--warn)' } as React.CSSProperties} />Peak</span>}
+          {deloadWeek && <span><i className="dl" style={{ '--c': 'var(--light)' } as React.CSSProperties} />Deload</span>}
+        </p>
       </Card>
 
       {!next && (
