@@ -87,6 +87,7 @@ export async function onboard(db: LiftCycleDB, input: OnboardInput): Promise<Mes
     id: input.mesoId, index: 1, goals, daysPerWeek: input.daysPerWeek, liftTracks: tracksOf(lifts),
     defaultTrack: track, adjustments: EMPTY_ADJUSTMENTS, liftStates: lifts, now: input.now, equipment, preferred: input.preferred, priorities,
     sessionMinutes: (await getSettings(db)).sessionMinutes,
+    hardLimit: (await getSettings(db)).hardSessionLimit,
   });
   await db.transaction('rw', [db.kv, db.mesocycles, db.lifts], async () => {
     await db.kv.put({ key: 'profile', value: profile });
@@ -338,6 +339,7 @@ export async function draftReview(db: LiftCycleDB, opts: { goals?: Goals; now: s
     equipment: getEquipment(profile),
     priorities: profile.priorities ?? [],
     sessionMinutes: (await getSettings(db)).sessionMinutes,
+    hardLimit: (await getSettings(db)).hardSessionLimit,
   });
   // A custom plan carries over (the user's exercises; Auto fields re-run with the new cycle's progression), unless
   // the user lets the app build the next one. A plan chosen "At my next cycle" starts here.
@@ -781,6 +783,7 @@ export async function planInput(db: LiftCycleDB, meso: Mesocycle, profile: Store
     liftTracks: tracksOf(lifts), defaultTrack: initialTrack(profile.experienceMonths), adjustments: meso.adjustments,
     blockPhase: meso.blockPhase, liftStates: lifts, now, equipment: getEquipment(profile), priorities,
     sessionMinutes: (await getSettings(db)).sessionMinutes,
+    hardLimit: (await getSettings(db)).hardSessionLimit,
   };
 }
 
@@ -805,6 +808,12 @@ export async function planQuality(db: LiftCycleDB, now: string = new Date().toIS
     sessionMinutes: settings.sessionMinutes,
     accepted: settings.shortSessionOk === settings.sessionMinutes,
   };
+}
+
+/** Hard limit on: sessions never exceed the chosen length (cuts below the usual floors). Marks the plan for a rebuild. */
+export async function setHardSessionLimit(db: LiftCycleDB, hard: boolean): Promise<void> {
+  await saveSettings(db, { hardSessionLimit: hard || undefined });
+  await markPlanStale(db);
 }
 
 /** "Use 75 min": save the session length and mark the plan for a rebuild. "Keep 60": remember the choice. */

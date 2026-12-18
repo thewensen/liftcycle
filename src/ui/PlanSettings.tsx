@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import type { Goals } from '../engine';
-import { chooseSessionLength, getActiveMeso, getLogs, getProfile, isPlanStale, nextPlannedSession, saveTimeBudget, updateProfile } from '../data/app';
+import { chooseSessionLength, setHardSessionLimit, getActiveMeso, getLogs, getProfile, isPlanStale, nextPlannedSession, saveTimeBudget, updateProfile } from '../data/app';
 import type { StoredProfile } from '../data/backup';
 import type { Settings as AppSettings } from '../data/db';
 import { db } from '../data/instance';
@@ -106,6 +106,8 @@ export function PlanSettings({ settings, onChanged, onReview, onBack }: { settin
         <div className="row between"><h3>Session length</h3><InfoButton about="session length" title="Session length" rows={[{ label: 'When it applies', text: PLAN_INFO.length }]} /></div>
         <Segmented label="Session length" value={settings.sessionMinutes} scroll options={SESSION_LENGTHS.map((d) => ({ value: d, label: `${d} min` }))}
           onChange={async (m) => { await chooseSessionLength(db, { use: m }); setChecked((n) => n + 1); onChanged(); }} />
+        <label className="check"><input type="checkbox" checked={!!settings.hardSessionLimit} onChange={async (e) => { await setHardSessionLimit(db, e.target.checked); setChecked((n) => n + 1); onChanged(); }} />
+          <span>Hard limit: never plan a longer session. Some muscles may get fewer sets.</span></label>
       </Card>
       <div className="mt12"><PlanCheck refresh={checked} onChanged={() => { setChecked((n) => n + 1); onChanged(); }} /></div>
 
