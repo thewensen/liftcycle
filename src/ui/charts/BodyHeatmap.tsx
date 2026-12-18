@@ -37,9 +37,10 @@ export function heatLevel(ratio: number): 0 | 1 | 2 | 3 | 4 {
   if (ratio < 1.5) return 3;
   return 4;
 }
-const MIX = [0, 22, 45, 72, 100];
-const LEVEL_LABEL = ['None', 'Under half', 'Below target', 'On target', 'Well above'];
-const shade = (l: number) => (l === 0 ? 'var(--chart-grid)' : `color-mix(in srgb, var(--accent) ${MIX[l]}%, var(--surface))`);
+const LEVEL_LABEL = ['', 'Under half', 'Under target', 'On target', 'Above target'];
+// No sets is the most undertrained, so it shares the red of "under half".
+const COLOURS = ['var(--danger)', 'var(--danger)', 'var(--warn)', 'var(--go)', 'var(--accent)'];
+const shade = (l: number) => COLOURS[l];
 
 function Figure({ shapes, label, ratio, sel, onSel }: {
   shapes: Shape[]; label: string; ratio: (g: MuscleGroup) => number; sel: MuscleGroup | null; onSel: (g: MuscleGroup) => void;
@@ -80,7 +81,7 @@ export function BodyHeatmap({ data, target }: { data: Partial<Record<MuscleGroup
         {sel ? <><b>{muscleName(sel)}</b>: {sets(sel)} sets · {Math.round(ratio(sel) * 100)}% of target</> : <span className="muted">Tap a muscle to see its sets.</span>}
       </p>
       <div className="row mt8" style={{ gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
-        {LEVEL_LABEL.map((l, i) => (
+        {LEVEL_LABEL.map((l, i) => l && (
           <span key={l} className="small row" style={{ gap: 4, alignItems: 'center' }}>
             <span style={{ width: 12, height: 12, borderRadius: 3, background: shade(i), display: 'inline-block' }} />{l}
           </span>
