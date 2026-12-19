@@ -6,7 +6,7 @@ import {
   advanceRun, planLink, suggestLink, normaliseRunPlan, repeatWeekRef, structureError,
   applyExerciseOverride, buildC25kCycle, c25kView, CARDIO_MODALITIES, continuousStructure, LEGACY_C25K_CYCLE_ID, linkToCycle,
 } from '../engine';
-import type {
+import type { Periodisation,
   ExerciseOverride, AdhocInfo, CustomTemplate, CycleChange, Equipment, GenerateInput, PlanExplanation, EquipmentProfile, Goals, LiftState, MuscleGroup, NextStep, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
   BackfillMatch, VolumeChange, CardioCycle, CardioModality, CardioSessionType, Segment, RunClock, RunLog, RunPlan, RunProgramRef, RunStructure, Track, Weakness,
 } from '../engine';
@@ -88,6 +88,7 @@ export async function onboard(db: LiftCycleDB, input: OnboardInput): Promise<Mes
     defaultTrack: track, adjustments: EMPTY_ADJUSTMENTS, liftStates: lifts, now: input.now, equipment, preferred: input.preferred, priorities,
     sessionMinutes: (await getSettings(db)).sessionMinutes,
     hardLimit: (await getSettings(db)).hardSessionLimit,
+    periodisation: (await getSettings(db)).periodisation,
   });
   await db.transaction('rw', [db.kv, db.mesocycles, db.lifts], async () => {
     await db.kv.put({ key: 'profile', value: profile });
@@ -340,6 +341,7 @@ export async function draftReview(db: LiftCycleDB, opts: { goals?: Goals; now: s
     priorities: profile.priorities ?? [],
     sessionMinutes: (await getSettings(db)).sessionMinutes,
     hardLimit: (await getSettings(db)).hardSessionLimit,
+    periodisation: (await getSettings(db)).periodisation,
   });
   // A custom plan carries over (the user's exercises; Auto fields re-run with the new cycle's progression), unless
   // the user lets the app build the next one. A plan chosen "At my next cycle" starts here.
@@ -784,6 +786,7 @@ export async function planInput(db: LiftCycleDB, meso: Mesocycle, profile: Store
     blockPhase: meso.blockPhase, liftStates: lifts, now, equipment: getEquipment(profile), priorities,
     sessionMinutes: (await getSettings(db)).sessionMinutes,
     hardLimit: (await getSettings(db)).hardSessionLimit,
+    periodisation: (await getSettings(db)).periodisation,
   };
 }
 
@@ -813,6 +816,12 @@ export async function planQuality(db: LiftCycleDB, now: string = new Date().toIS
 /** Hard limit on: sessions never exceed the chosen length (cuts below the usual floors). Marks the plan for a rebuild. */
 export async function setHardSessionLimit(db: LiftCycleDB, hard: boolean): Promise<void> {
   await saveSettings(db, { hardSessionLimit: hard || undefined });
+  await markPlanStale(db);
+}
+
+/** Periodisation choice (absent = automatic from the goals). Marks the plan for a rebuild. */
+export async function setPeriodisation(db: LiftCycleDB, p: Periodisation | undefined): Promise<void> {
+  await saveSettings(db, { periodisation: p });
   await markPlanStale(db);
 }
 

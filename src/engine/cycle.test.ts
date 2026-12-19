@@ -34,6 +34,15 @@ describe('goals', () => {
     expect(chooseModel({ hyp: 1, str: 0, fit: 0, fat: 0 }, 'main')).toBe('dup');
     expect(chooseModel({ hyp: 0.7, str: 0.3, fit: 0, fat: 0 }, 'main')).toBe('dup');
   });
+  it('honours the periodisation choice for experienced lifters, never for novices', () => {
+    expect(chooseModel(HYP, 'main', 'block')).toBe('block');
+    expect(chooseModel(STR, 'main', 'dup')).toBe('dup');
+    expect(chooseModel(STR, 'novice', 'block')).toBe('lp');
+    expect(gen({ periodisation: 'block' }).model).toBe('block');
+    expect(gen({ periodisation: 'block' }).blockPhase).toBe('accumulation');
+    expect(gen({ goals: STR, periodisation: 'dup' }).model).toBe('dup');
+    expect(gen({ defaultTrack: 'novice', periodisation: 'block' }).model).toBe('lp');
+  });
   it('weights weakness types by goal', () => {
     expect(weaknessWeight('ratio', STR)).toBe(1);
     expect(weaknessWeight('ratio', HYP)).toBe(0.5);

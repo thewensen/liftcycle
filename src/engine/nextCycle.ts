@@ -1,3 +1,4 @@
+import type { Periodisation } from './goals';
 import { ACCESSORY_FOR, getExercise, hasExercise, isMainLift, MAIN_LIFTS } from './exercises';
 import { buildDays, EMPTY_ADJUSTMENTS, generateMesocycle, nextBlockPhase, weeklySets } from './cycle';
 import { canDo, DEFAULT_EQUIPMENT } from './equipment';
@@ -22,6 +23,8 @@ export interface NextCycleInput {
   sessionMinutes?: number;
   /** See GenerateInput.hardLimit. */
   hardLimit?: boolean;
+  /** See GenerateInput.periodisation. */
+  periodisation?: Periodisation;
 }
 
 /** Best accessory for a muscle that the equipment allows and the program does not already have. */
@@ -91,6 +94,7 @@ export function planNextCycle(input: NextCycleInput): NextCycleResult {
     priorities: input.priorities,
     sessionMinutes: input.sessionMinutes,
     hardLimit: input.hardLimit,
+    periodisation: input.periodisation,
   });
 
   const baseline = gen(adj);

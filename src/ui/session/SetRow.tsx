@@ -1,10 +1,13 @@
+import { effortLabel } from '../components';
+import type { EffortScale } from '../components';
 import { Check, Flag, Trash2 } from 'lucide-react';
 import type { SetEntry } from './draft';
 import { aimDetail } from '../copy';
 import { useUnits } from '../util';
 
 /** 56 px set row: number dot, "72.5 kg × 6", reps-left meta. Done rows can be edited or deleted. */
-export function SetRow({ n, e, range, aim, rir, current, editing, onEdit, onDelete, bodyweight }: {
+export function SetRow({ n, e, range, aim, rir, current, editing, onEdit, onDelete, bodyweight, scale }: {
+  scale?: EffortScale;
   /** Planned reps as shown, e.g. "6–8", today's aim and the target RIR. */
   n: number; e: SetEntry; range?: string; aim?: number; rir?: number; current: boolean; editing: boolean; onEdit: () => void; onDelete: () => void; bodyweight: boolean;
 }) {
@@ -27,7 +30,7 @@ export function SetRow({ n, e, range, aim, rir, current, editing, onEdit, onDele
         <span className="n"><Check size={16} strokeWidth={3} aria-hidden /></span><b>{what}</b>
         <span className="meta">
           {e.pain && <><Flag size={16} color="var(--danger)" aria-hidden /><span className="sr-only">pain flagged</span></>}
-          {e.rir !== undefined ? `${e.rir >= 4 ? '4+' : e.rir} left` : ''}
+          {e.rir !== undefined ? effortLabel(e.rir, scale) : ''}
         </span>
       </button>
       <button type="button" className="set del" style={{ flex: 'none', width: 48, justifyContent: 'center' }} onClick={onDelete} aria-label={`Delete set ${n}`}>

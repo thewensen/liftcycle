@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, Feather, Flag, Info, Repeat, Scale } from 'lucide-react';
+import { ArrowLeft, Check, Feather, Flag, Info, Link2, Repeat, Scale } from 'lucide-react';
 import { autoregulate, checkOverride, getExercise, initialTrack, isLoadable, isOutlierSet, isNewExercise, MAX_REPS_FOR_E1RM, nextLoad, rampSets, swapPlanned } from '../../engine';
 import type { EquipmentProfile, LoggedSet, MuscleGroup, Prescription } from '../../engine';
 import {
@@ -8,7 +8,7 @@ import {
 import type { Settings } from '../../data/db';
 import { setMeta } from '../../data/db';
 import { db } from '../../data/instance';
-import { Badge, Button, Card, ExerciseInfoButton, ExerciseInfoSheet, Notice, OutgrownHint, Sheet, Stepper, useToast } from '../components';
+import { Badge, Button, effortLabel, Card, ExerciseInfoButton, ExerciseInfoSheet, Notice, OutgrownHint, Sheet, Stepper, useToast } from '../components';
 import { aimOf, explain, extraRepsNote, goUpHint, repsText, setsReps } from '../copy';
 import { uid, useUnits } from '../util';
 
@@ -16,7 +16,7 @@ import { uid, useUnits } from '../util';
 const muscleOf = (id: string): MuscleGroup[] => getExercise(id).muscles.filter((m) => m.weight >= 1 && m.group !== 'core').map((m) => m.group);
 import { Dock } from './Dock';
 import type { DockValue } from './Dock';
-import { entriesFor, exerciseDone, reorderDraft, rootOf, warmupSetsToLog, withGeneralTick, withRampState, withSwap } from './draft';
+import { afterSet, entriesFor, exerciseDone, partnerOf, togglePair, reorderDraft, rootOf, warmupSetsToLog, withGeneralTick, withRampState, withSwap } from './draft';
 import { GeneralWarmupCard, RampSets } from './Warmup';
 import type { Draft } from './draft';
 import { PlateMath } from './PlateMath';
@@ -151,9 +151,10 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
       } else setNote(null);
       const finishedAll = d.prescriptions.every((x) => (x.exerciseId === e.exerciseId ? entries.filter((y) => y.exerciseId === x.exerciseId).every((y) => y.done) : exerciseDone(d, x.exerciseId)));
       const secs = restFor(e.exerciseId, settings);
+      const go = afterSet(d, e.exerciseId, entries);
       return {
-        ...d, entries,
-        restEndsAt: finishedAll ? undefined : new Date(Date.now() + secs * 1000).toISOString(), restTotal: secs,
+        ...d, entries, current: go.current,
+        restEndsAt: finishedAll || !go.rest ? undefined : new Date(Date.now() + secs * 1000).toISOString(), restTotal: secs,
       };
     });
   }
@@ -281,7 +282,7 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
   const elapsed = Math.max(0, Math.round((Date.now() - Date.parse(draft.startedAt)) / 60000));
   const ramp = eq ? rampSets(ex, eq, p.load) : [];
   const exclude = useMemo(() => rx.map((x) => x.exerciseId), [rx]);
-  const effort = p.targetRir >= 4 ? '4+ left' : `${p.targetRir} left`;
+  const effort = effortLabel(p.targetRir, settings.effortScale);
   const repsLabel = repsText(p);
   const hint = goUpHint(p);
 
@@ -335,6 +336,12 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
             {/* Swap is only offered before any set of this exercise is logged: logged sets must stay with
                 the exercise they were done on (guarded in e2e: screens.spec.ts "swap hidden after a set"). */}
             <ExerciseInfoButton exerciseId={p.exerciseId} name={ex.name} />
+            {(partnerOf(draft, p.exerciseId) || draft.prescriptions[draft.current + 1]) && (
+              <Button size="sm" variant="ghost" data-testid="superset" aria-pressed={!!partnerOf(draft, p.exerciseId)}
+                onClick={() => update((d) => togglePair(d, p.exerciseId))} icon={<Link2 size={20} aria-hidden />}>
+                {partnerOf(draft, p.exerciseId) ? 'Unpair' : 'Superset'}
+              </Button>
+            )}
             {!idxs.some((i) => draft.entries[i].done) && (
               <Button size="sm" onClick={() => setSheet({ kind: 'swap' })} icon={<Repeat size={20} aria-hidden />}>Swap</Button>
             )}
@@ -355,6 +362,7 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
             <div><small>Reps</small><b>{repsLabel}</b></div>
             <div><small>Effort</small><b>{effort}</b></div>
           </div>
+          {partnerOf(draft, p.exerciseId) && <p className="small mt8" data-testid="superset-note">Superset with {getExercise(partnerOf(draft, p.exerciseId)!).name}: one set of each, then rest.</p>}
           {hint && <p className="muted small mt8">{hint}</p>}
           <details className="why-box mt8">
             <summary><Info size={18} aria-hidden />{bodyweight ? 'Why these reps?' : `Why ${u.fmt(p.load)}?`}</summary>
@@ -387,7 +395,7 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
           <h3>Sets</h3>
           <div className="sets num">
             {idxs.map((i, k) => (
-              <SetRow key={i} n={k + 1} e={draft.entries[i]} range={repsLabel} aim={aimOf(p)} rir={p.targetRir} current={i === nextIdx && edit === null} editing={edit === i} bodyweight={bodyweight}
+              <SetRow scale={settings.effortScale} key={i} n={k + 1} e={draft.entries[i]} range={repsLabel} aim={aimOf(p)} rir={p.targetRir} current={i === nextIdx && edit === null} editing={edit === i} bodyweight={bodyweight}
                 onEdit={() => setEdit(edit === i ? null : i)} onDelete={() => deleteSet(i)} />
             ))}
           </div>
@@ -405,7 +413,7 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
         <RestTimer endsAt={draft.restEndsAt} sound={settings.sound} onDone={endRest}
           onAdjust={(s) => update((d) => ({ ...d, restEndsAt: new Date(Math.max(Date.now(), Date.parse(d.restEndsAt!) + s * 1000)).toISOString() }))} />
       ) : active !== undefined && eq ? (
-        <Dock exerciseId={p.exerciseId} eq={eq} value={dock} onChange={setDock} onLog={() => logSet()}
+        <Dock scale={settings.effortScale} exerciseId={p.exerciseId} eq={eq} value={dock} onChange={setDock} onLog={() => logSet()}
           note={`${setsReps(p)} · ${effort}${hint ? ` · ${hint}` : ''}`}
           label={edit !== null ? `Update set ${setNo}` : `Log set ${setNo}`}
           extra={edit !== null ? <Button block className="mt8" style={{ marginBottom: 8 }} onClick={() => setEdit(null)}>Cancel edit</Button> : undefined} />

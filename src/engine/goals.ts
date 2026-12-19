@@ -82,8 +82,15 @@ export function blendParams(goals: Goals): BlendedParams {
 }
 
 /** Model for the main lifts. Block periodisation only when strength is 60% or more (R4.4); below, DUP with one intent per day. */
-export function chooseModel(goals: Goals, track: Track): Model {
+/**
+ * Periodisation the user picked in Plan settings. Absent = automatic (from the goals). Novices always run
+ * linear progression whatever the choice: it is the fastest safe model while every session can add load.
+ */
+export type Periodisation = 'dup' | 'block';
+
+export function chooseModel(goals: Goals, track: Track, pref?: Periodisation): Model {
   if (track === 'novice') return 'lp';
+  if (pref) return pref;
   const g = normaliseGoals(goals);
   if (g.str >= 0.6) return 'block';
   return 'dup';

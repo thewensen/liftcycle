@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import type { Goals } from '../engine';
-import { chooseSessionLength, setHardSessionLimit, getActiveMeso, getLogs, getProfile, isPlanStale, nextPlannedSession, saveTimeBudget, updateProfile } from '../data/app';
+import { chooseSessionLength, setHardSessionLimit, setPeriodisation, getActiveMeso, getLogs, getProfile, isPlanStale, nextPlannedSession, saveTimeBudget, updateProfile } from '../data/app';
 import type { StoredProfile } from '../data/backup';
 import type { Settings as AppSettings } from '../data/db';
 import { db } from '../data/instance';
@@ -55,6 +55,12 @@ function TimeBudget({ profile, onSaved }: { profile: StoredProfile; onSaved: (p:
  * Plan settings: everything that shapes the plan, in one place. Goals, priority muscles, training days, session length,
  * time budget, the cardio program and schedule, a link to equipment, Rebuild plan and the review.
  */
+const PERIODISATION_TEXT: Record<string, string> = {
+  auto: 'Picked from your goals: blocks when strength leads, daily otherwise.',
+  dup: 'Daily: heavy, medium and lighter days in the same week. Good for size and all-round strength.',
+  block: 'Blocks: a few weeks of volume, then heavier, then a peak. Good when getting stronger is the main goal.',
+};
+
 export function PlanSettings({ settings, onChanged, onReview, onBack }: { settings: AppSettings; onChanged: () => void; onReview: () => void; onBack: () => void }) {
   const toast = useToast();
   const [profile, setProfile] = useState<StoredProfile | null>(null);
@@ -108,6 +114,13 @@ export function PlanSettings({ settings, onChanged, onReview, onBack }: { settin
           onChange={async (m) => { await chooseSessionLength(db, { use: m }); setChecked((n) => n + 1); onChanged(); }} />
         <label className="check"><input type="checkbox" checked={!!settings.hardSessionLimit} onChange={async (e) => { await setHardSessionLimit(db, e.target.checked); setChecked((n) => n + 1); onChanged(); }} />
           <span>Hard limit: never plan a longer session. Some muscles may get fewer sets.</span></label>
+      </Card>
+      <Card className="stack mt12" data-testid="periodisation">
+        <h3>How weights vary</h3>
+        <Segmented label="Periodisation" value={settings.periodisation ?? 'auto'} options={[
+          { value: 'auto', label: 'Auto' }, { value: 'dup', label: 'Daily' }, { value: 'block', label: 'Blocks' },
+        ]} onChange={async (v) => { await setPeriodisation(db, v === 'auto' ? undefined : v as 'dup' | 'block'); onChanged(); }} />
+        <p className="muted small">{PERIODISATION_TEXT[settings.periodisation ?? 'auto']} New lifters add weight every session until progress slows, whichever you pick. Applies when you rebuild your plan.</p>
       </Card>
       <div className="mt12"><PlanCheck refresh={checked} onChanged={() => { setChecked((n) => n + 1); onChanged(); }} /></div>
 
