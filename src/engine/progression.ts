@@ -191,11 +191,23 @@ function aimRepsFor(state: LiftState, load: number, lo: number, hi: number, rir:
   return weakest < lo ? lo : Math.min(hi, weakest + 1);
 }
 
+/**
+ * Coming back after a break (detraining): the share of the usual load to use on the first session back.
+ * Under 14 days off nothing changes; 2-3 weeks -10%, 3-6 weeks -15%, 6+ weeks -20%. Rough, conservative
+ * coaching rules of thumb (strength holds for about 2-3 weeks, then fades slowly), not a measured curve.
+ */
+export function reentryFactor(daysOff: number | undefined): number {
+  if (daysOff === undefined || !Number.isFinite(daysOff) || daysOff < 14) return 1;
+  if (daysOff < 21) return 0.9;
+  if (daysOff < 42) return 0.85;
+  return 0.8;
+}
+
 /** Build today's prescription for one planned exercise. */
 export function prescribe(
   plan: PlannedExercise,
   state: LiftState,
-  opts: { deload?: boolean; lightDay?: boolean } = {},
+  opts: { deload?: boolean; lightDay?: boolean; daysOff?: number } = {},
   eq: EquipmentProfile = DEFAULT_EQUIPMENT,
 ): Prescription {
   const ex = getExercise(plan.exerciseId);
@@ -259,10 +271,15 @@ export function prescribe(
     rir = rir + 1;
     reasons.push('Lighter day (low readiness): -1 set, +1 RIR');
   }
+  const back = opts.deload ? 1 : reentryFactor(opts.daysOff);
+  if (back < 1 && state.workingLoad > 0) {
+    load = snapLoad(ex, eq, load * back, 'floor');
+    reasons.push(`Back after ${opts.daysOff} days off: ${Math.round((1 - back) * 100)}% lighter for one session`);
+  }
 
   load = snapLoad(ex, eq, load, 'floor');
   const calibrating = reasons.some((r) => /^Calibration/.test(r));
-  const aimReps = opts.deload || opts.lightDay || calibrating ? reps : Math.max(reps, aimRepsFor(state, load, reps, repMax, rir, byE1rm));
+  const aimReps = opts.deload || opts.lightDay || back < 1 || calibrating ? reps : Math.max(reps, aimRepsFor(state, load, reps, repMax, rir, byE1rm));
 
   return {
     exerciseId: plan.exerciseId,

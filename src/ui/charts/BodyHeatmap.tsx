@@ -42,14 +42,14 @@ const LEVEL_LABEL = ['', 'Under half', 'Under target', 'On target', 'Above targe
 const COLOURS = ['var(--danger)', 'var(--danger)', 'var(--warn)', 'var(--go)', 'var(--accent)'];
 const shade = (l: number) => COLOURS[l];
 
-function Figure({ shapes, label, ratio, sel, onSel }: {
-  shapes: Shape[]; label: string; ratio: (g: MuscleGroup) => number; sel: MuscleGroup | null; onSel: (g: MuscleGroup) => void;
+function Figure({ shapes, label, ratio, sel, onSel, off }: {
+  shapes: Shape[]; label: string; ratio: (g: MuscleGroup) => number; sel: MuscleGroup | null; onSel: (g: MuscleGroup) => void; off: (g: MuscleGroup) => boolean;
 }) {
   const half = (mirror: boolean) => (
     <g transform={mirror ? 'translate(200 0) scale(-1 1)' : undefined}>
       <path d={SILHOUETTE} fill="var(--chart-grid)" fillOpacity={0.55} />
       {shapes.map((s, i) => (
-        <path key={i} d={s.d} fill={shade(heatLevel(ratio(s.g)))}
+        <path key={i} d={s.d} fill={off(s.g) ? 'var(--chart-grid)' : shade(heatLevel(ratio(s.g)))}
           stroke={sel === s.g ? 'var(--text)' : 'var(--surface)'} strokeWidth={sel === s.g ? 2.5 : 1.5} strokeLinejoin="round"
           style={{ cursor: 'pointer' }} onClick={() => onSel(s.g)} />
       ))}
@@ -65,8 +65,10 @@ function Figure({ shapes, label, ratio, sel, onSel }: {
   );
 }
 
-export function BodyHeatmap({ data, target }: { data: Partial<Record<MuscleGroup, number>>; target: number }) {
+/** `unplanned`: muscles the plan gives no sets; with none logged they stay neutral grey, not red. */
+export function BodyHeatmap({ data, target, unplanned = [] }: { data: Partial<Record<MuscleGroup, number>>; target: number; unplanned?: MuscleGroup[] }) {
   const [sel, setSel] = useState<MuscleGroup | null>(null);
+  const off = (g: MuscleGroup) => !(data[g] ?? 0) && unplanned.includes(g);
   const ratio = (g: MuscleGroup) => (data[g] ?? 0) / Math.max(1, target);
   const groups = [...new Set([...FRONT, ...BACK].map((s) => s.g))];
   const summary = groups.map((g) => `${muscleName(g)} ${Math.round(ratio(g) * 100)}%`).join(', ');
@@ -74,11 +76,11 @@ export function BodyHeatmap({ data, target }: { data: Partial<Record<MuscleGroup
   return (
     <div className="chart" role="img" aria-label={`Body heatmap of weekly sets against target: ${summary}.`}>
       <div className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
-        <div style={{ flex: 1 }}><Figure shapes={FRONT} label="Front" ratio={ratio} sel={sel} onSel={setSel} /></div>
-        <div style={{ flex: 1 }}><Figure shapes={BACK} label="Back" ratio={ratio} sel={sel} onSel={setSel} /></div>
+        <div style={{ flex: 1 }}><Figure shapes={FRONT} label="Front" ratio={ratio} sel={sel} onSel={setSel} off={off} /></div>
+        <div style={{ flex: 1 }}><Figure shapes={BACK} label="Back" ratio={ratio} sel={sel} onSel={setSel} off={off} /></div>
       </div>
       <p className="small mt8" aria-live="polite" style={{ textAlign: 'center', minHeight: 20 }}>
-        {sel ? <><b>{muscleName(sel)}</b>: {sets(sel)} sets · {Math.round(ratio(sel) * 100)}% of target</> : <span className="muted">Tap a muscle to see its sets.</span>}
+        {sel ? (off(sel) ? <><b>{muscleName(sel)}</b>: not in this plan</> : <><b>{muscleName(sel)}</b>: {sets(sel)} sets · {Math.round(ratio(sel) * 100)}% of target</>) : <span className="muted">Tap a muscle to see its sets.</span>}
       </p>
       <div className="row mt8" style={{ gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
         {LEVEL_LABEL.map((l, i) => l && (

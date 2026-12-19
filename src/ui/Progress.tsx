@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { usePlanVersion } from './usePlanVersion';
 import { LineChart as LineIcon, Trash2 } from 'lucide-react';
-import { estimate1RM, getExercise, repPrs, liftWeeklyVolume, isMainLift, isStalled, MAIN_LIFTS } from '../engine';
+import { ALL_GROUPS, weekVolume, estimate1RM, getExercise, repPrs, liftWeeklyVolume, isMainLift, isStalled, MAIN_LIFTS } from '../engine';
 import type { LiftState, LoggedSession, Mesocycle } from '../engine';
 import { bestE1rm, exerciseName, deleteLog, getActiveMeso, getAllLogs, getProfile, restoreLog, setsTarget, weeklySetsByMuscle } from '../data/app';
 import type { StoredProfile } from '../data/backup';
@@ -99,6 +99,9 @@ export function Progress({ onGoToday, sub }: { onGoToday: () => void; sub?: stri
   const vol = weeklySetsByMuscle(logs, new Date(endMs - (range === 'week' ? 7 : 28) * DAY).toISOString(), end);
   const goals = profile?.goals ?? { hyp: 1, str: 0, fit: 0, fat: 0 };
   const target = setsTarget(goals);
+  // Muscles the active plan gives no sets (e.g. calves on some templates): shown as "not in this plan", not as a miss.
+  const planVol = active ? weekVolume(active, 1) : null;
+  const unplanned = planVol ? ALL_GROUPS.filter((g) => !planVol[g]) : [];
 
   // Retention for lean-out goals
   const retention = goals.fat > 0 && active ? Object.entries(active.startE1rm).map(([id, start]) => (lifts.find((l) => l.exerciseId === id)?.e1rm ?? start) / start) : [];
@@ -167,14 +170,14 @@ export function Progress({ onGoToday, sub }: { onGoToday: () => void; sub?: stri
       <Card className="mt12 stack">
         <div className="row between"><h3>Weekly sets per muscle</h3></div>
         <Segmented label="Period" value={range} onChange={setRange} options={[{ value: 'week', label: 'Latest week' }, { value: 'avg4', label: 'Last 4 weeks avg' }]} />
-        <VolumeBars data={vol} target={target} />
+        <VolumeBars data={vol} target={target} unplanned={unplanned} />
         <p className="muted small">Green band: {target[0]}–{target[1]} sets a week for your goals.</p>
       </Card>
 
       <Card className="mt12">
         <h3>Body heatmap</h3>
         <p className="muted small">Red and amber muscles need more sets; green is on target, teal is above it ({range === 'week' ? 'latest week' : 'last 4 weeks avg'}).</p>
-        <BodyHeatmap data={vol} target={target[0]} />
+        <BodyHeatmap data={vol} target={target[0]} unplanned={unplanned} />
       </Card>
 
       <Card className="mt12">
