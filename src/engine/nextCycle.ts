@@ -20,6 +20,8 @@ export interface NextCycleInput {
   priorities?: MuscleGroup[];
   /** Session length from the settings (minutes); see GenerateInput.sessionMinutes. */
   sessionMinutes?: number;
+  /** See GenerateInput.hardLimit. */
+  hardLimit?: boolean;
 }
 
 /** Best accessory for a muscle that the equipment allows and the program does not already have. */
@@ -88,6 +90,7 @@ export function planNextCycle(input: NextCycleInput): NextCycleResult {
     equipment: input.equipment,
     priorities: input.priorities,
     sessionMinutes: input.sessionMinutes,
+    hardLimit: input.hardLimit,
   });
 
   const baseline = gen(adj);

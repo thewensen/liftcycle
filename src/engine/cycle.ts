@@ -301,6 +301,8 @@ export interface GenerateInput {
   priorities?: MuscleGroup[];
   /** Session length from the settings (minutes): caps the estimated time and, at 90+, allows 30 sets. Absent = no time cap. */
   sessionMinutes?: number;
+  /** Hard limit: the session length is never exceeded, even if that cuts below the usual floors (volume, 3 exercises, 2 sets). Absent = soft. */
+  hardLimit?: boolean;
   /** Internal (balancer fallback): the frequency floor covers the goal's muscles only, not extra priorities. */
   frequencyOnlyForGoals?: boolean;
   /** Per-exercise set change from the balancer (internal; see balanceVolume). */
@@ -486,7 +488,7 @@ function buildMesocycle(input: GenerateInput): Mesocycle {
       sessions.push({ id: `${input.id}-w${w}d${di + 1}`, week: w, day: di + 1, deload, exercises, intent, zones, why });
     });
     const thisWeek = sessions.filter((s) => s.week === w);
-    fitWeek(thisWeek, priorities, input.sessionMinutes, goals.hyp >= 0.5 && !deload ? WEEKLY_FLOOR : 0);
+    fitWeek(thisWeek, priorities, input.sessionMinutes, goals.hyp >= 0.5 && !deload ? WEEKLY_FLOOR : 0, input.hardLimit);
     if (!deload) {
       capWeekVolume(thisWeek, priorities, volumeTargets(goals, priorities), params.setsBand[1], input.sessionMinutes);
       // The cap may have trimmed a priority: run the priority guard again (no time trimming).
@@ -579,7 +581,7 @@ export const HARD_OVER_TIME = 1.2;
  * per-session caps; d) a session still over the length + 10% is flagged `overTime`.
  * Sessions are changed in place. Without a session length only the estimate is recorded.
  */
-export function fitWeek(week: PlannedSession[], priorities: readonly MuscleGroup[], minutes?: number, floor = 0): void {
+export function fitWeek(week: PlannedSession[], priorities: readonly MuscleGroup[], minutes?: number, floor = 0, hard = false): void {
   const est = (s: PlannedSession) => estimateMinutes(s.exercises, s.intent);
   const prio = (id: string) => priorities.includes(getExercise(id).muscles[0].group);
   const removed: { id: string; from: PlannedSession }[] = [];
@@ -652,6 +654,16 @@ export function fitWeek(week: PlannedSession[], priorities: readonly MuscleGroup
         const c = s.exercises.filter((e) => e.sets > 2 && pairOk(s, e)).sort((a, b) => b.sets - a.sets || (a.exerciseId < b.exerciseId ? -1 : 1))[0];
         if (!c) break;
         take(s, c);
+      }
+      // 5. Hard limit: keep cutting until it fits. Non-priority accessories go first (sets to 1, then the
+      // exercise), then priority and secondary lifts, and main lifts last. A session keeps 2 exercises.
+      while (hard && est(s) > minutes) {
+        const rank = (e: PlannedExercise) => (prio(e.exerciseId) ? 3 : 0) + tier(e.exerciseId);
+        const c = [...s.exercises].filter((e) => e.sets > 1 || s.exercises.length > 2)
+          .sort((a, b) => rank(a) - rank(b) || b.sets - a.sets || (a.exerciseId < b.exerciseId ? -1 : 1))[0];
+        if (!c) break;
+        if (c.sets > 1) take(s, c);
+        else s.exercises = s.exercises.filter((e) => e !== c);
       }
     }
     for (const { id, from } of removed) {
