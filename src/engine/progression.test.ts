@@ -189,18 +189,18 @@ describe('double progression', () => {
     const s20 = { ...start, workingLoad: 20 };
     expect(updateLiftState(s20, prescribe(dpPlan, s20, {}, fine), sets('curl', 20, [12, 12, 12], 1), ctx, fine).workingLoad).toBe(21);
   });
-  it('holds an 8 kg dumbbell (8 -> 9 is 12.5%) and adds a rep instead', () => {
+  it('a pass always takes at least the smallest step, even an 8 -> 9 kg dumbbell (12.5%)', () => {
     const s = updateLiftState(start, plan, sets('curl', 8, [12, 12, 12], 1), ctx);
-    expect(s.workingLoad).toBe(8);
-    expect(s.extraReps).toBe(1);
+    expect(s.workingLoad).toBe(9);
+    expect(s.extraReps).toBe(0);
   });
   it('holds load inside the range', () => {
     const s = updateLiftState(start, plan, sets('curl', 8, [12, 11, 10], 1), ctx);
     expect(s.workingLoad).toBe(8);
     expect(s.missStreak).toBe(0);
   });
-  it('holds when top reps are made below the target RIR', () => {
-    expect(updateLiftState(start, plan, sets('curl', 8, [12, 12, 12], 0), ctx).workingLoad).toBe(8);
+  it('top reps at 1 below the target RIR still earn the step', () => {
+    expect(updateLiftState(start, plan, sets('curl', 8, [12, 12, 12], 0), ctx).workingLoad).toBe(9);
   });
   it('resets 5% after two sessions below the range', () => {
     const s1 = updateLiftState(start, plan, sets('curl', 8, [9, 8, 8], 0), ctx);
@@ -674,12 +674,11 @@ describe('performance-led progression (no % caps)', () => {
     expect(step.reason).toMatch(/you did 3x10 .*should give 6\+ reps with 2 left/);
   });
 
-  it('lateral raise 3x15 with 4 left at 5 kg holds and adds reps: the next dumbbell is too big a jump', () => {
+  it('lateral raise 3x15 with 4 left at 5 kg takes the next dumbbell, even a big jump', () => {
     const s = at('lateral_raise', 5);
     const next = updateLiftState(s, prescribe(latPlan, s), sets('lateral_raise', 5, [15, 15, 15], 4), ctx);
-    expect(next.workingLoad).toBe(5);
-    expect(next.extraReps).toBe(1);
-    expect(prescribe(latPlan, next).repMax).toBe(16);
+    expect(next.workingLoad).toBe(6);
+    expect(next.extraReps).toBe(0);
   });
 
   it('reps above the range have no ceiling; the outgrown advice shows past +5', () => {
@@ -696,7 +695,8 @@ describe('performance-led progression (no % caps)', () => {
     const s = at('row', 60);
     const rx = prescribe(rowPlan, s);
     expect(updateLiftState(s, rx, sets('row', 60, [10, 10, 9], 3), ctx).workingLoad).toBe(60);
-    expect(updateLiftState(s, rx, sets('row', 60, [10, 10, 10], 1), ctx).workingLoad).toBe(60);
+    expect(updateLiftState(s, rx, sets('row', 60, [10, 10, 10], 0), ctx).workingLoad).toBe(60); // 2 below target
+    expect(updateLiftState(s, rx, sets('row', 60, [10, 10, 10], 1), ctx).workingLoad).toBeGreaterThan(60); // 1 below: passes
     const m1 = updateLiftState(s, rx, sets('row', 60, [5, 5, 5], 2), ctx);
     expect(m1.workingLoad).toBe(60);
     expect(updateLiftState(m1, prescribe(rowPlan, m1), sets('row', 60, [5, 5, 5], 2), ctx).workingLoad).toBeLessThan(60);
@@ -767,7 +767,7 @@ describe('performance-led progression (no % caps)', () => {
         expect(next.workingLoad, tag).toBeGreaterThanOrEqual(lightestLoad(id, eq) - 1e-9);
         if (next.workingLoad > rx.load + 1e-9) {
           expect(pain, tag).toBe(false);
-          expect(reps.every((r) => r >= rx.repMax) && (rir === undefined || rir >= rx.targetRir), tag).toBe(true);
+          expect(reps.every((r) => r >= rx.repMax) && (rir === undefined || rir >= rx.targetRir - 1), tag).toBe(true);
           if (plan.scheme === 'dp') expect(performanceLoad(getExercise(id), eq, rx.load, logged, repRange(plan)[0], rx.targetRir), tag).toBe(next.workingLoad);
         }
         s = next;

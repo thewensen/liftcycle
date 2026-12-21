@@ -57,7 +57,10 @@ export function performanceLoad(ex: Exercise, eq: EquipmentProfile, load: number
   if (up <= load + EPS) up = nextLoad(ex, eq, load, 1);
   if (!(up > load + EPS)) return null;
   // Epley to the nearest rep: a step that predicts 9.95 reps for a bottom of 10 is the classic double-progression step.
-  return 30 * (capacity / up - 1) - rir >= bottom - 0.5 ? up : null;
+  if (30 * (capacity / up - 1) - rir >= bottom - 0.5) return up;
+  // A pass always earns at least the smallest equipment step (classic double progression; signed off 2026-12-21).
+  const step = nextLoad(ex, eq, load, 1);
+  return step > load + EPS ? step : null;
 }
 
 /** Novice linear step for lp: the classic novice jump (5 kg lower / 2.5 kg upper, halved after a reset), snapped to the kit. */
@@ -350,10 +353,14 @@ export function checkOverride(
 }
 
 /** Did every working set meet the target? */
+/** How far below the target RIR a top-of-range set may be and still earn the next load. */
+export const RIR_SLACK = 1;
+
 function allSetsMet(sets: LoggedSet[], reps: number, minRir: number, count: number): boolean {
   const work = sets.filter((s) => !s.warmup);
   if (work.length < count) return false;
-  return work.every((s) => s.reps >= reps && (s.rir === undefined || s.rir >= minRir));
+  // Top reps count with up to RIR_SLACK fewer reps in reserve than the target (signed off 2026-12-21).
+  return work.every((s) => s.reps >= reps && (s.rir === undefined || s.rir >= minRir - RIR_SLACK));
 }
 
 const pushOutcome = (o: Outcome[], x: Outcome) => [...o, x].slice(-8);
