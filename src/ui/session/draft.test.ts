@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { entriesFor, normaliseDraft, rampKey, rootOf, warmupSetsToLog, withGeneralTick, withRampState, withSwap } from './draft';
+import { afterSet, partnerOf, togglePair, entriesFor, normaliseDraft, rampKey, rootOf, warmupSetsToLog, withGeneralTick, withRampState, withSwap } from './draft';
 import type { Draft } from './draft';
 
 describe('session swaps', () => {
@@ -80,5 +80,26 @@ describe('reorderDraft (R3.8)', () => {
     expect(out.prescriptions.map((p: { exerciseId: string }) => p.exerciseId)).toEqual(out.session.exercises.map((e) => e.exerciseId));
     expect((out.prescriptions[out.current] as { exerciseId: string }).exerciseId).toBe(ids[2]);
     expect(out.entries.map((e) => e.exerciseId)).toEqual(out.session.exercises.map((e) => e.exerciseId));
+  });
+});
+
+describe('supersets', () => {
+  const rx = (id: string) => ({ exerciseId: id, scheme: 'dp', sets: 2, reps: 8, repMin: 8, repMax: 12, targetRir: 2, load: 20, reasons: [] });
+  const base = { mesoId: 'm', session: {} as Draft['session'], prescriptions: ['a', 'b', 'c'].map(rx), readiness: 3, startedAt: '', current: 0,
+    entries: ['a', 'a', 'b', 'b'].map((id) => ({ exerciseId: id, target: 20, targetReps: 8, load: 20, reps: 8, done: false })) } as unknown as Draft;
+  it('pairs with the next exercise, unpairs, and never double-pairs', () => {
+    const d = togglePair(base, 'a');
+    expect(d.pairs).toEqual([['a', 'b']]);
+    expect(partnerOf(d, 'b')).toBe('a');
+    expect(togglePair(d, 'b').pairs).toEqual([]);
+    expect(togglePair(d, 'c')).toBe(d); // last exercise: nothing to pair with
+  });
+  it('goes A -> B without rest, then back to A with rest; unpaired stays and rests', () => {
+    const d = togglePair(base, 'a');
+    const e1 = d.entries.map((x, i) => (i === 0 ? { ...x, done: true } : x));
+    expect(afterSet(d, 'a', e1)).toEqual({ current: 1, rest: false });
+    const e2 = e1.map((x, i) => (i === 2 ? { ...x, done: true } : x));
+    expect(afterSet({ ...d, current: 1 }, 'b', e2)).toEqual({ current: 0, rest: true });
+    expect(afterSet(base, 'a', e1)).toEqual({ current: 0, rest: true });
   });
 });

@@ -1,6 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie';
 import { setCustomExercises, LEGACY_DEFAULT_EQUIPMENT, migrateLegacyCardio, migrateLegacyEquipment, migratePlateInventory, sanitiseEquipment } from '../engine';
-import type { CardioCycle, CustomExercise, LiftState, LoggedSession, Mesocycle, RunLog, SavedLocation } from '../engine';
+import type { CardioCycle, CustomExercise, LiftState, LoggedSession, Mesocycle, Periodisation, RunLog, SavedLocation } from '../engine';
 import { inferLightDay } from './backup';
 import type { Review, Snapshot, StoredProfile } from './backup';
 import { notifyPlanChanged } from './planEvents';
@@ -23,6 +23,10 @@ export interface Settings {
   shortSessionOk?: number;
   /** Never plan a session longer than sessionMinutes (cuts below the usual floors). Absent = soft limit. */
   hardSessionLimit?: boolean;
+  /** Periodisation for experienced lifters: DUP or block. Absent = automatic from the goals (novices always LP). */
+  periodisation?: Periodisation;
+  /** How effort is entered in a session: reps left (default) or RPE (10 - reps left; stored as RIR). */
+  effortScale?: 'rir' | 'rpe';
   /** Show the general warm-up (easy cardio and mobility) at the top of each session. Ramp-up sets are separate and always offered. */
   generalWarmup: boolean;
   /** Run timer cues at each phase change and for the last 3 seconds: a short beep (WebAudio) and vibration. */

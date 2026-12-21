@@ -96,6 +96,9 @@ export function Settings({ settings, onChanged }: { settings: AppSettings; onCha
           <Segmented label="Rest for main lifts" value={settings.restDefaults.main} options={[120, 150, 180].map((s) => ({ value: s, label: `${s / 60} min` }))} onChange={(main) => save({ restDefaults: { ...settings.restDefaults, main } })} />
           <h3 className="mt16">Rest timer: other exercises</h3>
           <Segmented label="Rest for other exercises" value={settings.restDefaults.accessory} options={[60, 90, 120].map((s) => ({ value: s, label: `${s} s` }))} onChange={(accessory) => save({ restDefaults: { ...settings.restDefaults, accessory } })} />
+          <h3 className="mt16">How you rate effort</h3>
+          <Segmented label="Effort scale" value={settings.effortScale ?? 'rir'} options={[{ value: 'rir', label: 'Reps left' }, { value: 'rpe', label: 'RPE' }]} onChange={(effortScale) => save({ effortScale: effortScale === 'rir' ? undefined : effortScale })} />
+          <p className="muted small mt8">RPE 10 is an all-out set, RPE 8 means 2 reps left. Both work the same way.</p>
           <label className="check card mt16"><input type="checkbox" checked={settings.generalWarmup} onChange={(e) => save({ generalWarmup: e.target.checked })} /><span>Show the general warm-up at the start of each session (ramp-up sets stay)</span></label>
           <label className="check card mt16"><input type="checkbox" checked={settings.sound} onChange={(e) => save({ sound: e.target.checked })} /><span>Sound and vibration when rest ends</span></label>
           <h3 className="mt16">Cardio timer cues</h3>

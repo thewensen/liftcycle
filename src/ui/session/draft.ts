@@ -40,6 +40,36 @@ export interface Draft extends SessionDraftRef {
   stopped?: string[];
   /** Absent in drafts saved before warm-ups existed. */
   warm?: WarmState;
+  /** Supersets for today: pairs of exercise ids done back to back, resting after the second. Draft only. */
+  pairs?: [string, string][];
+}
+
+/** The exercise paired with `id` in a superset today, if any. */
+export function partnerOf(d: Pick<Draft, 'pairs'>, id: string): string | undefined {
+  const pair = d.pairs?.find((x) => x.includes(id));
+  return pair ? (pair[0] === id ? pair[1] : pair[0]) : undefined;
+}
+
+/** Pair an exercise with the next one in the list (or undo its pair). Each exercise is in at most one pair. */
+export function togglePair(d: Draft, id: string): Draft {
+  const pairs = d.pairs ?? [];
+  if (pairs.some((x) => x.includes(id))) return { ...d, pairs: pairs.filter((x) => !x.includes(id)) };
+  const i = d.prescriptions.findIndex((x) => x.exerciseId === id);
+  const next = d.prescriptions[i + 1]?.exerciseId;
+  if (!next || pairs.some((x) => x.includes(next))) return d;
+  return { ...d, pairs: [...pairs, [id, next]] };
+}
+
+/**
+ * Where to go after logging a set of `id` with `entries` updated. In a superset with sets left on the
+ * partner: go to the partner, resting only after the second exercise of the pair. Otherwise: stay and rest.
+ */
+export function afterSet(d: Draft, id: string, entries: SetEntry[]): { current: number; rest: boolean } {
+  const partner = partnerOf(d, id);
+  const pIdx = partner ? d.prescriptions.findIndex((x) => x.exerciseId === partner) : -1;
+  const own = d.prescriptions.findIndex((x) => x.exerciseId === id);
+  if (pIdx >= 0 && entries.some((y) => y.exerciseId === partner && !y.done)) return { current: pIdx, rest: pIdx < own };
+  return { current: d.current, rest: true };
 }
 
 /**

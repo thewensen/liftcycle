@@ -83,7 +83,7 @@ function capSets(exs: PlannedExercise[], minutes: number | undefined, prio: Set<
 export function generateFromTemplate(t: CustomTemplate, input: GenerateInput, opts: { raw?: boolean } = {}): Mesocycle {
   const safe = !opts.raw; // raw: the template as given, so `auditTemplate` can report what the safety caps would catch
   const goals = normaliseGoals(input.goals);
-  const model = chooseModel(goals, overallTrack(input));
+  const model = chooseModel(goals, overallTrack(input), input.periodisation);
   const params = blendParams(goals);
   const eq = input.equipment ?? DEFAULT_EQUIPMENT;
   const priorities = input.priorities ?? [];

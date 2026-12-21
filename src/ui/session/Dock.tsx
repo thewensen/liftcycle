@@ -2,6 +2,7 @@ import { Check } from 'lucide-react';
 import { isLoadable, nextLoad } from '../../engine';
 import type { EquipmentProfile } from '../../engine';
 import { Button, RirPicker, Stepper } from '../components';
+import type { EffortScale } from '../components';
 import { useUnits } from '../util';
 
 export interface DockValue { load: number; reps: number; rir?: number }
@@ -10,8 +11,8 @@ export interface DockValue { load: number; reps: number; rir?: number }
  * Session dock (spec 1.4): weight and reps steppers, reps-left picker and the 64 px log button,
  * fixed in the thumb zone and pre-filled with the prescription.
  */
-export function Dock({ exerciseId, eq, value, onChange, onLog, label, saving, extra, note }: {
-  exerciseId: string; eq: EquipmentProfile; value: DockValue; onChange: (v: DockValue) => void; onLog: () => void;
+export function Dock({ exerciseId, eq, value, onChange, onLog, label, saving, extra, note, scale }: {
+  scale?: EffortScale; exerciseId: string; eq: EquipmentProfile; value: DockValue; onChange: (v: DockValue) => void; onLog: () => void;
   label: string; saving?: boolean; extra?: React.ReactNode;
   /** Planned sets and rep range with what earns the next weight, e.g. "3 × 6–8 · Hit 8 on every set to go up". */
   note?: string;
@@ -36,7 +37,7 @@ export function Dock({ exerciseId, eq, value, onChange, onLog, label, saving, ex
             describe={(v, d) => (d > 0 ? `One more rep: ${v}` : `One fewer rep: ${v}`)}
           />
         </div>
-        <RirPicker value={value.rir} onChange={(rir) => onChange({ ...value, rir })} />
+        <RirPicker value={value.rir} scale={scale} onChange={(rir) => onChange({ ...value, rir })} />
         {extra}
         <Button variant="primary" size="lg" block onClick={onLog} loading={saving} icon={<Check aria-hidden />}>{label}</Button>
       </div>

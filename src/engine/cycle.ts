@@ -1,4 +1,5 @@
 import { blendParams, chooseModel, normaliseGoals } from './goals';
+import type { Periodisation } from './goals';
 import { canDo, DEFAULT_EQUIPMENT, preferredVariant, substitute } from './equipment';
 import { ACCESSORY_FOR, ALL_GROUPS, EXERCISES, getExercise } from './exercises';
 import { dayIntents, demandOf, estimateMinutes, HEAVY_HINGES, orderIds, orderSession, roleOf, sessionWhy, zoneOf, zonesFor } from './session';
@@ -303,6 +304,8 @@ export interface GenerateInput {
   sessionMinutes?: number;
   /** Hard limit: the session length is never exceeded, even if that cuts below the usual floors (volume, 3 exercises, 2 sets). Absent = soft. */
   hardLimit?: boolean;
+  /** The user's periodisation choice (DUP or block). Absent = automatic from the goals; novices stay on LP. */
+  periodisation?: Periodisation;
   /** Internal (balancer fallback): the frequency floor covers the goal's muscles only, not extra priorities. */
   frequencyOnlyForGoals?: boolean;
   /** Per-exercise set change from the balancer (internal; see balanceVolume). */
@@ -348,7 +351,7 @@ export function recommendedSessionMins(input: GenerateInput): SessionLengthAdvic
 function buildMesocycle(input: GenerateInput): Mesocycle {
   const goals = normaliseGoals(input.goals);
   const track = overallTrack(input);
-  const model: Model = chooseModel(goals, track);
+  const model: Model = chooseModel(goals, track, input.periodisation);
   const params = blendParams(goals);
   const eq = input.equipment ?? DEFAULT_EQUIPMENT;
   const prefer = input.preferred ?? historyPreference(input.liftStates);
