@@ -353,14 +353,34 @@ export function checkOverride(
 }
 
 /** Did every working set meet the target? */
-/** How far below the target RIR a top-of-range set may be and still earn the next load. */
-export const RIR_SLACK = 1;
+/** Stalled sessions in a row (no more load, no more total reps) before the load drops. */
+export const STALL_LIMIT = 3;
+
+/** Average logged RIR of the working sets, or null when none was logged. */
+function avgRir(work: LoggedSet[]): number | null {
+  const r = work.filter((s) => s.rir !== undefined).map((s) => s.rir as number);
+  return r.length ? r.reduce((a, x) => a + x, 0) / r.length : null;
+}
+
+/** Iron Ledger jump size: avg RIR >= 3 two steps, < 1 the smallest step, else the normal step. */
+export function sizedJump(ex: Exercise, eq: EquipmentProfile, load: number, normal: number | null, work: LoggedSet[]): number | null {
+  const rir = avgRir(work);
+  const one = nextLoad(ex, eq, load, 1);
+  const step1 = one > load + EPS ? one : null;
+  if (rir !== null && rir < 1) return step1;
+  if (rir !== null && rir >= 3 && step1 !== null) {
+    const two = nextLoad(ex, eq, step1, 1);
+    return Math.max(normal ?? 0, two > step1 + EPS ? two : step1);
+  }
+  return normal ?? step1;
+}
 
 function allSetsMet(sets: LoggedSet[], reps: number, minRir: number, count: number): boolean {
   const work = sets.filter((s) => !s.warmup);
   if (work.length < count) return false;
-  // Top reps count with up to RIR_SLACK fewer reps in reserve than the target (signed off 2026-12-21).
-  return work.every((s) => s.reps >= reps && (s.rir === undefined || s.rir >= minRir - RIR_SLACK));
+  // Top reps alone earn the load (Iron Ledger rule, signed off 2026-12-21): logged effort sizes the jump instead.
+  void minRir;
+  return work.every((s) => s.reps >= reps);
 }
 
 const pushOutcome = (o: Outcome[], x: Outcome) => [...o, x].slice(-8);
@@ -431,10 +451,13 @@ export function updateLiftState(
   const [, top] = repRange(plan);
   const bottom = Math.max(repRange(plan)[0], plan.reps ?? 0);
   const topHit = allSetsMet(work, top, plan.targetRir, plan.sets);
-  const belowRange = work.some((s) => s.reps < bottom);
   const repsNow = work.reduce((a, s) => a + s.reps, 0);
   const prev = state.lastSets;
   const moreReps = !!prev && Math.abs(prev.load - plan.load) <= EPS && repsNow > prev.reps.reduce((a, r) => a + r, 0);
+  // Stall (Iron Ledger): same load as last time and no more total reps. Only stalls count towards a drop.
+  const stalled = !topHit && !!prev && Math.abs(prev.load - plan.load) <= EPS && !moreReps;
+  const dropFactor = bottom <= 6 ? 0.95 : 0.9;
+
   next.lastSets = { load: plan.load, reps: work.map((s) => s.reps) };
 
   if (plan.scheme === 'lp' || plan.scheme === 'dp') {
@@ -442,13 +465,14 @@ export function updateLiftState(
     if (topHit) {
       // Top of the range on every set at the target RIR: the novice step (lp) or the heaviest load the
       // sets predict for the bottom of the range (dp), reps back to the bottom; else hold and add reps.
-      const up = lp ? noviceLoad(ex, eq, plan.load, state.resets) : performanceLoad(ex, eq, plan.load, work, bottom, plan.targetRir);
+      const normal = lp ? noviceLoad(ex, eq, plan.load, state.resets) : performanceLoad(ex, eq, plan.load, work, bottom, plan.targetRir);
+      const up = isLoadable(ex) ? sizedJump(ex, eq, plan.load, normal, work) : normal;
       progressOrAddReps(next, plan.load, up);
       next.missStreak = 0;
-    } else if (belowRange) {
+    } else if (stalled) {
       next.missStreak = state.missStreak + 1;
-      if (next.missStreak >= 2) {
-        resetDown(next, ex, eq, plan.load, lp ? 0.9 : 0.95);
+      if (next.missStreak >= STALL_LIMIT) {
+        resetDown(next, ex, eq, plan.load, dropFactor);
         next.resets = state.resets + 1;
         next.missStreak = 0;
         next.outcomes = pushOutcome(next.outcomes, 'reset');
@@ -457,7 +481,7 @@ export function updateLiftState(
         next.outcomes = pushOutcome(next.outcomes, 'repeat');
       }
     } else {
-      // Inside the range: hold the load and add reps. More reps than last time at this load is progress.
+      // Not stalled (more reps, or a new load): hold the load and add reps.
       next.workingLoad = plan.load;
       next.missStreak = 0;
       next.outcomes = pushOutcome(next.outcomes, moreReps ? 'progress' : 'repeat');
@@ -469,11 +493,11 @@ export function updateLiftState(
   // load basis (`planE1rm`) holds until the top of the range is made, so the load holds while reps grow.
   next.workingLoad = lastLoad;
   const basis = state.planE1rm ?? state.e1rm;
-  if (belowRange) {
+  if (stalled) {
     next.missStreak = state.missStreak + 1;
-    if (next.missStreak >= 2 && next.e1rm !== null) {
-      next.e1rm = next.e1rm * 0.93;
-      next.planE1rm = (basis ?? next.e1rm / 0.93) * 0.93;
+    if (next.missStreak >= STALL_LIMIT && next.e1rm !== null) {
+      next.e1rm = next.e1rm * dropFactor;
+      next.planE1rm = (basis ?? next.e1rm / dropFactor) * dropFactor;
       next.resets = state.resets + 1;
       next.missStreak = 0;
       next.outcomes = pushOutcome(next.outcomes, 'reset');
@@ -490,7 +514,8 @@ export function updateLiftState(
     } else if (topHit) {
       // Earned: raise the basis to the load the sets predict for the bottom of the range (at least one
       // equipment step when the sets support it; else the lift holds and the aim adds reps).
-      const up = performanceLoad(ex, eq, plan.load, work, repRange(plan)[0], plan.targetRir);
+      const normal = performanceLoad(ex, eq, plan.load, work, repRange(plan)[0], plan.targetRir);
+      const up = isLoadable(ex) ? sizedJump(ex, eq, plan.load, normal, work) : normal;
       const need = up === null ? 0 : up / pctOf1RM(repRange(plan)[0], plan.targetRir);
       next.planE1rm = Math.max(basis, next.e1rm ?? 0, need);
     } else {
@@ -601,11 +626,11 @@ export function nextStep(prev: LiftState, next: LiftState, plan: Prescription, e
   if (deload) return step('deload', rx.aimReps ?? null, 'Deload week: no change to your weights');
   if (next.painFlag) return step('hold_pain', rx.aimReps ?? null, 'no increase while the pain flag is on');
   const outcome = next.outcomes[next.outcomes.length - 1];
-  if (outcome === 'reset') return step('reset', null, 'two tough sessions in a row, a short step back');
+  if (outcome === 'reset') return step('reset', null, 'three sessions in a row with no progress, a short step back');
   const same = Math.abs(rx.load - plan.load) <= EPS;
   if (!same && rx.load > plan.load) return step('load_up', null, loadUpReason(next, plan, rx));
   if (!same) return step('reset', null, 'a short step back while the plan settles');
-  if (next.missStreak > prev.missStreak) return step('repeat', rx.aimReps ?? null, `a set fell below ${plan.reps}`);
+  if (next.missStreak > prev.missStreak) return step('repeat', rx.aimReps ?? null, 'no more reps than last time');
   const heldAtCap = (next.extraReps ?? 0) > (prev.extraReps ?? 0) || (rx.reps > plan.reps && outcome === 'progress');
   if (heldAtCap) return step('reps_first', rx.aimReps ?? null, 'the next weight is too big a jump for your reps yet');
   return step('add_reps', rx.aimReps ?? null, `aim ${rx.aimReps} on every set`);
