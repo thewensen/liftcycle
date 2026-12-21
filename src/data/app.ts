@@ -2,7 +2,7 @@
 import {
   ALL_GROUPS, BACKFILL_SOURCE, auditTemplate, generateFromTemplate, hasExercise, isMainLift, isValidTemplate, backfillCandidates, backfillMarker, blendParams, canDo, currentWeek, gapSessions, matchBackfill, weekStartIso, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
   checkStartingWeight, estimateFromRelated, hasOwnData, isLoadable, knownLifts, loadableLoads, seedLiftState,
-  auditSwap, SAFETY_RULES, explainPlan, profileOf, missingFor, suggestedPriorities, weekVolume, weekVolumeChange, normaliseEquipment, normaliseGoals, planNextCycle, nextStep, prescribe, reorderSession, substitute, swapPlanned, updateLiftState,
+  auditSwap, SAFETY_RULES, explainPlan, profileOf, missingFor, suggestedPriorities, weekVolume, weekVolumeChange, normaliseEquipment, normaliseGoals, planNextCycle, nextStep, prescribe, reorderSession, substitute, swapPlanned, updateLiftState, reentryFactor,
   advanceRun, planLink, suggestLink, normaliseRunPlan, repeatWeekRef, structureError,
   applyExerciseOverride, buildC25kCycle, c25kView, CARDIO_MODALITIES, continuousStructure, LEGACY_C25K_CYCLE_ID, linkToCycle,
 } from '../engine';
@@ -156,21 +156,21 @@ export async function liftStatesFor(db: LiftCycleDB, ids: string[], now: string,
  * `today` is the local day for the calendar week (default: the UTC date of `now`).
  */
 export async function prescribeSession(
-  db: LiftCycleDB, session: PlannedSession, opts: { lightDay?: boolean; now: string; today?: string },
+  db: LiftCycleDB, session: PlannedSession, opts: { lightDay?: boolean; daysOff?: number; now: string; today?: string },
 ): Promise<Prescription[]> {
   const eq = await loadEquipment(db);
   const states = await liftStatesFor(db, session.exercises.map((e) => e.exerciseId), opts.now, eq);
-  const rx = session.exercises.map((e) => prescribe(e, states.get(e.exerciseId)!, { deload: session.deload, lightDay: opts.lightDay }, eq));
+  const rx = session.exercises.map((e) => prescribe(e, states.get(e.exerciseId)!, { deload: session.deload, lightDay: opts.lightDay, daysOff: opts.daysOff }, eq));
   return applyTrims(session.id, rx, await accessoryTrimPlan(db, opts.today ?? opts.now.slice(0, 10)));
 }
 
 /** Today's prescription for one planned exercise (after its lift state changed mid-session, e.g. a starting weight was set). */
 export async function prescribeExercise(
-  db: LiftCycleDB, planned: PlannedExercise, opts: { deload?: boolean; lightDay?: boolean; now: string; equipment?: EquipmentProfile },
+  db: LiftCycleDB, planned: PlannedExercise, opts: { deload?: boolean; lightDay?: boolean; daysOff?: number; now: string; equipment?: EquipmentProfile },
 ): Promise<Prescription> {
   const eq = opts.equipment ?? await loadEquipment(db);
   const state = (await liftStatesFor(db, [planned.exerciseId], opts.now, eq)).get(planned.exerciseId)!;
-  return prescribe(planned, state, { deload: opts.deload, lightDay: opts.lightDay }, eq);
+  return prescribe(planned, state, { deload: opts.deload, lightDay: opts.lightDay, daysOff: opts.daysOff }, eq);
 }
 
 export type StartingWeightResult =
@@ -207,11 +207,11 @@ export async function setStartingWeight(
 
 /** Prescription for a swapped exercise, from the planned exercise it replaces and this session's options. */
 export async function prescribeSwap(
-  db: LiftCycleDB, planned: PlannedExercise, toId: string, opts: { deload?: boolean; lightDay?: boolean; now: string; session?: Pick<PlannedSession, 'zones'>; equipment?: EquipmentProfile },
+  db: LiftCycleDB, planned: PlannedExercise, toId: string, opts: { deload?: boolean; lightDay?: boolean; daysOff?: number; now: string; session?: Pick<PlannedSession, 'zones'>; equipment?: EquipmentProfile },
 ): Promise<Prescription> {
   const eq = opts.equipment ?? await loadEquipment(db);
   const state = (await liftStatesFor(db, [toId], opts.now, eq)).get(toId)!;
-  return prescribe(swapPlanned(planned, toId, opts.session), state, { deload: opts.deload, lightDay: opts.lightDay }, eq);
+  return prescribe(swapPlanned(planned, toId, opts.session), state, { deload: opts.deload, lightDay: opts.lightDay, daysOff: opts.daysOff }, eq);
 }
 
 export async function completeSession(db: LiftCycleDB, input: CompleteInput): Promise<LiftState[]> {
@@ -220,7 +220,7 @@ export async function completeSession(db: LiftCycleDB, input: CompleteInput): Pr
 
 interface CompleteInput {
   id: string; meso: Mesocycle; session: PlannedSession; prescriptions: Prescription[];
-  sets: LoggedSet[]; readiness?: number; lightDay?: boolean; now: string; clearDraftKey?: string;
+  sets: LoggedSet[]; readiness?: number; lightDay?: boolean; daysOff?: number; now: string; clearDraftKey?: string;
   /** Swaps used in this session (planned id -> done id); today-only ones exist nowhere else. */
   swaps?: Record<string, string>;
   /** Quick workout: the ad hoc block and the equipment it was built for (loads were snapped with it). */
@@ -236,11 +236,13 @@ async function completeSessionSteps(db: LiftCycleDB, input: CompleteInput): Prom
   const states = await liftStatesFor(db, input.prescriptions.map((p) => p.exerciseId), input.now, eq);
   const updated = input.prescriptions.map((p) =>
     updateLiftState(states.get(p.exerciseId)!, p, input.sets.filter((s) => s.exerciseId === p.exerciseId), {
-      date: input.now, experienceMonths: months, deload: input.session.deload,
+      // The first session back after a break holds: it neither progresses nor counts as a miss.
+      date: input.now, experienceMonths: months, deload: input.session.deload || reentryFactor(input.daysOff) < 1,
     }, eq));
   const log: LoggedSession = {
     id: input.id, mesoId: input.meso.id, plannedSessionId: input.session.id, date: input.now,
-    readiness: input.readiness, lightDay: input.lightDay || undefined, sets: input.sets, updatedAt: input.now,
+    readiness: input.readiness, lightDay: input.lightDay || undefined,
+    ...(reentryFactor(input.daysOff) < 1 ? { daysOff: input.daysOff } : {}), sets: input.sets, updatedAt: input.now,
     // Saved so merge replay reproduces this session: deload chosen on Today, swaps and equipment.
     deload: input.session.deload, equipment: eq,
     ...(input.swaps && Object.keys(input.swaps).length ? { swaps: { ...input.swaps } } : {}),
@@ -265,6 +267,8 @@ export interface SessionDraftRef {
   prescriptions: Prescription[];
   readiness: number;
   lightDay?: boolean;
+  /** Days since the last lifting session (re-entry after a break lightens loads at 14+). */
+  daysOff?: number;
   /** Exercise swaps made for today only (planned id -> done id). */
   swapsToday?: Record<string, string>;
   /** Swaps made in this session for the rest of the cycle (planned id -> done id). */
@@ -287,7 +291,7 @@ export async function finishDraft(db: LiftCycleDB, draft: SessionDraftRef, input
   }
   const { steps } = await completeSessionSteps(db, {
     id: input.id, meso, session: draft.session, prescriptions: draft.prescriptions, sets: input.sets,
-    readiness: draft.readiness, lightDay: draft.lightDay, now: input.now, clearDraftKey: DRAFT_KEY,
+    readiness: draft.readiness, lightDay: draft.lightDay, daysOff: draft.daysOff, now: input.now, clearDraftKey: DRAFT_KEY,
     swaps: { ...draft.swapsCycle, ...draft.swapsToday },
     ...(draft.adhoc ? { adhoc: { ...draft.adhoc, planned: draft.session.exercises, zones: draft.session.zones }, equipment: draft.equipment } : {}),
   });

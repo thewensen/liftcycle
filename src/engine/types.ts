@@ -122,6 +122,8 @@ export interface LoggedSession {
   readiness?: number; // 1..5
   /** Session was prescribed as a light day (low readiness). Absent on older logs = false. */
   lightDay?: boolean;
+  /** Days since the previous lifting session when this one was prescribed (set only at 14+, re-entry). */
+  daysOff?: number;
   /** Session was run as a deload (planned, or chosen on Today). Absent = the planned session's flag. */
   deload?: boolean;
   /** Exercise swaps used in this session (planned id -> done id), incl. today-only ones, for replay. */

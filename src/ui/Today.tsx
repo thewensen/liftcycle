@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { CalendarCheck, Check, Dumbbell, Feather, Footprints, Play, Trophy, Zap } from 'lucide-react';
-import { getExercise, isMainLift, isStalled, sessionWarmupMinutes, shouldReactiveDeload } from '../engine';
+import { getExercise, isMainLift, isStalled, reentryFactor, sessionWarmupMinutes, shouldReactiveDeload } from '../engine';
 import type { EquipmentProfile } from '../engine';
 import type { LoggedSession, Mesocycle, PlannedSession, Prescription } from '../engine';
 import {
@@ -69,6 +69,9 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
   const choices = meso ? weekChoices(meso, logs) : [];
   const effective = session ? { ...session, deload: session.deload || deloadNow } : null;
   const lightDay = readiness !== null && readiness <= 2 && !effective?.deload;
+  // Days since the last session: 14+ makes the first session back lighter (re-entry after a break).
+  const daysOff = lastDate ? Math.floor((Date.now() - Date.parse(lastDate)) / 86400000) : undefined;
+  const reentry = !effective?.deload && reentryFactor(daysOff) < 1;
 
   async function load() {
     setError(false);
@@ -101,9 +104,9 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
 
   useEffect(() => {
     if (!effective) return;
-    prescribeSession(db, effective, { lightDay, now: new Date().toISOString(), today: localDay(new Date()) }).then(setRx).catch(() => setError(true));
+    prescribeSession(db, effective, { lightDay, daysOff: reentry ? daysOff : undefined, now: new Date().toISOString(), today: localDay(new Date()) }).then(setRx).catch(() => setError(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session?.id, deloadNow, lightDay, version]);
+  }, [session?.id, deloadNow, lightDay, reentry, version]);
 
   async function discard() {
     await db.kv.delete(DRAFT_KEY);
@@ -264,7 +267,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
         )}
         {allDone ? (
           <Button size="lg" block className="mt12" disabled={!rx.length} icon={<Play aria-hidden />}
-            onClick={() => onStart(newDraft({ mesoId: meso.id, session: effective!, prescriptions: rx, readiness: readiness ?? 3, lightDay }, new Date().toISOString()))}>
+            onClick={() => onStart(newDraft({ mesoId: meso.id, session: effective!, prescriptions: rx, readiness: readiness ?? 3, lightDay, ...(reentry ? { daysOff } : {}) }, new Date().toISOString()))}>
             Start early
           </Button>
         ) : (
@@ -277,9 +280,10 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
                 </button>
               ))}
             </div>
+            {reentry && <div className="mt12" data-testid="reentry"><Notice tone="light" title="Welcome back">It's been {daysOff} days, so today's weights are about {Math.round((1 - reentryFactor(daysOff)) * 100)}% lighter. Normal progression picks up next session.</Notice></div>}
             {lightDay && <div className="mt12"><Notice tone="light" title="Light day">We'll drop a set and leave an extra rep in the tank.</Notice></div>}
             <Button variant="primary" size="lg" block className="mt12" disabled={!rx.length} icon={<Play aria-hidden />}
-              onClick={() => onStart(newDraft({ mesoId: meso.id, session: effective!, prescriptions: rx, readiness: readiness ?? 3, lightDay }, new Date().toISOString()))}>
+              onClick={() => onStart(newDraft({ mesoId: meso.id, session: effective!, prescriptions: rx, readiness: readiness ?? 3, lightDay, ...(reentry ? { daysOff } : {}) }, new Date().toISOString()))}>
               Start session
             </Button>
             {quickButton}
@@ -291,7 +295,29 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
     ? doneCard('run-done', 'Cardio', <Footprints size={22} />, logTitle(cardioDone[cardioDone.length - 1]), `${cardioDone.length} cardio session${cardioDone.length > 1 ? 's' : ''} logged`)
     : (onRun ? <NextRunCard key="run" onOpen={onRun} compact={allDone} /> : null);
   const extraCards = extrasToday.map((l) => doneCard(`extra-${l.id}`, 'Quick workout', <Zap size={22} />, 'Quick workout · extra', `${l.sets.filter((x) => !x.warmup).length} sets logged`));
-  const cards = runFirst ? [runCard, liftCard, ...extraCards] : [liftCard, ...extraCards, runCard];
+  // The exercise list sits right under its session card, above cardio and the week strip.
+  const exercisesCard = !liftDone && !allDone ? (
+        <Card key="exercises" className="mt12" data-testid="exercise-list">
+          <h3>Exercises</h3>
+          <div>
+            {rx.map((p) => {
+              const ex = getExercise(p.exerciseId);
+              const prev = last[p.exerciseId];
+              const diff = prev !== undefined && p.load > 0 ? Math.round((p.load - prev) * 100) / 100 : 0;
+              return (
+                <div key={p.exerciseId} className="ex-row">
+                  <div><div className="ex-name"><b>{ex.name}</b><ExerciseInfoButton exerciseId={p.exerciseId} name={ex.name} /></div><div className="muted num">{setsReps(p)}{extraRepsNote(p) && <span className="small"> · {extraRepsNote(p)}</span>}</div></div>
+                  <div className="r num">
+                    {p.load > 0 ? <Load text={u.fmt(p.load)} size="m" /> : <span className="muted">Bodyweight</span>}
+                    {diff > 0 && <div className="go-text small">+{u.num(diff)}</div>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+  ) : null;
+  const cards = runFirst ? [runCard, liftCard, exercisesCard, ...extraCards] : [liftCard, exercisesCard, ...extraCards, runCard];
 
   return (
     <main className="app">
@@ -313,27 +339,6 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
       {quick && <QuickWorkout counts={liftPending ? 'instead' : 'extra'} onClose={() => setQuick(false)} onStart={(d) => { setQuick(false); onStart(d); }} />}
       {week && <WeekCalendarCard w={week} compact onChanged={reloadWeek} names={names} />}
 
-      {!liftDone && !allDone && (
-        <Card className="mt12">
-          <h3>Exercises</h3>
-          <div>
-            {rx.map((p) => {
-              const ex = getExercise(p.exerciseId);
-              const prev = last[p.exerciseId];
-              const diff = prev !== undefined && p.load > 0 ? Math.round((p.load - prev) * 100) / 100 : 0;
-              return (
-                <div key={p.exerciseId} className="ex-row">
-                  <div><div className="ex-name"><b>{ex.name}</b><ExerciseInfoButton exerciseId={p.exerciseId} name={ex.name} /></div><div className="muted num">{setsReps(p)}{extraRepsNote(p) && <span className="small"> · {extraRepsNote(p)}</span>}</div></div>
-                  <div className="r num">
-                    {p.load > 0 ? <Load text={u.fmt(p.load)} size="m" /> : <span className="muted">Bodyweight</span>}
-                    {diff > 0 && <div className="go-text small">+{u.num(diff)}</div>}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </Card>
-      )}
       <TrimNotice sessionId={session.id} deps={[rx]} />
       <OutgrownHint rx={rx} />
       {backupCard}

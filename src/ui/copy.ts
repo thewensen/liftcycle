@@ -58,6 +58,7 @@ const RULES: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^Double progression: reach (\d+) reps on all sets, then add weight$/, (m) => `Stay in the range and add reps. Reach ${m[1]} on every set with your reps left, then the weight goes up and you start again at the bottom.`],
   [/^Pain flagged last time: no progression$/, () => "You flagged pain last time, so this won't get heavier until it feels fine."],
   [/^Deload: half the sets, lighter load$/, () => 'Easy week: half the sets and a bit lighter so you recover.'],
+  [/^Back after (\d+) days off: (\d+)% lighter for one session$/, (m) => `Welcome back: after ${m[1]} days off this is ${m[2]}% lighter for one session, then normal progression picks up.`],
   [/^Lighter day \(low readiness\).*$/, () => 'Light day: one set fewer, and stop a rep earlier.'],
   [/^Equipment swap: replaces (.+)$/, (m) => `Swapped in for ${m[1]} to suit your equipment.`],
   [/^Your usual variant of (.+)$/, (m) => `Your usual way to do ${m[1].toLowerCase()}, from your history.`],
@@ -74,7 +75,7 @@ export function explain(reason: string): string {
 
 /** One-line "why" for a prescription: the most specific reason. */
 export function whyLine(p: Prescription): string {
-  const order = [/^Held:/, /smallest jump|adding reps|heaviest weight/, /Pain/, /Deload/, /Lighter day/, /^Catching up/, /Capped/, /^Estimated from related lifts|^Starting weight you set/, /targeting a weakness/, /Equipment swap|Swapped|Your usual/, /From e1RM/, /Double progression|Linear|Calibration/];
+  const order = [/^Held:/, /smallest jump|adding reps|heaviest weight/, /Pain/, /Deload/, /^Back after/, /Lighter day/, /^Catching up/, /Capped/, /^Estimated from related lifts|^Starting weight you set/, /targeting a weakness/, /Equipment swap|Swapped|Your usual/, /From e1RM/, /Double progression|Linear|Calibration/];
   for (const re of order) {
     const r = p.reasons.find((x) => re.test(x));
     if (r) return explain(r);
@@ -101,7 +102,7 @@ export function setsReps(p: RepsPick & Pick<Prescription, 'sets'>): string {
 
 /** What earns the next weight, e.g. "Hit 8 on every set to go up". Null when the load cannot go up today. */
 export function goUpHint(p: Pick<Prescription, 'exerciseId' | 'repMin' | 'repMax' | 'targetRir' | 'reasons'>): string | null {
-  if (p.reasons.some((r) => /^(Deload|Pain flagged|Held:)/.test(r))) return null;
+  if (p.reasons.some((r) => /^(Deload|Pain flagged|Held:|Back after)/.test(r))) return null;
   if (p.reasons.some((r) => /^Calibration/.test(r))) return `Aim for ${p.repMin}–${p.repMax} and stop with ${p.targetRir} left: we're learning your level`;
   return isLoadable(p.exerciseId) ? `Hit ${p.repMax} on every set to go up` : `Hit ${p.repMax} on every set, then aim for more`;
 }
@@ -175,7 +176,7 @@ export const GLOSSARY: [string, string][] = [
   ['Cycle review', 'At the end of a cycle, a short look at your lifting and cardio that sets up the next cycle. You can end a cycle early from Plan settings.'],
   ['Plan', 'Your cycle, this week on one calendar (lifting and cardio), and a section for each. Plan settings holds goals, days, cardio and rebuild.'],
   ['Cardio program', 'The run, walk or ride plan that runs beside your lifting, such as Couch-to-5K. It moves on as you log sessions.'],
-  ['Weekly load', 'Effort times minutes for the week, lifting and cardio together. Just for information.'],
+  ['Training effort this week', 'Effort times minutes for the week, lifting and cardio together. Just for information.'],
 ];
 
 /** The four tabs in one line each, for the Help page. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isOutlierSet,
   autoregulate, repRange, checkOverride, initLiftState, isStalled, OUTGROWN_ADVICE_REPS, OUTGROWN_REASON, prescribe, shouldGraduate,
-  nextStep, shouldReactiveDeload, updateLiftState, performanceLoad,
+  nextStep, shouldReactiveDeload, updateLiftState, performanceLoad, reentryFactor,
 } from './progression';
 import { lightestLoad, snapLoad } from './equipment';
 import { barWeightFor, DEFAULT_EQUIPMENT, dumbbellLoads, HOME_DEFAULT,  plateBreakdown, plateInventory, plateStock, platesFor } from './equipment';
@@ -89,6 +89,21 @@ describe('prescribe', () => {
     const p = prescribe(lpPlan, s, { lightDay: true });
     expect(p.sets).toBe(2);
     expect(p.targetRir).toBe(3);
+  });
+  it('re-entry after a break: 14+ days off lightens the load for one session, sets unchanged', () => {
+    expect([0, 13, 14, 20, 21, 41, 42, 200].map(reentryFactor)).toEqual([1, 1, 0.9, 0.9, 0.85, 0.85, 0.8, 0.8]);
+    expect(reentryFactor(undefined)).toBe(1);
+    const s = initLiftState('squat', 'novice', { load: 100, reps: 5 }, NOW);
+    const base = prescribe(lpPlan, s);
+    const back = prescribe(lpPlan, s, { daysOff: 38 });
+    expect(back.sets).toBe(base.sets);
+    expect(back.load).toBeLessThanOrEqual(base.load * 0.85);
+    expect(back.load).toBeGreaterThan(base.load * 0.75);
+    expect(back.aimReps).toBe(back.repMin);
+    expect(back.reasons.some((r) => /Back after 38 days off: 15% lighter/.test(r))).toBe(true);
+    expect(prescribe(lpPlan, s, { daysOff: 10 }).load).toBe(base.load);
+    // A deload is already lighter: no extra cut.
+    expect(prescribe(lpPlan, s, { deload: true, daysOff: 60 }).load).toBe(prescribe(lpPlan, s, { deload: true }).load);
   });
   it('pain flag prevents progression above the working load', () => {
     const s: LiftState = { ...initLiftState('bench', 'main', { load: 100, reps: 5 }, NOW), workingLoad: 60, painFlag: true, outcomes: ['repeat'] };

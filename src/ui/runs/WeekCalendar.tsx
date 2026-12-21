@@ -29,16 +29,17 @@ function LoadView({ w }: { w: CardioWeek }) {
   const max = Math.max(1, total, w.load.previousAverage ?? 0);
   return (
     <div className="mt16" data-testid="weekly-load">
-      <h3>Weekly load</h3>
-      <p className="muted small">Effort × minutes so far this week, for information.</p>
+      <h3>Training effort this week</h3>
+      {total === 0 ? <p className="muted small">Nothing logged yet this week. Each session adds how hard it felt × its minutes.</p> : <>
+      <p className="muted small">How hard each session felt × its minutes. For information only.</p>
       <div className="load-bars num mt8" role="img" aria-label={`Lifting ${fmtNum(lifting)}, cardio ${fmtNum(cardio)}, total ${fmtNum(total)}${w.load.previousAverage !== null ? `, last 3 weeks average ${fmtNum(w.load.previousAverage)}` : ''}`}>
-        <div className="load-row"><span>Lifting</span><span className="load-track"><i className="lift" style={{ width: `${(lifting / max) * 100}%` }} /></span><b>{fmtNum(lifting)}</b></div>
-        <div className="load-row"><span>Cardio</span><span className="load-track"><i className="cardio" style={{ width: `${(cardio / max) * 100}%` }} /></span><b>{fmtNum(cardio)}</b></div>
+        <div className="load-row"><span>Lifting</span><span className="load-track"><i className="lift" style={{ width: `${(lifting / max) * 100}%` }} /></span><b>{lifting > 0 ? fmtNum(lifting) : '–'}</b></div>
+        <div className="load-row"><span>Cardio</span><span className="load-track"><i className="cardio" style={{ width: `${(cardio / max) * 100}%` }} /></span><b>{cardio > 0 ? fmtNum(cardio) : '–'}</b></div>
       </div>
       <p className="muted small mt8 num">
         Total {fmtNum(total)}{w.load.previousAverage !== null ? ` · last 3 weeks ${fmtNum(w.load.previousAverage)} on average` : ''}.
         {liftingEstimated > 0 ? ' Lifting effort is estimated (RPE 7).' : ''}
-      </p>
+      </p></>}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 // Backup file format and merge logic. Pure functions, no storage access.
-import { BACKFILL_SOURCE, DEFAULT_EQUIPMENT, dropBadPending, dropBadTemplate, hasExercise, withCustomExercises, estimateFromRelated, hasOwnData, initLiftState, knownLifts, seedLiftState, LEGACY_DEFAULT_EQUIPMENT, migrateLegacyEquipment, migratePlateInventory, prescribe, sanitiseEquipment, swapPlanned, updateLiftState } from '../engine';
+import { BACKFILL_SOURCE, DEFAULT_EQUIPMENT, dropBadPending, dropBadTemplate, hasExercise, withCustomExercises, estimateFromRelated, hasOwnData, initLiftState, knownLifts, seedLiftState, LEGACY_DEFAULT_EQUIPMENT, migrateLegacyEquipment, migratePlateInventory, prescribe, sanitiseEquipment, swapPlanned, updateLiftState, reentryFactor } from '../engine';
 import { CARDIO_MODALITIES, migrateLegacyCardio, RUN_SOURCES } from '../engine';
 import type { CardioCycle, CustomTemplate, CustomExercise, SavedLocation, RunPlan, CycleChange, EquipmentProfile, LiftState, LoggedSession, Mesocycle, PlannedExercise, Profile, RunLog, Weakness } from '../engine';
 
@@ -385,9 +385,9 @@ export function replayLiftStates(lifts: LiftState[], logs: LoggedSession[], meso
       for (const { i } of toSeed) states[i] = seedLiftState(states[i], estimateFromRelated(lifts[i].exerciseId, known), eq);
     }
     for (const { i, pe } of here) {
-      const rx = prescribe(pe, states[i], { deload, lightDay }, eq);
+      const rx = prescribe(pe, states[i], { deload, lightDay, daysOff: log.daysOff }, eq);
       states[i] = updateLiftState(states[i], rx, log.sets.filter((x) => x.exerciseId === lifts[i].exerciseId), {
-        date: log.date, experienceMonths: months, deload,
+        date: log.date, experienceMonths: months, deload: deload || reentryFactor(log.daysOff) < 1,
       }, eq);
     }
   }
