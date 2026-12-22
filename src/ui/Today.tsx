@@ -5,8 +5,7 @@ import { getExercise, isMainLift, isStalled, reentryFactor, sessionWarmupMinutes
 import type { EquipmentProfile } from '../engine';
 import type { LoggedSession, Mesocycle, PlannedSession, Prescription } from '../engine';
 import {
-  countsAsSession, DRAFT_KEY, getActiveMeso, getAllLogs, getLogs, getSettings, isExtra, isPlanStale, lastLoads, loadEquipment, pickSession, prescribeSession, weekChoices,
-} from '../data/app';
+  countsAsSession, DRAFT_KEY, getActiveMeso, getAllLogs, getLogs, getSettings, isExtra, isPlanStale, lastLoads, loadEquipment, pickSession, prescribeSession, weekChoices, daysOffFor } from '../data/app';
 import { QuickWorkout } from './quick/QuickWorkout';
 import { getMeta, setMeta } from '../data/db';
 import { db } from '../data/instance';
@@ -46,6 +45,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
   const [logs, setLogs] = useState<LoggedSession[]>([]);
   const [last, setLast] = useState<Record<string, number>>({});
   const [lastDate, setLastDate] = useState<string | null>(null);
+  const [daysOff, setDaysOff] = useState<number | undefined>(undefined);
   const [rx, setRx] = useState<Prescription[]>([]);
   const [readiness, setReadiness] = useState<number | null>(null);
   const { dismissed, dismiss } = useDismissed();
@@ -70,8 +70,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
   const effective = session ? { ...session, deload: session.deload || deloadNow } : null;
   const lightDay = readiness !== null && readiness <= 2 && !effective?.deload;
   // Days since the last session: 14+ makes the first session back lighter (re-entry after a break).
-  const daysOff = lastDate ? Math.floor((Date.now() - Date.parse(lastDate)) / 86400000) : undefined;
-  const reentry = !effective?.deload && reentryFactor(daysOff) < 1;
+  const reentry = !effective?.deload && daysOff !== undefined;
 
   async function load() {
     setError(false);
@@ -82,6 +81,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
       setWarmEnv({ eq: await loadEquipment(db), general: (await getSettings(db)).generalWarmup });
       setLast(lastLoads(all));
       setLastDate(all.length ? all[all.length - 1].date : null);
+      setDaysOff(daysOffFor(all, new Date().toISOString()));
       if (m) {
         const l = await getLogs(db, m.id);
         setLogs(l);

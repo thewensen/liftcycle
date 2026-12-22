@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { peakWeek, planRationale } from '../engine';
+import { peakWeek, planRationale, unplannedMuscles } from '../engine';
 import type { DayFocus, Mesocycle } from '../engine';
 import { Badge, Card, InfoButton, Segmented } from './components';
 import { VolumeBars, muscleName } from './charts/VolumeBars';
@@ -27,7 +27,7 @@ export function WeeklyVolume({ meso, title = 'Weekly volume per muscle', current
       </div>
       {options.length > 1 && <Segmented label="Show week" value={week} onChange={setWeek} options={options} />}
       <p className="muted small">Green band is your target.</p>
-      <VolumeBars data={r.volume} target={r.band} marks={marks} />
+      <VolumeBars data={r.volume} target={r.band} marks={marks} unplanned={unplannedMuscles(meso)} />
     </Card>
   );
 }

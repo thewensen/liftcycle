@@ -452,6 +452,7 @@ textarea.text-input { min-height: 88px; padding: 12px 14px; resize: vertical; }
 .section-title { display: flex; align-items: center; gap: 8px; margin: 0; }
 .section-title + .notice, .section-title + div { margin-top: 12px; }
 .trk.lift { color: var(--accent); } .trk.cardio { color: var(--light); }
+.ex-anchor { scroll-margin-top: env(safe-area-inset-top); }
 .scroll-anchor { scroll-margin-top: 16px; margin-top: 8px; }
 
 /* Declutter: chips row, (i) buttons and info sheets */

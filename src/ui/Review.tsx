@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Check } from 'lucide-react';
-import { getExercise, isAdhocId, isMainLift, runStats } from '../engine';
+import { getExercise, isAdhocId, isMainLift, runStats, unplannedMuscles, weeklyVolume } from '../engine';
 import type { CycleChange, Goals, LiftState, LoggedSession, MuscleGroup, RunLog, Weakness } from '../engine';
-import { acceptReview, draftReview, getLogs, getProfile, listRuns, setsTarget, weeklySetsByMuscle } from '../data/app';
+import { acceptReview, draftReview, getLogs, getProfile, listRuns, setsTarget } from '../data/app';
 import type { ReviewDraft } from '../data/app';
 import { db } from '../data/instance';
 import { VolumeBars, muscleName } from './charts/VolumeBars';
@@ -76,8 +76,8 @@ export function Review({ onDone, onCancel }: { onDone: () => void; onCancel: () 
   const planned = draft.prev.sessions.length;
   const done = new Set(logs.map((l) => l.plannedSessionId).filter((id) => !isAdhocId(id))).size;
   const from = draft.prev.createdAt;
-  const span = logs.length ? logs[logs.length - 1].date : new Date().toISOString();
-  const vol = weeklySetsByMuscle(logs, from, new Date(Math.max(Date.parse(span) + 86400000, Date.parse(from) + 7 * 86400000)).toISOString());
+  // The same average the findings on the next page use, so the two pages always agree.
+  const vol = weeklyVolume(draft.prev, logs);
   const mainLifts = lifts.filter((l) => isMainLift(l.exerciseId) && l.e1rm);
   const toggleable = (c: CycleChange) => draft.weaknesses.some((w) => w.evidence === c.reason);
   const skippedChanges = skip.map((ev) => draft.weaknesses.find((w) => w.evidence === ev)).filter(Boolean) as Weakness[];
@@ -128,7 +128,7 @@ export function Review({ onDone, onCancel }: { onDone: () => void; onCancel: () 
               <p className="muted small">Cardio follows its own program, so it doesn't change your lifting plan.</p>
             </Card>
           )}
-          <Card className="stack"><h3>Sets per muscle each week</h3><VolumeBars data={vol} target={setsTarget(goals)} /></Card>
+          <Card className="stack"><h3>Sets per muscle each week</h3><VolumeBars data={vol} target={setsTarget(origGoals ?? goals)} unplanned={unplannedMuscles(draft.prev)} /></Card>
         </section>
       )}
 

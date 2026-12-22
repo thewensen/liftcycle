@@ -215,6 +215,7 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
             const isDone = done.has(s.id);
             const isNext = next?.id === s.id;
             const sx = rx[s.id] ?? [];
+            const back = sx.some((p) => p.reasons.some((r) => r.startsWith('Back after ')));
             const future = s.week > nowWeek;
             return (
               <div key={s.id} className="day-wrap" style={{ position: 'relative' }}>
@@ -224,8 +225,9 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
                   <div className="grow">
                     <b>Day {s.day} · {sessionName(s)}</b>
                     <div className="muted">{dayMeta(isDone ? 'Done' : isNext ? 'Next up' : 'Upcoming', s.exercises.length, isDone ? undefined : s.minutes)}</div>
-                    {(!!s.lowVolume?.length || s.overTime) && (
+                    {(back || !!s.lowVolume?.length || s.overTime) && (
                       <div className="chip-row" style={{ marginTop: 6 }}>
+                        {back && <span data-testid="plan-reentry"><Badge tone="light">Lighter after your break</Badge></span>}
                         {!!s.lowVolume?.length && <span data-testid="low-volume"><Badge tone="light">Trimmed</Badge></span>}
                         {s.overTime && <span data-testid="over-time"><Badge tone="warn">~{s.minutes} min</Badge></span>}
                       </div>

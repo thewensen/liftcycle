@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, ChevronDown, SkipForward } from 'lucide-react';
 import { barWeightFor, platesOnOneSide, generalWarmup, generalWarmupMinutes, getExercise } from '../../engine';
 import type { EquipmentProfile, WarmupSet } from '../../engine';
@@ -9,10 +9,11 @@ import { rampKey } from './draft';
 import type { WarmState } from './draft';
 
 /** Collapsible general warm-up (easy cardio + mobility) with ticks. Open until the first working set is logged. */
-export function GeneralWarmupCard({ exerciseIds, warm, startOpen, onTick }: {
-  exerciseIds: string[]; warm: WarmState | undefined; startOpen: boolean; onTick: (key: string, on: boolean) => void;
+export function GeneralWarmupCard({ exerciseIds, warm, working, onTick }: {
+  exerciseIds: string[]; warm: WarmState | undefined; /** A working set is logged. */ working: boolean; onTick: (key: string, on: boolean) => void;
 }) {
-  const [open, setOpen] = useState(startOpen);
+  const [open, setOpen] = useState(!working);
+  useEffect(() => { if (working) setOpen(false); }, [working]);
   const g = generalWarmup(exerciseIds);
   const keys = ['cardio', ...g.moves.map((m) => m.id)];
   const done = keys.filter((k) => warm?.general[k]).length;

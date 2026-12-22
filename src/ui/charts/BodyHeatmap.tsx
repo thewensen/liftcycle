@@ -29,27 +29,26 @@ const BACK: Shape[] = [
   { g: 'calves', d: 'M66 346C58 360 58 378 66 392C74 394 82 386 84 372C84 358 80 348 72 344Z' },
 ];
 
-/** Five shades: 0 = no sets, 1 = under half, 2 = under target, 3 = on target, 4 = well above (1.5x+). */
-export function heatLevel(ratio: number): 0 | 1 | 2 | 3 | 4 {
-  if (!Number.isFinite(ratio) || ratio <= 0) return 0;
-  if (ratio < 0.5) return 1;
-  if (ratio < 1) return 2;
-  if (ratio < 1.5) return 3;
-  return 4;
+/** Five shades from the same band as the weekly bars: 0 = no sets, 1 = under half the floor, 2 = under it, 3 = in the band, 4 = over the top. */
+export function heatLevel(sets: number, [lo, hi]: [number, number]): 0 | 1 | 2 | 3 | 4 {
+  if (!Number.isFinite(sets) || sets <= 0) return 0;
+  if (sets < lo / 2) return 1;
+  if (sets < lo) return 2;
+  return sets <= hi ? 3 : 4;
 }
 const LEVEL_LABEL = ['', 'Under half', 'Under target', 'On target', 'Above target'];
 // No sets is the most undertrained, so it shares the red of "under half".
 const COLOURS = ['var(--danger)', 'var(--danger)', 'var(--warn)', 'var(--go)', 'var(--accent)'];
 const shade = (l: number) => COLOURS[l];
 
-function Figure({ shapes, label, ratio, sel, onSel, off }: {
-  shapes: Shape[]; label: string; ratio: (g: MuscleGroup) => number; sel: MuscleGroup | null; onSel: (g: MuscleGroup) => void; off: (g: MuscleGroup) => boolean;
+function Figure({ shapes, label, level, sel, onSel, off }: {
+  shapes: Shape[]; label: string; level: (g: MuscleGroup) => number; sel: MuscleGroup | null; onSel: (g: MuscleGroup) => void; off: (g: MuscleGroup) => boolean;
 }) {
   const half = (mirror: boolean) => (
     <g transform={mirror ? 'translate(200 0) scale(-1 1)' : undefined}>
       <path d={SILHOUETTE} fill="var(--chart-grid)" fillOpacity={0.55} />
       {shapes.map((s, i) => (
-        <path key={i} d={s.d} fill={off(s.g) ? 'var(--chart-grid)' : shade(heatLevel(ratio(s.g)))}
+        <path key={i} d={s.d} fill={off(s.g) ? 'var(--chart-grid)' : shade(level(s.g))}
           stroke={sel === s.g ? 'var(--text)' : 'var(--surface)'} strokeWidth={sel === s.g ? 2.5 : 1.5} strokeLinejoin="round"
           style={{ cursor: 'pointer' }} onClick={() => onSel(s.g)} />
       ))}
@@ -66,21 +65,21 @@ function Figure({ shapes, label, ratio, sel, onSel, off }: {
 }
 
 /** `unplanned`: muscles the plan gives no sets; with none logged they stay neutral grey, not red. */
-export function BodyHeatmap({ data, target, unplanned = [] }: { data: Partial<Record<MuscleGroup, number>>; target: number; unplanned?: MuscleGroup[] }) {
+export function BodyHeatmap({ data, target, unplanned = [] }: { data: Partial<Record<MuscleGroup, number>>; target: [number, number]; unplanned?: MuscleGroup[] }) {
   const [sel, setSel] = useState<MuscleGroup | null>(null);
   const off = (g: MuscleGroup) => !(data[g] ?? 0) && unplanned.includes(g);
-  const ratio = (g: MuscleGroup) => (data[g] ?? 0) / Math.max(1, target);
-  const groups = [...new Set([...FRONT, ...BACK].map((s) => s.g))];
-  const summary = groups.map((g) => `${muscleName(g)} ${Math.round(ratio(g) * 100)}%`).join(', ');
+  const level = (g: MuscleGroup) => heatLevel(data[g] ?? 0, target);
   const sets = (g: MuscleGroup) => Math.round((data[g] ?? 0) * 10) / 10;
+  const groups = [...new Set([...FRONT, ...BACK].map((s) => s.g))];
+  const summary = groups.map((g) => `${muscleName(g)} ${sets(g)}${off(g) ? ', not in this plan' : ''}`).join('; ');
   return (
-    <div className="chart" role="img" aria-label={`Body heatmap of weekly sets against target: ${summary}.`}>
+    <div className="chart" role="img" aria-label={`Body heatmap of weekly sets, target ${target[0]}–${target[1]}: ${summary}.`}>
       <div className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
-        <div style={{ flex: 1 }}><Figure shapes={FRONT} label="Front" ratio={ratio} sel={sel} onSel={setSel} off={off} /></div>
-        <div style={{ flex: 1 }}><Figure shapes={BACK} label="Back" ratio={ratio} sel={sel} onSel={setSel} off={off} /></div>
+        <div style={{ flex: 1 }}><Figure shapes={FRONT} label="Front" level={level} sel={sel} onSel={setSel} off={off} /></div>
+        <div style={{ flex: 1 }}><Figure shapes={BACK} label="Back" level={level} sel={sel} onSel={setSel} off={off} /></div>
       </div>
       <p className="small mt8" aria-live="polite" style={{ textAlign: 'center', minHeight: 20 }}>
-        {sel ? (off(sel) ? <><b>{muscleName(sel)}</b>: not in this plan</> : <><b>{muscleName(sel)}</b>: {sets(sel)} sets · {Math.round(ratio(sel) * 100)}% of target</>) : <span className="muted">Tap a muscle to see its sets.</span>}
+        {sel ? (off(sel) ? <><b>{muscleName(sel)}</b>: not in this plan</> : <><b>{muscleName(sel)}</b>: {sets(sel)} sets · target {target[0]}–{target[1]}</>) : <span className="muted">Tap a muscle to see its sets.</span>}
       </p>
       <div className="row mt8" style={{ gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
         {LEVEL_LABEL.map((l, i) => l && (

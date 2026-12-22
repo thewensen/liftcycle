@@ -38,6 +38,12 @@ export function weekVolume(meso: Pick<Mesocycle, 'sessions'>, week = 1): Record<
   return v;
 }
 
+/** Tracked muscles the plan gives no sets in any week: "not in this plan" on charts, never a missed target. */
+export function unplannedMuscles(meso: Pick<Mesocycle, 'sessions'>): MuscleGroup[] {
+  const weeks = [...new Set(meso.sessions.map((s) => s.week))].map((w) => weekVolume(meso, w));
+  return ALL_GROUPS.filter((g) => weeks.every((v) => !v[g]));
+}
+
 /** A muscle whose planned weekly sets move by at least this many sets is worth a note after a swap. */
 export const VOLUME_NOTE_MIN = 2;
 

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { Button } from './Button';
+import { useDismissToast } from './Toast';
 
 /**
  * Bottom sheet (replaces alert/confirm): radius 24, drag handle, focus trapped, Esc closes,
@@ -13,6 +14,8 @@ export function Sheet({ title, children, onClose, actions, cancelLabel = 'Cancel
   const id = useId();
   const close = useRef(onClose);
   close.current = onClose;
+  const dismissToast = useDismissToast();
+  useEffect(() => { dismissToast(); }, [dismissToast]);
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     const el = ref.current!;

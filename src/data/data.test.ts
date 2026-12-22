@@ -11,7 +11,7 @@ import { DEFAULT_SETTINGS, DRAFT_KEY, getMeta, LiftCycleDB, readSnapshot, setMet
 import { BackupError, logsToCsv, mergeSnapshots, parseBackup, replayLiftStates, SCHEMA_VERSION, toBackup } from './backup';
 import type { Snapshot } from './backup';
 import {
-  acceptReview, applyRebuild, isPlanStale, previewRebuild, updateProfile, weaknessesFromImport, equipmentSwaps, restoreEquipmentSwap, applyIronLedger, previewIronLedgerAgainst, readIronLedger, baselineLifts, completeSession, deleteLog, draftReview, findPRs, finishDraft, lastLoads, prescribeCycle,
+  acceptReview, applyRebuild, isPlanStale, previewRebuild, updateProfile, weaknessesFromImport, equipmentSwaps, daysOffFor, restoreEquipmentSwap, applyIronLedger, previewIronLedgerAgainst, readIronLedger, baselineLifts, completeSession, deleteLog, draftReview, findPRs, finishDraft, lastLoads, prescribeCycle,
   restoreLog, setsTarget, weeklySetsByMuscle, getActiveMeso, getEquipment, getLogs, getProfile,
   getSettings, impossibleInActive, nextPlannedSession, pickSession, weekChoices, onboard, prescribeSession, prescribeSwap, saveSettings, swapForCycle,
   updateEquipment,
@@ -579,6 +579,25 @@ describe('read models', () => {
     const meso = (await getActiveMeso(db))!;
     const all = await prescribeCycle(db, meso, day(1));
     expect(Object.keys(all)).toHaveLength(meso.sessions.length);
+  });
+
+  it('after a break, prescribeCycle lightens the next session exactly as Today does, and only that one', async () => {
+    const db = await setup(24);
+    const meso = (await getActiveMeso(db))!;
+    const s1 = meso.sessions[0];
+    const rx = await prescribeSession(db, s1, { now: day(1) });
+    await completeSession(db, { id: 'b1', meso, session: s1, prescriptions: rx, sets: rx.flatMap((p) => Array.from({ length: p.sets }, () => ({ exerciseId: p.exerciseId, load: p.load, reps: p.reps, rir: p.targetRir }))), now: day(1) });
+    const logs = await getLogs(db, meso.id);
+    expect(daysOffFor(logs, day(10))).toBeUndefined();
+    expect(daysOffFor([], day(10))).toBeUndefined();
+    const daysOff = daysOffFor(logs, day(49));
+    expect(daysOff).toBe(48);
+    const [next, after] = [meso.sessions[1], meso.sessions[2]];
+    const all = await prescribeCycle(db, meso, day(49));
+    expect(all[next.id]).toEqual(await prescribeSession(db, next, { daysOff, now: day(49) }));
+    expect(all[after.id]).toEqual(await prescribeSession(db, after, { now: day(49) }));
+    expect(all[next.id].some((p) => p.reasons.some((r) => r.startsWith('Back after 48 days off')))).toBe(true);
+    expect(all[after.id].some((p) => p.reasons.some((r) => r.startsWith('Back after')))).toBe(false);
   });
 
   it('draftReview can skip a weakness the user switched off', async () => {

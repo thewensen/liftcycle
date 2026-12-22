@@ -509,13 +509,31 @@ export async function getAllLogs(db: LiftCycleDB): Promise<LoggedSession[]> {
   return (await db.logs.toArray()).sort((a, b) => (a.date < b.date ? -1 : 1));
 }
 
-/** Prescriptions for every session of a cycle with today's lift states (future weeks are estimates). */
+/**
+ * Whole days since the last logged session when that is long enough to lighten the next one
+ * (`reentryFactor`), else undefined. Today and Plan both read this, so they show the same loads.
+ */
+export function daysOffFor(logs: LoggedSession[], now: string): number | undefined {
+  if (!logs.length) return undefined;
+  const last = logs.reduce((a, l) => (l.date > a ? l.date : a), logs[0].date);
+  const days = Math.floor((Date.parse(now) - Date.parse(last)) / 86400000);
+  return reentryFactor(days) < 1 ? days : undefined;
+}
+
+/**
+ * Prescriptions for every session of a cycle with today's lift states (future weeks are estimates).
+ * After a break only the next session is lighter, as on Today; the ones after it are back to normal.
+ */
 export async function prescribeCycle(db: LiftCycleDB, meso: Mesocycle, now: string, today: string = now.slice(0, 10)): Promise<Record<string, Prescription[]>> {
   const eq = await loadEquipment(db);
   const ids = [...new Set(meso.sessions.flatMap((s) => s.exercises.map((e) => e.exerciseId)))];
   const states = await liftStatesFor(db, ids, now, eq);
   const trims = await accessoryTrimPlan(db, today);
-  return Object.fromEntries(meso.sessions.map((s) => [s.id, applyTrims(s.id, s.exercises.map((e) => prescribe(e, states.get(e.exerciseId)!, { deload: s.deload }, eq)), trims)]));
+  const logs = await db.logs.toArray();
+  const daysOff = daysOffFor(logs, now);
+  const nextId = nextPlannedSession(meso, logs)?.id;
+  return Object.fromEntries(meso.sessions.map((s) => [s.id, applyTrims(s.id, s.exercises.map((e) =>
+    prescribe(e, states.get(e.exerciseId)!, { deload: s.deload, daysOff: s.id === nextId ? daysOff : undefined }, eq)), trims)]));
 }
 
 /** Heaviest working-set load last logged per exercise (for "+2.5" change markers). */
