@@ -138,7 +138,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
   }
 
   // The ring counts planned sessions only: a Quick workout never advances the cycle.
-  const ring = cycleRing(meso, logs);
+  const ring = cycleRing(meso, new Set(logs.map((l) => l.plannedSessionId)));
   const backupCard = nudge && !inAccount && (
     <div className="mt12"><Notice tone="info" title="Back up your training" action={<div className="row"><a className="btn sm primary" href="#/settings">Back up now</a><Button size="sm" variant="ghost" onClick={dismissNudge}>Not now</Button></div>}>
       Your training is stored only on this phone. A backup file keeps it safe.
@@ -334,7 +334,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
           <b>Week {ring.nowWeek} of {meso.weeks}</b>
           <p className="muted">{ring.doneCount} of {ring.total} sessions done</p>
         </div>
-        <CadenceRing states={ring.states} part={ring.part} joins={ring.joins} size={124} stroke={15} center={ring.nowWeek} label={ring.label} />
+        <CadenceRing states={ring.states} part={ring.part} size={124} stroke={15} center={ring.nowWeek} label={ring.label} />
       </div>
       {allDone && (
         <Card hero className="mt12" data-testid="done-today">

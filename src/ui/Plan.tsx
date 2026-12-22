@@ -125,7 +125,7 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
   const detailLift = detail ? lifts[detail] : undefined;
   const detailRx = detail ? weekSessions.flatMap((s) => rx[s.id] ?? []).find((p) => p.exerciseId === detail) : undefined;
   const recent = detail ? logs.filter((l) => l.sets.some((s) => s.exerciseId === detail && !s.warmup)).slice(-3).reverse() : [];
-  const ring = cycleRing(meso, logs);
+  const ring = cycleRing(meso, done);
   const swapList = Object.entries(meso.substitutions ?? {});
 
   return (
@@ -137,7 +137,7 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
       </div>
       <Card hero>
         <div className="ring-hero">
-          <CadenceRing states={ring.states} part={ring.part} joins={ring.joins} size={224} stroke={27} center={nowWeek} sub={`of ${meso.weeks} weeks`} label={ring.label} />
+          <CadenceRing states={ring.states} part={ring.part} size={224} stroke={27} center={nowWeek} sub={`of ${meso.weeks} weeks`} label={ring.label} />
           <h2>{next ? `${phaseName(meso, nowWeek)} week` : 'Cycle complete'}</h2>
           <p className="muted num">{ring.doneCount} of {ring.total} sessions done</p>
         </div>
