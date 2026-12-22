@@ -15,7 +15,7 @@ export function PrivacyContent({ accounts }: { accounts: boolean }) {
         <ul className="plain-list muted">
           <li><b>On this phone:</b> your plan, workouts, runs and settings, in your browser's storage. Backups are files you keep.</li>
           {accounts && <li><b>On our server, if you sign in:</b> your email address and your password (stored scrambled, not readable).</li>}
-          {accounts && <li><b>Also on the server, if you sign in:</b> your training data, in your account: your profile and goals, your plans, every logged workout and set (loads, reps, notes and pain flags), your cardio sessions and plans, your lift records, your plan reviews, and your settings (units, rest times and similar). Theme, sound and run cue settings stay on each device.</li>}
+          {accounts && <li><b>Also on the server, if you sign in:</b> your training data, in your account: your profile (including your bodyweight and comparison group, if you give them) and goals, your plans, every logged workout and set (loads, reps, notes and pain flags), your cardio sessions and plans, your lift records, your plan reviews, and your settings (units, rest times and similar). Theme, sound and run cue settings stay on each device.</li>}
           {accounts && <li><b>Who can see it:</b> only you, signed in to your account. The person who runs the service can reach the database.</li>}
           <li><b>Hosting:</b> the app is served from GitHub Pages, which sees standard web request details such as your IP address.</li>
         </ul>

@@ -8,6 +8,7 @@ import type { StoredProfile } from '../data/backup';
 import { db } from '../data/instance';
 import { LineChart } from './charts/LineChart';
 import { BodyHeatmap } from './charts/BodyHeatmap';
+import { Ranks } from './Ranks';
 import { VolumeBars } from './charts/VolumeBars';
 import { Badge, Button, Card, EmptyState, Notice, Segmented, Sheet, Skeleton, useToast } from './components';
 import { sessionName } from './dayName';
@@ -126,6 +127,8 @@ export function Progress({ onGoToday, sub }: { onGoToday: () => void; sub?: stri
       <h1>Progress</h1>
       {switcher}
       {kept !== null && <div className="mt8"><Notice tone={kept >= 95 ? 'go' : 'warn'} title={`Strength kept: ${kept}%`}>Compared with the start of this cycle.</Notice></div>}
+
+      <Ranks logs={logs} profile={profile} onChanged={load} />
 
       {trained.length > 0 && cur ? (
         <>

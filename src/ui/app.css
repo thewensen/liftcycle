@@ -488,3 +488,14 @@ html, body { overscroll-behavior-y: none; }
 .plates { filter: saturate(.62) brightness(.94); }
 :root[data-theme="dark"] { --seg-on: #454541; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --seg-on: #454541; } }
+
+/* Strength ranks (Progress): one shared scale per lift, lines where each rank starts */
+.rank-shield { flex: none; }
+.rank-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 0; background: none; border: 0; text-align: left; color: var(--text); font: inherit; }
+.rank-row .chev { color: var(--text-2); flex: none; }
+.rank-row:active { background: var(--surface-3); }
+.rank-bar { position: relative; display: block; height: 8px; margin: 6px 0; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+.rank-bar .fill { position: absolute; inset: 0 auto 0 0; background: var(--accent); }
+.rank-bar .tick { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--surface); }
+.rank-step { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 10px; border-radius: var(--r-xs); }
+.rank-step.on { background: var(--accent-soft); font-weight: 700; }
