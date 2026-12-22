@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isOutlierSet,
   autoregulate, repRange, checkOverride, initLiftState, isStalled, OUTGROWN_ADVICE_REPS, OUTGROWN_REASON, prescribe, shouldGraduate,
-  nextStep, shouldReactiveDeload, updateLiftState, performanceLoad, reentryFactor,
+  nextStep, shouldReactiveDeload, updateLiftState, performanceLoad, sizedJump, reentryFactor,
 } from './progression';
 import { lightestLoad, snapLoad } from './equipment';
 import { barWeightFor, DEFAULT_EQUIPMENT, dumbbellLoads, HOME_DEFAULT,  plateBreakdown, plateInventory, plateStock, platesFor } from './equipment';
@@ -130,20 +130,21 @@ describe('novice linear progression', () => {
     const s40 = updateLiftState(b40, prescribe({ ...lpPlan, exerciseId: 'bench' }, b40), sets('bench', 40, [5, 5, 5], 2), ctx);
     expect(s40.workingLoad).toBe(42.5);
   });
-  it('does not progress when a set reaches failure (RIR 0)', () => {
+  it('top reps at failure (RIR 0) still progress, by the smallest step', () => {
     const s = updateLiftState(start, plan, sets('squat', 80, [5, 5, 5], 0), ctx);
-    expect(s.workingLoad).toBe(80);
-    expect(s.outcomes).toEqual(['repeat']);
+    expect(s.workingLoad).toBe(82.5);
   });
-  it('repeats after one miss and resets 10% after two', () => {
-    // Below the bottom of the range (3) on a set counts as a miss.
-    const s1 = updateLiftState(start, plan, sets('squat', 80, [5, 3, 2], 0), ctx);
-    expect(s1.workingLoad).toBe(80);
+  it('holds through stalls and drops 5% (strength range) after three in a row', () => {
+    const s0 = updateLiftState(start, plan, sets('squat', 80, [4, 3, 3], 1), ctx);
+    expect(s0.missStreak).toBe(0); // first session at this load: not a stall
+    const s1 = updateLiftState(s0, prescribe(lpPlan, s0), sets('squat', 80, [4, 3, 3], 1), ctx);
     expect(s1.missStreak).toBe(1);
-    const s2 = updateLiftState(s1, prescribe(lpPlan, s1), sets('squat', 80, [4, 2, 2], 0), ctx);
-    expect(s2.workingLoad).toBe(70); // 72 floored to the plate step
-    expect(s2.resets).toBe(1);
-    expect(s2.outcomes.at(-1)).toBe('reset');
+    const s2 = updateLiftState(s1, prescribe(lpPlan, s1), sets('squat', 80, [4, 3, 2], 1), ctx);
+    expect(s2.workingLoad).toBe(80);
+    const s3 = updateLiftState(s2, prescribe(lpPlan, s2), sets('squat', 80, [4, 3, 2], 1), ctx);
+    expect(s3.workingLoad).toBe(75); // 76 floored to the plate step
+    expect(s3.resets).toBe(1);
+    expect(s3.outcomes.at(-1)).toBe('reset');
   });
   it('uses 2.5 kg steps after the first reset', () => {
     const s = { ...start, resets: 1 };
@@ -202,11 +203,17 @@ describe('double progression', () => {
   it('top reps at 1 below the target RIR still earn the step', () => {
     expect(updateLiftState(start, plan, sets('curl', 8, [12, 12, 12], 0), ctx).workingLoad).toBe(9);
   });
-  it('resets 5% after two sessions below the range', () => {
-    const s1 = updateLiftState(start, plan, sets('curl', 8, [9, 8, 8], 0), ctx);
-    const s2 = updateLiftState(s1, plan, sets('curl', 8, [9, 8, 8], 0), ctx);
-    expect(s2.workingLoad).toBe(7);
-    expect(s2.resets).toBe(1);
+  it('more total reps is progress, never a stall', () => {
+    const s1 = updateLiftState(start, plan, sets('curl', 8, [9, 8, 8], 2), ctx);
+    const s2 = updateLiftState(s1, plan, sets('curl', 8, [9, 9, 8], 2), ctx);
+    expect(s2.missStreak).toBe(0);
+    expect(s2.outcomes.at(-1)).toBe('progress');
+  });
+  it('resets 10% after three stalled sessions', () => {
+    let s = updateLiftState(start, plan, sets('curl', 8, [9, 8, 8], 2), ctx);
+    for (let i = 0; i < 3; i++) s = updateLiftState(s, plan, sets('curl', 8, [9, 8, 8], 2), ctx);
+    expect(s.workingLoad).toBe(7);
+    expect(s.resets).toBe(1);
   });
 });
 
@@ -231,9 +238,9 @@ describe('e1RM-driven (DUP/block) updates', () => {
     const b = updateLiftState(start, plan, sets('bench', 90, [7, 7], 2), ctx);
     expect(a.e1rm).toBeCloseTo(b.e1rm!, 6);
   });
-  it('drops e1RM 7% after two sessions of missed reps', () => {
-    const s1 = updateLiftState(start, plan, sets('bench', 90, [5, 4, 4], 0), ctx);
-    const s2 = updateLiftState(s1, prescribe(dupPlan, s1), sets('bench', 90, [5, 4, 4], 0), ctx);
+  it('drops e1RM after three stalled sessions', () => {
+    let s2 = updateLiftState(start, plan, sets('bench', 90, [5, 4, 4], 0), ctx);
+    for (let i = 0; i < 3; i++) s2 = updateLiftState(s2, prescribe(dupPlan, s2), sets('bench', 90, [5, 4, 4], 0), ctx);
     expect(s2.outcomes.at(-1)).toBe('reset');
     expect(s2.resets).toBe(1);
   });
@@ -310,12 +317,12 @@ describe('equipment-aware progression', () => {
 
 
   it('a reset drops the added reps before the load', () => {
-    const s0: LiftState = { ...ohp40, extraReps: 2, missStreak: 1 };
+    const s0: LiftState = { ...ohp40, extraReps: 2, missStreak: 2, lastSets: { load: 40, reps: [3, 2, 2] } };
     const rx = prescribe(ohpLp, s0, {}, BIG_PLATES);
     const s = updateLiftState(s0, rx, sets('ohp', 40, [3, 2, 2], 2), lpCtx, BIG_PLATES);
     expect(s.extraReps).toBe(0);
     expect(s.workingLoad).toBe(40);
-    const s2 = updateLiftState({ ...s, missStreak: 1 }, prescribe(ohpLp, s, {}, BIG_PLATES), sets('ohp', 40, [2, 2, 2], 2), lpCtx, BIG_PLATES);
+    const s2 = updateLiftState({ ...s, missStreak: 2 }, prescribe(ohpLp, s, {}, BIG_PLATES), sets('ohp', 40, [2, 2, 2], 2), lpCtx, BIG_PLATES);
     expect(s2.workingLoad).toBe(35); // 90% of 40 = 36, floored to what the plates allow
   });
 
@@ -469,12 +476,14 @@ describe('rep ranges and double progression', () => {
     expect(prescribe(plan, s2)).toMatchObject({ load: 85, reps: 6, startReps: 6 });
   });
 
-  it('below the bottom of the range two sessions in a row drops the load', () => {
-    const s0 = settled('curl', 20, 30);
+  it('three stalled sessions in a row drop the load', () => {
+    const s0 = settled('curl', 20, 30, { lastSets: { load: 20, reps: [10, 9, 8] } });
     const s1 = updateLiftState(s0, prescribe(dpPlan, s0), sets('curl', 20, [10, 9, 8], 1), ctx);
     expect(s1.workingLoad).toBe(20);
     expect(s1.missStreak).toBe(1);
-    const s2 = updateLiftState(s1, prescribe(dpPlan, s1), sets('curl', 20, [9, 8, 8], 1), ctx);
+    const s1b = updateLiftState(s1, prescribe(dpPlan, s1), sets('curl', 20, [9, 9, 8], 1), ctx);
+    expect(s1b.missStreak).toBe(2);
+    const s2 = updateLiftState(s1b, prescribe(dpPlan, s1b), sets('curl', 20, [9, 8, 8], 1), ctx);
     expect(s2.workingLoad).toBeLessThan(20);
     expect(s2.outcomes.at(-1)).toBe('reset');
   });
@@ -499,14 +508,14 @@ describe('rep ranges and double progression', () => {
     expect(s2.outcomes.at(-1)).toBe('progress');
   });
 
-  it('dup: the top at a lower RIR than the target does not add load', () => {
+  it('dup: the top at RIR 0 still adds load', () => {
     const s0 = settled('bench', 92.5, 116);
     const s1 = updateLiftState(s0, prescribe(dupPlan, s0), sets('bench', 92.5, [8, 8, 8], 0), ctx);
-    expect(prescribe(dupPlan, s1).load).toBe(92.5);
+    expect(prescribe(dupPlan, s1).load).toBeGreaterThan(92.5);
   });
 
-  it('dup: below the range twice resets the load down', () => {
-    const s0 = settled('bench', 92.5, 116);
+  it('dup: three stalls in a row reset the load down', () => {
+    const s0 = settled('bench', 92.5, 116, { lastSets: { load: 92.5, reps: [6, 5, 5] }, missStreak: 1 });
     const s1 = updateLiftState(s0, prescribe(dupPlan, s0), sets('bench', 92.5, [6, 5, 5], 2), ctx);
     expect(prescribe(dupPlan, s1).load).toBe(92.5);
     const s2 = updateLiftState(s1, prescribe(dupPlan, s1), sets('bench', 92.5, [5, 5, 4], 2), ctx);
@@ -592,7 +601,8 @@ describe('aimReps: one number to go for', () => {
     expect(rx.aimReps).toBe(8);
     expect(autoregulate({ ...rx, targetRir: 2 }, { reps: 6, rir: 2 }).kind).toBe('none');
     const next = updateLiftState(s, rx, sets('db_row', 30, [6, 6, 6], 2), ctx);
-    expect(next.missStreak).toBe(0);
+    expect(next.workingLoad).toBe(30); // a stall only counts towards a drop after three in a row
+    expect(next.missStreak).toBe(1);
     expect(['repeat', 'progress']).toContain(next.outcomes.at(-1));
   });
 });
@@ -620,12 +630,12 @@ describe('nextStep', () => {
     const { step } = run(pd, s, [11, 10, 10]);
     expect(step).toMatchObject({ kind: 'add_reps', load: 50, last: [11, 10, 10], aim: 11 });
   });
-  it('repeat: a set below the bottom of the range', () => {
-    const { step } = run(pd, settled('pushdown', 50, 80), [12, 12, 8]);
+  it('repeat: no more reps than last time at this load', () => {
+    const { step } = run(pd, settled('pushdown', 50, 80, { lastSets: { load: 50, reps: [12, 12, 8] } }), [12, 12, 8]);
     expect(step).toMatchObject({ kind: 'repeat', load: 50 });
   });
-  it('reset: second miss in a row steps back', () => {
-    const s = settled('pushdown', 50, 80, { missStreak: 1 });
+  it('reset: third stall in a row steps back', () => {
+    const s = settled('pushdown', 50, 80, { missStreak: 2, lastSets: { load: 50, reps: [8, 8, 8] } });
     const { step } = run(pd, s, [8, 8, 8]);
     expect(step?.kind).toBe('reset');
     expect(step!.load).toBeLessThan(50);
@@ -677,7 +687,7 @@ describe('performance-led progression (no % caps)', () => {
   it('lateral raise 3x15 with 4 left at 5 kg takes the next dumbbell, even a big jump', () => {
     const s = at('lateral_raise', 5);
     const next = updateLiftState(s, prescribe(latPlan, s), sets('lateral_raise', 5, [15, 15, 15], 4), ctx);
-    expect(next.workingLoad).toBe(6);
+    expect(next.workingLoad).toBe(7); // 4 reps left on average: two steps
     expect(next.extraReps).toBe(0);
   });
 
@@ -691,15 +701,14 @@ describe('performance-led progression (no % caps)', () => {
     expect(s.workingLoad).toBeGreaterThan(5); // enough extra reps make the step predictable, then it is taken
   });
 
-  it('holds while reps are below the top or RIR is below the target; two misses drop the load', () => {
+  it('holds below the top; RIR only sizes the jump; three stalls drop the load', () => {
     const s = at('row', 60);
     const rx = prescribe(rowPlan, s);
     expect(updateLiftState(s, rx, sets('row', 60, [10, 10, 9], 3), ctx).workingLoad).toBe(60);
-    expect(updateLiftState(s, rx, sets('row', 60, [10, 10, 10], 0), ctx).workingLoad).toBe(60); // 2 below target
-    expect(updateLiftState(s, rx, sets('row', 60, [10, 10, 10], 1), ctx).workingLoad).toBeGreaterThan(60); // 1 below: passes
-    const m1 = updateLiftState(s, rx, sets('row', 60, [5, 5, 5], 2), ctx);
-    expect(m1.workingLoad).toBe(60);
-    expect(updateLiftState(m1, prescribe(rowPlan, m1), sets('row', 60, [5, 5, 5], 2), ctx).workingLoad).toBeLessThan(60);
+    expect(updateLiftState(s, rx, sets('row', 60, [10, 10, 10], 0), ctx).workingLoad).toBe(62.5); // RIR 0: smallest step
+    let m = updateLiftState(s, rx, sets('row', 60, [5, 5, 5], 2), ctx);
+    for (let i = 0; i < 2; i++) { m = updateLiftState(m, prescribe(rowPlan, m), sets('row', 60, [5, 5, 5], 2), ctx); expect(m.workingLoad).toBe(60); }
+    expect(updateLiftState(m, prescribe(rowPlan, m), sets('row', 60, [5, 5, 5], 2), ctx).workingLoad).toBeLessThan(60);
   });
 
   it('typo guard: a session implying > 1.5x the e1RM moves nothing until a second session confirms it', () => {
@@ -767,8 +776,8 @@ describe('performance-led progression (no % caps)', () => {
         expect(next.workingLoad, tag).toBeGreaterThanOrEqual(lightestLoad(id, eq) - 1e-9);
         if (next.workingLoad > rx.load + 1e-9) {
           expect(pain, tag).toBe(false);
-          expect(reps.every((r) => r >= rx.repMax) && (rir === undefined || rir >= rx.targetRir - 1), tag).toBe(true);
-          if (plan.scheme === 'dp') expect(performanceLoad(getExercise(id), eq, rx.load, logged, repRange(plan)[0], rx.targetRir), tag).toBe(next.workingLoad);
+          expect(reps.every((r) => r >= rx.repMax) && true, tag).toBe(true);
+          if (plan.scheme === 'dp') expect(sizedJump(getExercise(id), eq, rx.load, performanceLoad(getExercise(id), eq, rx.load, logged, repRange(plan)[0], rx.targetRir), logged), tag).toBe(next.workingLoad);
         }
         s = next;
       }
