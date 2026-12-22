@@ -189,6 +189,10 @@ for (const theme of ['light', 'dark'] as const) {
     await shot(page, '25-session-finish-confirm', theme, false);
     await page.getByRole('dialog').getByRole('button', { name: 'Finish session' }).click();
     await expect(page.getByRole('heading', { name: 'Session done' })).toBeVisible();
+    // Next time's weights lead; what was missed is one line.
+    const nextTime = (await page.getByRole('heading', { name: 'Next time' }).boundingBox())!;
+    const missed = (await page.getByTestId('below-target').boundingBox())!;
+    expect(nextTime.y).toBeLessThan(missed.y);
     await shot(page, '26-session-summary', theme);
     await btn(page, 'Done').click();
     // Today after the session: the lift card is in its done state (never "Start session" for the session just logged).
@@ -197,6 +201,7 @@ for (const theme of ['light', 'dark'] as const) {
 
     // Load a richer history, then the tabs
     await page.goto('./#/settings');
+    await expect(page.getByRole('main').getByRole('listitem').first()).toContainText('Never backed up'); // no copy yet: the backup row leads
     await shot(page, '40-settings', theme);
     await page.getByRole('button', { name: /Equipment and weights/ }).click();
     await page.getByRole('radio', { name: /Home gym/ }).click();
@@ -236,9 +241,13 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByTestId('weekly-load')).toHaveCount(1);
     await expect(page.getByRole('button', { name: /Rebuild plan|Edit equipment|Edit schedule/ })).toHaveCount(0);
     await expect(page.getByTestId('lifting-section')).toBeVisible();
-    await expect(page.getByTestId('cardio-section')).toBeVisible();
+    await expect(page.getByTestId('cardio-section')).toHaveCount(0); // one track at a time
     await expect(page.getByTestId('plan-reentry')).toHaveCount(1); // the seed's last session is weeks old: next one is lighter, as on Today
     await shot(page, '30-plan', theme);
+    await btn(page, 'Cardio').click();
+    await expect(page).toHaveURL(/#\/plan\/cardio$/);
+    await expect(page.getByTestId('cardio-section')).toBeVisible();
+    await expect(page.getByTestId('lifting-section')).toHaveCount(0);
     await page.getByTestId('cardio-section').scrollIntoViewIfNeeded();
     await shot(page, '30b-plan-cardio', theme, false);
     // Plan settings, then Rebuild plan: preview diff, then confirm.

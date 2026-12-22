@@ -11,7 +11,7 @@ import { DEFAULT_SETTINGS, DRAFT_KEY, getMeta, LiftCycleDB, readSnapshot, setMet
 import { BackupError, logsToCsv, mergeSnapshots, parseBackup, replayLiftStates, SCHEMA_VERSION, toBackup } from './backup';
 import type { Snapshot } from './backup';
 import {
-  acceptReview, applyRebuild, isPlanStale, previewRebuild, updateProfile, weaknessesFromImport, equipmentSwaps, daysOffFor, restoreEquipmentSwap, applyIronLedger, previewIronLedgerAgainst, readIronLedger, baselineLifts, completeSession, deleteLog, draftReview, findPRs, finishDraft, lastLoads, prescribeCycle,
+  acceptReview, applyRebuild, isPlanStale, previewRebuild, updateProfile, weaknessesFromImport, equipmentSwaps, daysOffFor, restoreEquipmentSwap, applyIronLedger, previewIronLedgerAgainst, readIronLedger, baselineLifts, completeSession, deleteLog, draftReview, findPRs, logsWithBests, finishDraft, lastLoads, prescribeCycle,
   restoreLog, setsTarget, weeklySetsByMuscle, getActiveMeso, getEquipment, getLogs, getProfile,
   getSettings, impossibleInActive, nextPlannedSession, pickSession, weekChoices, onboard, prescribeSession, prescribeSwap, saveSettings, swapForCycle,
   updateEquipment,
@@ -540,6 +540,21 @@ describe('read models', () => {
     expect(prs.map((p) => [p.exerciseId, p.kind])).toEqual([['squat', 'e1rm'], ['squat', 'load']]);
     expect(findPRs(prev, [{ exerciseId: 'squat', load: 100, reps: 4, rir: 2 }])).toEqual([]);
     expect(findPRs(prev, [{ exerciseId: 'squat', load: 150, reps: 5, override: true }])).toEqual([]);
+  });
+
+  it('logsWithBests flags the same sessions as findPRs against everything before them', () => {
+    const mk = (n: number, sets: LoggedSession['sets']): LoggedSession => ({ id: `b${n}`, mesoId: 'm', plannedSessionId: `p${n}`, date: day(n), sets, updatedAt: day(n) });
+    const all = [
+      mk(0, [{ exerciseId: 'squat', load: 100, reps: 5, rir: 2 }]),
+      mk(1, [{ exerciseId: 'squat', load: 100, reps: 4, rir: 2 }]),
+      mk(2, [{ exerciseId: 'squat', load: 100, reps: 7, rir: 2 }, { exerciseId: 'bench', load: 60, reps: 5 }]),
+      mk(3, [{ exerciseId: 'squat', load: 150, reps: 5, override: true }, { exerciseId: 'bench', load: 200, reps: 1, warmup: true }]),
+      mk(4, [{ exerciseId: 'squat', load: 120, reps: 5, rir: 2 }]),
+      mk(5, [{ exerciseId: 'bench', load: 62.5, reps: 3 }]),
+    ];
+    const slow = all.filter((l, i) => findPRs(all.slice(0, i), l.sets).length > 0).map((l) => l.id);
+    expect([...logsWithBests([...all].reverse())].sort()).toEqual(slow);
+    expect(slow).toEqual(['b2', 'b4', 'b5']);
   });
 
   it('weeklySetsByMuscle counts primary 1, secondary 0.5, skips easy and warm-up sets', () => {

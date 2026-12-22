@@ -49,6 +49,7 @@ for (const theme of ['light', 'dark'] as const) {
 
     // Plan tab, Cardio section, then log Wednesday's run after the fact.
     await page.getByRole('link', { name: 'Plan', exact: true }).click();
+    await btn(page, 'Cardio').click();
     await expect(page.getByRole('heading', { name: 'Cardio', exact: true })).toBeVisible();
     await shot(page, '60-runs-empty', theme);
     await btn(page, 'Log a cardio session').click();

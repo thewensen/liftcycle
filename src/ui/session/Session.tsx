@@ -280,6 +280,7 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
       onFinished({
         minutes: Math.max(1, Math.round((Date.parse(now) - Date.parse(draft.startedAt)) / 60000)),
         sets: sets.length, planned: draft.entries.length, prs: findPRs(previous, logged), below, next: res.steps,
+        short: done.filter((e) => e.reps < e.targetReps).length,
         lightDay: !!draft.lightDay, deload: draft.session.deload,
         ...(draft.adhoc ? { adhoc: { logId, counts: draft.adhoc.counts, at: now, muscles: [...new Set(logged.filter((x) => !x.warmup).flatMap((x) => muscleOf(x.exerciseId)))] } } : {}),
       });

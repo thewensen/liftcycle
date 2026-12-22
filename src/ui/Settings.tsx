@@ -1,3 +1,4 @@
+import { canVibrate } from './runs/cues';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
@@ -70,6 +71,7 @@ export function Settings({ settings, onChanged }: { settings: AppSettings; onCha
   const accounts = accountEnabled();
   const acct = useAccount();
   const syncUi = useSyncUi();
+  const inAccount = useStoredInAccount();
   if (!profile) return <main className="app" />;
 
   if (page === 'equipment') return <EquipmentPage profile={profile} onBack={back} />;
@@ -100,10 +102,10 @@ export function Settings({ settings, onChanged }: { settings: AppSettings; onCha
           <Segmented label="Effort scale" value={settings.effortScale ?? 'rir'} options={[{ value: 'rir', label: 'Reps left' }, { value: 'rpe', label: 'RPE' }]} onChange={(effortScale) => save({ effortScale: effortScale === 'rir' ? undefined : effortScale })} />
           <p className="muted small mt8">RPE 10 is an all-out set, RPE 8 means 2 reps left. Both work the same way.</p>
           <label className="check card mt16"><input type="checkbox" checked={settings.generalWarmup} onChange={(e) => save({ generalWarmup: e.target.checked })} /><span>Show the general warm-up at the start of each session (ramp-up sets stay)</span></label>
-          <label className="check card mt16"><input type="checkbox" checked={settings.sound} onChange={(e) => save({ sound: e.target.checked })} /><span>Sound and vibration when rest ends</span></label>
+          <label className="check card mt16"><input type="checkbox" checked={settings.sound} onChange={(e) => save({ sound: e.target.checked })} /><span>{canVibrate ? 'Sound and vibration' : 'Sound'} when rest ends</span></label>
           <h3 className="mt16">Cardio timer cues</h3>
           <label className="check card"><input type="checkbox" checked={settings.runBeep} onChange={(e) => save({ runBeep: e.target.checked })} /><span>Beep at each run and walk change, and for the last 3 seconds</span></label>
-          <label className="check card mt8"><input type="checkbox" checked={settings.runVibrate} onChange={(e) => save({ runVibrate: e.target.checked })} /><span>Vibrate at each change (where the phone supports it)</span></label>
+          {canVibrate && <label className="check card mt8"><input type="checkbox" checked={settings.runVibrate} onChange={(e) => save({ runVibrate: e.target.checked })} /><span>Vibrate at each change</span></label>}
         </div>
       </Sub>
     );
@@ -111,9 +113,13 @@ export function Settings({ settings, onChanged }: { settings: AppSettings; onCha
 
   const eq = getEquipment(profile);
   const backupOld = !lastBackup || Date.now() - Date.parse(lastBackup) > 30 * 86400000;
+  // No copy anywhere but this phone: the backup row leads until there is one.
+  const atRisk = !lastBackup && !inAccount;
+  const backupRow = <Row label="Backup and data" value={<span className={backupOld ? 'warn-text' : undefined}>{lastBackup ? `Last ${fmtDate(lastBackup)}` : 'Never backed up'}</span>} onClick={() => setPage('backup')} />;
   return (
     <main className="app">
       <h1>Settings</h1>
+      {atRisk && <Card flush className="mt12"><ul className="list">{backupRow}</ul></Card>}
       <p className="eyebrow group-title">Preferences</p>
       <Card flush><ul className="list">
         <Row label="Timers, warm-up and cues" onClick={() => setPage('preferences')} />
@@ -129,7 +135,7 @@ export function Settings({ settings, onChanged }: { settings: AppSettings; onCha
       </Card>
       <p className="eyebrow group-title">Your data</p>
       <Card flush><ul className="list">
-        <Row label="Backup and data" value={<span className={backupOld ? 'warn-text' : undefined}>{lastBackup ? `Last ${fmtDate(lastBackup)}` : 'Never backed up'}</span>} onClick={() => setPage('backup')} />
+        {!atRisk && backupRow}
         {accounts && <Row label="Account" value={acct.status !== 'signed-in' ? 'Local-only' : needsAttention(syncUi) ? 'Needs a look' : 'Signed in'} onClick={() => setPage('account')} />}
         <Row label="How to add to Home Screen" onClick={() => setA2hs(true)} />
         <Row label="Help, about and legal" onClick={() => setPage('about')} />

@@ -10,12 +10,12 @@ export interface InfoRow { label: string; text: ReactNode }
  * The (i) button: a 44 px target that opens a bottom sheet with 2-4 short rows. Cards show at most one
  * line of muted text; the reasons live here. Focus returns to the button on close (Sheet).
  */
-export function InfoButton({ about, title, rows, testId }: { about: string; title: string; rows: InfoRow[]; testId?: string }) {
+export function InfoButton({ about, title, rows, testId, label }: { about: string; title: string; rows: InfoRow[]; testId?: string; /** Text (or a badge) shown beside the icon, so the button says what it explains. */ label?: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="btn icon info-btn" aria-label={`About ${about}`} onClick={() => setOpen(true)} data-testid={testId}>
-        <Info size={20} aria-hidden />
+      <button type="button" className={label ? 'info-chip' : 'btn icon info-btn'} aria-label={label ? undefined : `About ${about}`} onClick={() => setOpen(true)} data-testid={testId}>
+        {label}<Info size={label ? 18 : 20} aria-hidden />
       </button>
       {open && (
         <Sheet title={title} onClose={() => setOpen(false)} cancelLabel="Close">

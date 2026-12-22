@@ -30,7 +30,7 @@ p { margin: 0; }
 .display { font: 700 40px/40px var(--font-num); letter-spacing: -.01em; font-variant-numeric: tabular-nums lining-nums; }
 /* Signature number: Barlow Semi Condensed + small sans unit. Barlow is size-adjusted 114% in fonts.css. */
 .load { font-family: var(--font-num); font-weight: 700; line-height: 1; letter-spacing: 0; font-variant-numeric: tabular-nums lining-nums; font-feature-settings: "tnum" 1; white-space: nowrap; }
-.load .u { font: 600 .42em/1 var(--font-ui); letter-spacing: .04em; color: var(--text-2); text-transform: lowercase; }
+.load .u { font: 600 max(12px, .42em)/1 var(--font-ui); letter-spacing: .04em; color: var(--text-2); text-transform: lowercase; }
 .load.xl { font-size: 56px; } .load.l { font-size: 38px; } .load.m { font-size: 24px; } .load.s { font-size: 20px; }
 .bn { font-family: var(--font-num); font-weight: 700; font-variant-numeric: tabular-nums lining-nums; font-feature-settings: "tnum" 1; }
 .stack > * + * { margin-top: 12px; }
@@ -106,6 +106,9 @@ p { margin: 0; }
 :root[data-theme="dark"] .seg button[aria-pressed="true"] { outline: 1px solid var(--line); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .seg button[aria-pressed="true"] { outline: 1px solid var(--line); } }
 
+.day-pill { display: inline-block; line-height: 18px; }
+.day-pill small { display: block; font-size: 13px; line-height: 16px; font-weight: 500; }
+.info-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
 .seg button:disabled { color: var(--text-3); }
 .seg button .tick { vertical-align: -2px; margin-right: 2px; }
 
@@ -413,7 +416,7 @@ textarea.text-input { min-height: 88px; padding: 12px 14px; resize: vertical; }
 .reasons li { display: flex; gap: 8px; align-items: flex-start; color: var(--text-2); }
 .reasons li > svg { flex: none; margin-top: 2px; color: var(--accent); }
 .phase-list.compact li { min-height: 32px; }
-.cal-move { border: 0; cursor: pointer; font: inherit; font-size: 15px; font-weight: 600; min-height: 32px; }
+.cal-move { border: 0; cursor: pointer; font: inherit; font-size: 15px; font-weight: 600; min-height: 44px; }
 .cal-move.next { box-shadow: inset 0 0 0 2px var(--accent); }
 .cal-move:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .week-strip { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }

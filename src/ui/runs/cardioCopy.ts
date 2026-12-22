@@ -48,6 +48,12 @@ export function recoverName(modality: CardioModality, type: CardioSessionType | 
   return modality === 'incline-walk' ? 'Easy walk' : 'Easy';
 }
 
+/** What a timer draft calls its work and recovery, for the one-line structure ("30' ride"). */
+export function draftWords(d: { modality?: CardioModality; sessionType?: CardioSessionType; plan?: Segment[] }): { run: string; walk: string } {
+  const m = d.modality ?? 'run';
+  return { run: workName(m, d.sessionType, d.plan?.find((x) => x.kind === 'work')?.zone).toLowerCase(), walk: recoverName(m, d.sessionType).toLowerCase() };
+}
+
 /** One line: "10' warm-up · 6 × (1' hard + 2' easy) · 10' cool-down", or "35' steady". */
 export function segmentsText(segs: Segment[], modality: CardioModality, type: CardioSessionType): string {
   const work = segs.find((s) => s.kind === 'work');

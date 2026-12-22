@@ -1,6 +1,6 @@
 import { useDismissed } from './useDismissed';
-import { useEffect, useState } from 'react';
-import { CalendarX, Dumbbell, Feather, Info, Replace, Settings2, Sparkles, Timer } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { CalendarX, Feather, Info, Replace, Settings2, Sparkles } from 'lucide-react';
 import { getExercise, isMainLift } from '../engine';
 import type { EquipmentProfile, LiftState, LoggedSession, Mesocycle, Prescription } from '../engine';
 import { equipmentSwaps, isPlanStale, getActiveMeso, getLogs, lastLoads, loadEquipment, nextPlannedSession, prescribeCycle, restoreEquipmentSwap, setExerciseOverride, swapForCycle } from '../data/app';
@@ -9,7 +9,7 @@ import { WeeklyVolume } from './PlanExplained';
 import { BackfillNotice, BackfillSheet, useBackfillOffer } from './BackfillSheet';
 import { StalePlanNotice } from './RebuildSheet';
 import { db } from '../data/instance';
-import { Badge, Button, Card, CadenceRing, cycleRing, InfoButton, Load, EmptyState, ExerciseInfoButton, Notice, Sheet, Skeleton, useToast } from './components';
+import { Badge, Button, Card, CadenceRing, cycleRing, InfoButton, Load, EmptyState, ExerciseInfoButton, Notice, Segmented, Sheet, Skeleton, useToast } from './components';
 import { DAY_INFO_TITLE, dayMeta, EQUIPMENT_LABEL, LOAD_TYPE_LABEL, MODEL_PLAIN, PLAN_INFO, goalBlend, phaseName, extraRepsNote, setsReps, whyLine } from './copy';
 import { SwapSheet } from './session/SwapSheet';
 import { CardioSection } from './runs/Runs';
@@ -24,15 +24,18 @@ import { dayNames, sessionName } from './dayName';
 import { fmtShort, localDay, useUnits } from './util';
 import { usePlanVersion } from './usePlanVersion';
 
+/** The Lifting | Cardio choice last shown, so Plan settings goes back to it. */
+let lastTrack: 'lifting' | 'cardio' = 'lifting';
+
 /**
- * Plan tab: the cycle header, the one week calendar (lifting and cardio), then a Lifting section (weeks and sessions)
- * and a Cardio section. Plan settings is the sub-screen `#/plan/settings`.
+ * Plan tab: the cycle header, the one week calendar (lifting and cardio), then the Lifting section (weeks and
+ * sessions) or the Cardio section, picked with a switch. Plan settings is the sub-screen `#/plan/settings`.
  */
 export function Plan({ settings, sub, focus, onChanged, onReview, onOpenRun }: {
   settings: AppSettings; sub?: string; focus?: string; onChanged: () => void; onReview: () => void; onOpenRun: (d: RunDraft) => void;
 }) {
   if (sub === 'custom') return <CustomPlanBuilder onBack={() => { location.hash = PLAN_SETTINGS_HASH; }} onSaved={() => { onChanged(); location.hash = '#/plan'; }} />;
-  if (sub === 'settings') return <PlanSettings settings={settings} onChanged={onChanged} onReview={onReview} onBack={() => { location.hash = '#/plan'; }} />;
+  if (sub === 'settings') return <PlanSettings settings={settings} onChanged={onChanged} onReview={onReview} onBack={() => { location.hash = lastTrack === 'cardio' ? '#/plan/cardio' : '#/plan'; }} />;
   return <PlanMain focus={focus} onReview={onReview} onOpenRun={onOpenRun} />;
 }
 
@@ -84,11 +87,17 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
   }
   useEffect(() => { load(true); }, [version]);
 
-  // Landing on #/plan/cardio (the old Cardio route) brings the Cardio section into view.
+  // The route holds the Lifting | Cardio choice, so coming back from a run or a reload keeps it.
+  const track = focus === 'cardio' ? 'cardio' : 'lifting';
+  useEffect(() => { lastTrack = track; }, [track]);
+  // Arriving on #/plan/cardio (a link, or the old Cardio route) brings the section into view; tapping the switch doesn't scroll.
+  const arrive = useRef(track === 'cardio');
+  const calReady = !!calWeek;
   useEffect(() => {
-    if (focus !== 'cardio' || state !== 'ready') return;
-    document.getElementById('cardio')?.scrollIntoView({ block: 'start' });
-  }, [focus, state]);
+    if (!arrive.current || state !== 'ready' || !calReady) return;
+    arrive.current = false;
+    document.getElementById('plan-track')?.scrollIntoView({ block: 'start' });
+  }, [state, calReady]);
 
   if (state === 'loading') return <main className="app"><h1>Plan</h1><Skeleton blocks={[180, 72, 72, 72]} /></main>;
   if (state === 'error') {
@@ -118,7 +127,6 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
   const recent = detail ? logs.filter((l) => l.sets.some((s) => s.exerciseId === detail && !s.warmup)).slice(-3).reverse() : [];
   const ring = cycleRing(meso, done);
   const swapList = Object.entries(meso.substitutions ?? {});
-  const cardioNow = calWeek?.now;
 
   return (
     <main className="app">
@@ -175,18 +183,21 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
       {calWeek && <WeekCalendarCard w={calWeek} onChanged={reloadCal} names={dayNames(meso.sessions.filter((s) => s.week === nowWeek))} />}
       <TrimNotice deps={[calWeek]} />
 
-      <section aria-label="Lifting" data-testid="lifting-section">
-        <p className="eyebrow group-title">Cycle {meso.index} · {done.size} of {meso.sessions.length} sessions</p>
-        <h2 className="section-title"><Dumbbell size={22} className="trk lift" aria-hidden />Lifting</h2>
+      <div id="plan-track" className="mt16 scroll-anchor">
+        <Segmented label="Plan for" value={track} onChange={(t) => location.replace(t === 'cardio' ? '#/plan/cardio' : '#/plan')}
+          options={[{ value: 'lifting' as const, label: 'Lifting' }, { value: 'cardio' as const, label: 'Cardio' }]} />
+      </div>
+
+      {track === 'lifting' && <section aria-label="Lifting" data-testid="lifting-section">
+        <h2 className="sr-only">Lifting</h2>
         <div className="chip-row" data-testid="plan-chips">
-          <InfoButton about="this plan" title="Why this plan" rows={[
+          <InfoButton label={<span>Why this plan</span>} about="this plan" title="Why this plan" rows={[
             { label: MODEL_PLAIN[meso.model], text: PLAN_INFO.goals },
             { label: 'Progression', text: PLAN_INFO.progression },
           ]} />
-          {deloadWeek && next && <><Badge tone="light" icon={<Feather size={14} aria-hidden />}>Deload wk {deloadWeek}</Badge><InfoButton about="deload" title="Deload week" rows={[{ label: 'Easier week', text: PLAN_INFO.deload }]} /></>}
-          {meso.model === 'lp' && <><Badge tone="accent">Beginner</Badge><InfoButton about="the beginner plan" title="Beginner plan" rows={[{ label: 'Steady steps', text: PLAN_INFO.beginner }]} /></>}
-          {calibrating && <><Badge tone="accent" icon={<Sparkles size={14} aria-hidden />}>Learning</Badge><InfoButton about="learning your level" title="Learning your level" rows={[{ label: 'Weights firm up', text: PLAN_INFO.learning }]} /></>}
-          {cardioNow && <span data-testid="cardio-position"><Badge icon={<Timer size={14} aria-hidden />}>Cardio{cardioNow.rx ? ` · wk ${cardioNow.rx.week} of ${cardioNow.cycle.weeks}` : ' · done'}</Badge></span>}
+          {deloadWeek && next && <InfoButton label={<Badge tone="light" icon={<Feather size={14} aria-hidden />}>Deload wk {deloadWeek}</Badge>} about="deload" title="Deload week" rows={[{ label: 'Easier week', text: PLAN_INFO.deload }]} />}
+          {meso.model === 'lp' && <InfoButton label={<Badge tone="accent">Beginner</Badge>} about="the beginner plan" title="Beginner plan" rows={[{ label: 'Steady steps', text: PLAN_INFO.beginner }]} />}
+          {calibrating && <InfoButton label={<Badge tone="accent" icon={<Sparkles size={14} aria-hidden />}>Learning</Badge>} about="learning your level" title="Learning your level" rows={[{ label: 'Weights firm up', text: PLAN_INFO.learning }]} />}
           {swapList.length > 0 && <button type="button" className="chip" onClick={() => setSwapsOpen(true)}><Replace size={16} aria-hidden />{swapList.length} swap{swapList.length > 1 ? 's' : ''}</button>}
         </div>
         {swapsOpen && (
@@ -253,11 +264,11 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
           })}
         </div>
         <div className="mt12"><WeeklyVolume meso={meso} current={nowWeek} /></div>
-      </section>
+      </section>}
 
-      <CardioSection w={calWeek} reloadWeek={reloadCal} onOpen={onOpenRun} />
+      {track === 'cardio' && <CardioSection w={calWeek} reloadWeek={reloadCal} onOpen={onOpenRun} />}
 
-      {history.length > 0 && (
+      {track === 'lifting' && history.length > 0 && (
         <section className="mt24">
           <h3>Past cycles</h3>
           <Card flush className="mt8"><ul className="list">

@@ -18,7 +18,10 @@ export interface SummaryData {
   sets: number;
   planned: number;
   prs: PR[];
+  /** One line per exercise with sets not logged or short of the target reps. */
   below: string[];
+  /** Logged sets under the target reps. */
+  short: number;
   /** One "Next time" step per exercise logged. */
   next?: NextStep[];
   lightDay: boolean;
@@ -81,19 +84,16 @@ function CycleDone() {
   );
 }
 
-/** Session summary (spec 3.3): duration, sets, PR cards, below-target list in a neutral tone. */
+/** Session summary (spec 3.3): duration, sets, PR cards, next time's weights first, then time, sets and one line for what was missed. */
 export function Summary({ data, onDone }: { data: SummaryData; onDone: () => void }) {
   const u = useUnits();
   const inAccount = useStoredInAccount();
+  const missed = Math.max(0, data.planned - data.sets);
   return (
     <main className="app with-footer">
       <p className="eyebrow">Session saved</p>
       <h1>{data.adhoc ? 'Quick workout done' : 'Session done'}</h1>
       {!data.adhoc && <CycleDone />}
-      <div className="row mt12" style={{ gap: 12 }}>
-        <Card className="grow"><p className="eyebrow">Time</p><p className="display num">{data.minutes}<span className="muted"> min</span></p></Card>
-        <Card className="grow"><p className="eyebrow">Sets</p><p className="display num">{data.sets}<span className="muted"> / {data.planned}</span></p></Card>
-      </div>
       {data.adhoc && <QuickDone adhoc={data.adhoc} />}
       {data.prs.length > 0 && (
         <section className="stack mt16">
@@ -110,13 +110,6 @@ export function Summary({ data, onDone }: { data: SummaryData; onDone: () => voi
           ))}
         </section>
       )}
-      {data.below.length > 0 && (
-        <Card className="mt16">
-          <h3>Below target today</h3>
-          <ul className="muted" style={{ margin: '8px 0 0', paddingLeft: 18 }}>{data.below.map((b) => <li key={b}>{b}</li>)}</ul>
-          <p className="muted mt8">That's normal. The plan adjusts next time.</p>
-        </Card>
-      )}
       {data.next && data.next.length > 0 && (
         <Card className="mt16">
           <h3>Next time</h3>
@@ -126,6 +119,16 @@ export function Summary({ data, onDone }: { data: SummaryData; onDone: () => voi
             ))}
           </ul>
         </Card>
+      )}
+      <div className="row mt12" style={{ gap: 12 }}>
+        <Card className="grow"><p className="eyebrow">Time</p><p className="display num">{data.minutes}<span className="muted"> min</span></p></Card>
+        <Card className="grow"><p className="eyebrow">Sets</p><p className="display num">{data.sets}<span className="muted"> / {data.planned}</span></p></Card>
+      </div>
+      {data.below.length > 0 && (
+        <details className="why-box mt12" data-testid="below-target">
+          <summary>{[missed > 0 ? `${missed} set${missed > 1 ? 's' : ''} not logged` : '', data.short > 0 ? `${data.short} under the target reps` : ''].filter(Boolean).join(', ')}. The plan adjusts.</summary>
+          <ul className="muted" style={{ margin: 0, paddingLeft: 18 }}>{data.below.map((b) => <li key={b}>{b}</li>)}</ul>
+        </details>
       )}
       {(data.lightDay || data.deload) && <p className="muted mt16">{data.deload ? 'Deload session done: recovery is part of getting stronger.' : 'Light day done: the habit counts.'}</p>}
       <p className="row mt16 go-text"><CheckCircle2 aria-hidden />{inAccount ? 'Saved. It will sync to your account.' : 'Saved on this phone'}</p>
