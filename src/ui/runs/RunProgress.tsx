@@ -21,7 +21,7 @@ export function RunProgress({ runs, next, today }: { runs: RunLog[]; next: RunPr
       <h3 className="row" style={{ gap: 8 }}><Footprints size={20} aria-hidden />Cardio</h3>
       <Card className="mt8">
         <div className="hero-row">
-          <CadenceRing states={ring.states} part={ring.part} size={96} stroke={10} center={next.week} label={ring.label} />
+          <CadenceRing states={ring.states} part={ring.part} joins={ring.joins} size={96} stroke={10} center={next.week} label={ring.label} />
           <div className="grow">
             <p className="eyebrow">Couch-to-5K</p>
             <h3 className="num" data-testid="c25k-progress">{s.program.completed} of {s.program.total} weeks done</h3>
