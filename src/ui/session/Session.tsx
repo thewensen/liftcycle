@@ -57,6 +57,8 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
   const [saving, setSaving] = useState(false);
   const [, setTick] = useState(0);
   const lastLog = useRef(0);
+  const exRef = useRef<HTMLDivElement>(null);
+  const shown = useRef<string | null>(null);
 
   // Load context once.
   useEffect(() => {
@@ -102,6 +104,9 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
   const resting = !!draft.restEndsAt && Date.parse(draft.restEndsAt) > Date.now() && edit === null;
   const allDone = rx.every((x) => exerciseDone(draft, x.exerciseId));
   const bodyweight = !isLoadable(p.exerciseId);
+  const working = draft.entries.some((e) => e.done);
+  const canPair = !!partnerOf(draft, p.exerciseId) || !!rx[draft.current + 1];
+  const canSwap = !idxs.some((i) => draft.entries[i].done);
 
   // Pre-fill the dock with the prescription for the current (or edited) set.
   useEffect(() => {
@@ -115,6 +120,16 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
   useEffect(() => {
     document.documentElement.style.setProperty('--dock-h', resting ? '112px' : '240px');
   }, [resting]);
+
+  // Bring the exercise into view when it changes, and when the first set closes the warm-up above it.
+  // The next frame, so the warm-up has already collapsed. Not on opening the screen.
+  useEffect(() => {
+    const key = `${cur}:${working}`;
+    if (shown.current === null || shown.current === key) { shown.current = key; return; }
+    shown.current = key;
+    const f = requestAnimationFrame(() => exRef.current?.scrollIntoView({ block: 'start' }));
+    return () => cancelAnimationFrame(f);
+  }, [cur, working]);
 
   const update = (fn: (d: Draft) => Draft) => setDraft((d) => fn(d));
 
@@ -324,28 +339,32 @@ export function Session({ draft: initial, settings, onPause, onFinished, onPlate
 
         {settings.generalWarmup && (
           <GeneralWarmupCard exerciseIds={draft.session.exercises.map((x) => x.exerciseId)} warm={draft.warm}
-            startOpen={!draft.entries.some((e) => e.done)} onTick={(key, on) => update((d) => withGeneralTick(d, key, on))} />
+            working={working} onTick={(key, on) => update((d) => withGeneralTick(d, key, on))} />
         )}
 
+        <div ref={exRef} className="ex-anchor" />
         <Card className="mt12">
+          {/* The name gets the full width; the actions sit on their own row so they never squeeze it. */}
           <div className="row" style={{ alignItems: 'flex-start' }}>
-            <div className="grow">
+            <div className="grow" style={{ minWidth: 0 }}>
               <h2>{ex.name}</h2>
               <p className="muted" style={{ marginTop: 2 }}>{stopped ? 'Stopped for today' : `Set ${Math.min(setNo, idxs.length)} of ${idxs.length} · ${restText(p.exerciseId)}${extraRepsNote(p) ? ` · ${extraRepsNote(p)}` : ''}`}</p>
             </div>
-            {/* Swap is only offered before any set of this exercise is logged: logged sets must stay with
-                the exercise they were done on (guarded in e2e: screens.spec.ts "swap hidden after a set"). */}
             <ExerciseInfoButton exerciseId={p.exerciseId} name={ex.name} />
-            {(partnerOf(draft, p.exerciseId) || draft.prescriptions[draft.current + 1]) && (
-              <Button size="sm" variant="ghost" data-testid="superset" aria-pressed={!!partnerOf(draft, p.exerciseId)}
-                onClick={() => update((d) => togglePair(d, p.exerciseId))} icon={<Link2 size={20} aria-hidden />}>
-                {partnerOf(draft, p.exerciseId) ? 'Unpair' : 'Superset'}
-              </Button>
-            )}
-            {!idxs.some((i) => draft.entries[i].done) && (
-              <Button size="sm" onClick={() => setSheet({ kind: 'swap' })} icon={<Repeat size={20} aria-hidden />}>Swap</Button>
-            )}
           </div>
+          {/* Swap is only offered before any set of this exercise is logged: logged sets must stay with
+              the exercise they were done on (guarded in e2e: screens.spec.ts "swap hidden after a set"). */}
+          {(canPair || canSwap) && (
+            <div className="row mt8" data-testid="exercise-actions">
+              {canSwap && <Button size="sm" onClick={() => setSheet({ kind: 'swap' })} icon={<Repeat size={20} aria-hidden />}>Swap</Button>}
+              {canPair && (
+                <Button size="sm" variant="ghost" data-testid="superset" aria-pressed={!!partnerOf(draft, p.exerciseId)}
+                  onClick={() => update((d) => togglePair(d, p.exerciseId))} icon={<Link2 size={20} aria-hidden />}>
+                  {partnerOf(draft, p.exerciseId) ? 'Unpair' : 'Superset'}
+                </Button>
+              )}
+            </div>
+          )}
           {isNewExercise(p.exerciseId, loggedIds) && (
             <button type="button" className="newex mt8" onClick={() => setSheet({ kind: 'info' })}>
               <Info size={20} aria-hidden /><span>New exercise. <u>See how</u></span>

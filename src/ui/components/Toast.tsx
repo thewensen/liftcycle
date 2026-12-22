@@ -2,9 +2,12 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { ReactNode } from 'react';
 
 interface ToastMsg { id: number; message: string; undo?: () => void; action?: { label: string; run: () => void } }
+const DismissCtx = createContext<() => void>(() => {});
 const Ctx = createContext<(t: Omit<ToastMsg, 'id'>) => void>(() => {});
 
 export const useToast = () => useContext(Ctx);
+/** Clears the current toast (a sheet does this when it opens, so an old message never covers its question). */
+export const useDismissToast = () => useContext(DismissCtx);
 
 /** Bottom toast just above the dock: 3 s (4 s with Undo or an action), then fades. role="status". */
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -12,6 +15,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [leaving, setLeaving] = useState(false);
   const n = useRef(0);
   const show = useCallback((t: Omit<ToastMsg, 'id'>) => setMsg({ ...t, id: ++n.current }), []);
+  const dismiss = useCallback(() => setMsg(null), []);
   useEffect(() => {
     if (!msg) return;
     const ms = msg.undo || msg.action ? 4000 : 3000;
@@ -23,7 +27,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, [msg]);
   return (
     <Ctx.Provider value={show}>
-      {children}
+      <DismissCtx.Provider value={dismiss}>{children}</DismissCtx.Provider>
       <div className="toast-wrap" role="status" aria-live="polite">
         {msg && (
           <div className={leaving ? 'toast leaving' : 'toast'} key={msg.id}>

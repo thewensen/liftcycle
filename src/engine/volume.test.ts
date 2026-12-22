@@ -4,7 +4,7 @@ import { DEFAULT_EQUIPMENT, HOME_DEFAULT } from './equipment';
 import { getExercise } from './exercises';
 import { ALL_GROUPS } from './exercises';
 import { normaliseGoals } from './goals';
-import { HARD_CAP_FACTOR, MAX_SETS } from './volume';
+import { HARD_CAP_FACTOR, MAX_SETS, unplannedMuscles } from './volume';
 import type { MuscleGroup } from './types';
 
 const weekSets = (m: ReturnType<typeof generateMesocycle>) => m.sessions.filter((s) => s.week === 1).reduce((a, s) => a + s.exercises.reduce((b, e) => b + e.sets, 0), 0);
@@ -40,5 +40,19 @@ describe('volume balancer is idempotent across regenerations', () => {
     expect(a.adjustments).toEqual(EMPTY_ADJUSTMENTS);
     const b = generateMesocycle({ ...base, adjustments: a.adjustments, priorities: ['calves'] });
     expect(b.sessions).toEqual(a.sessions);
+  });
+});
+
+describe('unplannedMuscles', () => {
+  const day = (week: number, ...ids: string[]) => ({ week, exercises: ids.map((exerciseId) => ({ exerciseId, sets: 3 })) });
+  const meso = (...sessions: ReturnType<typeof day>[]) => ({ sessions }) as unknown as Parameters<typeof unplannedMuscles>[0];
+  it('lists only tracked muscles with no sets in any week', () => {
+    const none = unplannedMuscles(meso(day(1, 'bench'), day(2, 'bench')));
+    expect(none).toContain('calves');
+    expect(none).toContain('quads');
+    expect(none).not.toContain('chest');
+  });
+  it('a muscle added later in the cycle (a rebuild) is planned', () => {
+    expect(unplannedMuscles(meso(day(1, 'bench'), day(2, 'bench', 'squat')))).not.toContain('quads');
   });
 });

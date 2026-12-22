@@ -19,9 +19,9 @@ export function VolumeBars({ data, target, marks = {}, unplanned = [] }: { data:
   return (
     <div className="stack" role="list">
       {ALL_GROUPS.map((g) => { /* tracked muscles only: core has no weekly target */
-        const v = data[g];
+        const v = Math.round(data[g] * 10) / 10;
         const off = v === 0 && unplanned.includes(g);
-        const low = !off && v < target[0];
+        const low = !off && data[g] < target[0];
         return (
           <div key={g} className={`vol num${low ? ' low' : ''}`} style={{ '--mc': `var(--m-${g})` } as React.CSSProperties} role="listitem" aria-label={`${NAME[g]}: ${v} sets a week, target ${target[0]}–${target[1]}${low ? ', below target' : ''}${off ? ', not in this plan' : ''}`}>
             <span className="nm"><i className="sw" aria-hidden /><span>{NAME[g]}{marks[g] && <span className="badge accent small" style={{ display: 'block', width: 'fit-content', marginTop: 2 }}>{marks[g]}</span>}{low && <span className="warn-text small" style={{ display: 'block' }}>Below target</span>}{off && <span className="muted small" style={{ display: 'block' }}>Not in this plan</span>}</span></span>

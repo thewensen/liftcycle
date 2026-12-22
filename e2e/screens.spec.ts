@@ -104,6 +104,11 @@ for (const theme of ['light', 'dark'] as const) {
     await btn(page, /Start session/).click();
     await expect(btn(page, /Log set 1/)).toBeVisible();
     await shot(page, '20-session', theme, false);
+    // The exercise name keeps its own row: Swap and Superset sit below it and never squeeze it.
+    const nameBox = (await page.getByRole('heading', { level: 2, name: 'Back Squat' }).boundingBox())!;
+    const actionsBox = (await page.getByTestId('exercise-actions').boundingBox())!;
+    expect(nameBox.width).toBeGreaterThan(200);
+    expect(actionsBox.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height);
     // How-to: first-time prompt and (i) button open the same sheet; cues are bundled and the search link is built.
     await expect(page.getByRole('button', { name: /New exercise\. See how/ })).toBeVisible();
     await page.getByRole('button', { name: /New exercise\. See how/ }).click();
@@ -156,6 +161,9 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByText(/for today/)).toBeVisible();
     await btn(page, /Log set 1/).click();
     await expect(page.getByRole('timer')).toBeVisible();
+    // The first set closes the warm-up and brings the exercise into view.
+    await expect(warmCard).not.toHaveAttribute('open', '');
+    await expect(page.getByRole('heading', { level: 2, name: 'Smith Machine Squat' })).toBeInViewport();
     await shot(page, '22-session-rest', theme, false);
     await btn(page, 'Skip').click();
     // Swap is hidden once a set of this exercise is logged (logged sets stay with their exercise).
@@ -168,6 +176,7 @@ for (const theme of ['light', 'dark'] as const) {
     await btn(page, /Increase weight/).click();
     await btn(page, /Log set 2/).click();
     if (await page.getByRole('dialog').isVisible()) {
+      await expect(page.locator('.toast')).toHaveCount(0); // an old message never covers the question
       await shot(page, '23-session-override', theme, false);
       await btn(page, /^Use /).click();
     }
@@ -228,6 +237,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByRole('button', { name: /Rebuild plan|Edit equipment|Edit schedule/ })).toHaveCount(0);
     await expect(page.getByTestId('lifting-section')).toBeVisible();
     await expect(page.getByTestId('cardio-section')).toBeVisible();
+    await expect(page.getByTestId('plan-reentry')).toHaveCount(1); // the seed's last session is weeks old: next one is lighter, as on Today
     await shot(page, '30-plan', theme);
     await page.getByTestId('cardio-section').scrollIntoViewIfNeeded();
     await shot(page, '30b-plan-cardio', theme, false);
