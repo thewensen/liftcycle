@@ -383,6 +383,9 @@ function allSetsMet(sets: LoggedSet[], reps: number, minRir: number, count: numb
   return work.every((s) => s.reps >= reps);
 }
 
+/** A set under this share of the planned load is a lighter session: it neither earns a rise nor counts as a stall. */
+export const LIGHT_FACTOR = 0.95;
+
 const pushOutcome = (o: Outcome[], x: Outcome) => [...o, x].slice(-8);
 
 /**
@@ -442,6 +445,20 @@ export function updateLiftState(
   }
 
   if (pain) {
+    next.outcomes = pushOutcome(next.outcomes, 'repeat');
+    return next;
+  }
+
+  // Lighter than planned (over 5% under): reps done at a lower load say nothing about the planned load, so they never
+  // earn a rise (or count as a stall). The plan holds. E.g. sessions logged light before an import
+  // raised the plan must not be credited as top-of-range at the imported load.
+  if (isLoadable(ex) && plan.load > 0 && work.some((s) => s.load < plan.load * LIGHT_FACTOR - EPS)) {
+    if (plan.scheme === 'lp' || plan.scheme === 'dp') next.workingLoad = plan.load;
+    else {
+      next.workingLoad = lastLoad;
+      const basis = state.planE1rm ?? state.e1rm;
+      if (isCalibrating(state) || basis === null) { if (next.e1rm !== null) next.planE1rm = next.e1rm; } else next.planE1rm = basis;
+    }
     next.outcomes = pushOutcome(next.outcomes, 'repeat');
     return next;
   }
