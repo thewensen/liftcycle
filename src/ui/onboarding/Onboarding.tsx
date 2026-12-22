@@ -37,7 +37,7 @@ type BaselineMode = 'known' | 'test' | 'learn' | 'import';
 interface Lift { load: number; reps: number; skip: boolean }
 
 /** Onboarding (spec 3.1): 7 steps, safety before any plan. */
-export function Onboarding({ onDone }: { onDone: () => void }) {
+export function Onboarding({ onDone, accountEmpty }: { onDone: () => void; accountEmpty?: boolean }) {
   const [step, setStep] = useState(0);
   const [accepted, setAccepted] = useState(false);
   const [preset, setPreset] = useState<PresetKey | null>(null);
@@ -138,7 +138,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           <h1><Lockup className="lockup" /></h1>
           <p style={{ fontSize: 20, lineHeight: '27px' }}>A training plan that adjusts to you, week by week.</p>
           <p className="muted mt24 row"><Smartphone size={18} aria-hidden />Your data stays on this phone.</p>
-          <WelcomeSignIn />
+          <WelcomeSignIn accountEmpty={accountEmpty} />
         </section>
       )}
 

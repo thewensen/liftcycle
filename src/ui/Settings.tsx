@@ -14,7 +14,7 @@ import type { BackupFile, MergeSummary, StoredProfile } from '../data/backup';
 import type { Settings as AppSettings } from '../data/db';
 import { getMeta, readSnapshot, writeSnapshot } from '../data/db';
 import { db } from '../data/instance';
-import { useAccount } from '../account/client';
+import { signOut, useAccount } from '../account/client';
 import { accountEnabled } from '../account/config';
 import { useSyncUi } from '../sync/controller';
 import { needsAttention } from '../sync/copy';
@@ -182,6 +182,7 @@ function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () =
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [pending, setPending] = useState<{ file: BackupFile; summary: MergeSummary } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const acct = useAccount();
   const [erase, setErase] = useState(false);
   const [eraseText, setEraseText] = useState('');
   const [il, setIl] = useState<IronLedgerImport | null>(null);
@@ -286,8 +287,8 @@ function BackupPage({ onBack, onChanged }: { onBack: () => void; onChanged: () =
       )}
       {erase && (
         <Sheet title="Erase all data?" onClose={() => { setErase(false); setEraseText(''); }} actions={
-          <Button variant="danger" block disabled={eraseText !== 'ERASE'} onClick={async () => { await db.delete(); location.reload(); }}>Erase everything</Button>}>
-          <p className="muted">This deletes every session, cycle and setting on this phone. Export a backup first if you want to keep it.</p>
+          <Button variant="danger" block disabled={eraseText !== 'ERASE'} onClick={async () => { if (acct.status === 'signed-in') await signOut(); await db.delete(); location.reload(); }}>Erase everything</Button>}>
+          <p className="muted">This deletes every session, cycle and setting on this phone. Export a backup first if you want to keep it.{acct.status === 'signed-in' && ' It also signs you out here. Your account keeps its copy.'}</p>
           <label className="lbl mt12" htmlFor="erase" style={{ display: 'block' }}>Type ERASE to confirm</label>
           <input id="erase" className="text-input" autoComplete="off" value={eraseText} onChange={(e) => setEraseText(e.target.value)} />
         </Sheet>

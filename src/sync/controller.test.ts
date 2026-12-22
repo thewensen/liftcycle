@@ -208,6 +208,20 @@ describe('sync controller', () => {
     await w.c.start();
     expect(w.rt.applyFirstSync).toHaveBeenCalledTimes(1);
     expect(w.c.getState().firstSyncOpen).toBe(false);
+    expect(w.c.getState().firstSyncDone).toBeNull(); // nothing was stored, so no "your data is in your account"
+  });
+
+  it('an empty phone downloads the account by itself: no sheet to miss', async () => {
+    const w = world();
+    w.rt.results.push(rep('needs-first-sync'));
+    w.rt.previewFirstSync.mockResolvedValue(preview('download'));
+    await w.c.start();
+    const s = w.c.getState();
+    expect(w.rt.applyFirstSync).toHaveBeenCalledTimes(1);
+    expect(s.firstSyncOpen).toBe(false);
+    expect(s.preview).toBeNull();
+    expect(s.dataVersion).toBeGreaterThan(0);
+    expect(s.firstSyncDone?.mode).toBe('download');
   });
 
   it('first sync that cannot read the account says so and can be retried', async () => {

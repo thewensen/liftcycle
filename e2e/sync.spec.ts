@@ -155,12 +155,7 @@ test('sync: a second phone downloads the data', async ({ browser }) => {
   await expect(btn(b.page, 'Get started')).toBeVisible();
   await btn(b.page, 'I already have an account').click();
   await signIn(b.page);
-  const sheet = b.page.getByRole('dialog', { name: 'Download your data' });
-  await expect(sheet).toBeVisible();
-  await expect(sheet).toContainText('To this phone:');
-  await axeClean(b.page);
-  await b.page.screenshot({ path: `${OUT}/sync-first-download-light.png` });
-  await btn(sheet, 'Download my data').click();
+  // The phone is empty, so the data comes down without a question.
   await btn(b.page.getByRole('dialog', { name: "You're all synced up" }), 'Done').click();
   // Straight into the app, no onboarding.
   await expect(btn(b.page, 'Get started')).toHaveCount(0);
@@ -171,6 +166,45 @@ test('sync: a second phone downloads the data', async ({ browser }) => {
   await expect(syncStatus(b.page)).toContainText('Synced');
   await expect(b.page.getByText('Pending changes: 0')).toBeVisible();
   await a.ctx.close(); await b.ctx.close();
+});
+
+test('sync: signing in never falls through to set-up when the account cannot be read, and says when it is empty', async ({ browser }) => {
+  const cloud = new Cloud();
+  const a = await newDevice(browser, cloud);
+  await uploaded(a.page);
+  await a.ctx.close();
+
+  const b = await newDevice(browser, cloud);
+  let release!: () => void;
+  cloud.gate = new Promise<void>((r) => { release = r; });
+  await btn(b.page, 'I already have an account').click();
+  await signIn(b.page);
+  await expect(b.page.getByText('Getting your training…')).toBeVisible();
+  await expect(btn(b.page, 'Get started')).toHaveCount(0);
+  // The read is cut off by losing the connection: explained, with set-up only as a choice.
+  await b.ctx.setOffline(true);
+  await expect(b.page.getByText("You're offline")).toBeVisible();
+  await expect(btn(b.page, 'Get started')).toHaveCount(0);
+  await bothThemes(b.page, async (t) => { await axeClean(b.page); await b.page.screenshot({ path: `${OUT}/restore-offline-${t}.png` }); });
+  release(); cloud.gate = null;
+  await b.ctx.setOffline(false);
+  await btn(b.page.getByRole('dialog', { name: "You're all synced up" }), 'Done').click();
+  await expect(b.page.getByRole('link', { name: 'Plan', exact: true })).toBeVisible();
+  await b.ctx.close();
+
+  // An account with nothing in it: said before set-up, and another account can be used.
+  const empty = new Cloud();
+  const c = await newDevice(browser, empty);
+  await btn(c.page, 'I already have an account').click();
+  await signIn(c.page);
+  await expect(c.page.getByText('No plan saved in this account')).toBeVisible();
+  await expect(c.page.getByRole('dialog')).toHaveCount(0);
+  await bothThemes(c.page, async (t) => { await axeClean(c.page); await c.page.screenshot({ path: `${OUT}/restore-empty-${t}.png` }); });
+  await btn(c.page, 'Use a different account').click();
+  await expect(btn(c.page, 'I already have an account')).toBeVisible();
+  await onboard(c.page);
+  await expect(c.page.getByRole('link', { name: 'Plan', exact: true })).toBeVisible();
+  await c.ctx.close();
 });
 
 test('sync: offline saves on the phone, reconnecting uploads', async ({ browser }) => {
