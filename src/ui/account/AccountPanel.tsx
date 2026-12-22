@@ -6,7 +6,7 @@ import { Badge, Button, Card, Notice, Sheet, useToast } from '../components';
 import { AuthSheet } from './AuthSheet';
 import type { AuthDraft, AuthMode } from './AuthSheet';
 import { PrivacyContent } from './PrivacyContent';
-import { storedInAccount, SyncPanel } from './SyncPanel';
+import { SyncPanel } from './SyncPanel';
 import { syncController, useSyncUi } from '../../sync/controller';
 
 function DeleteSheet({ onClose, onDeleted }: { onClose: () => void; onDeleted: (notice?: string) => void }) {
@@ -18,12 +18,12 @@ function DeleteSheet({ onClose, onDeleted }: { onClose: () => void; onDeleted: (
     setBusy(false);
     if (!r.ok) { setError(r.message); return; }
     try { await syncController.forget(); onDeleted(r.notice); } catch {
-      setError("Your account was deleted, but we couldn't reset syncing on this phone. Your training data here is untouched. Sign in again later to start fresh.");
+      setError("Your account was deleted, but we couldn't finish signing out on this phone. Your training data here is untouched. Sign in again later to start fresh.");
     }
   }
   return (
     <Sheet title="Delete your account?" onClose={onClose} actions={<Button variant="danger" block loading={busy} onClick={go}>Delete my account</Button>}>
-      <p className="muted">This deletes your sign-in and all the training data stored in your account on the server, and can't be undone. You'll be signed out here and syncing stops.</p>
+      <p className="muted">This deletes your sign-in and all the training data stored in your account on the server, and can't be undone. You'll be signed out here.</p>
       <p className="muted mt8">Your training data on this phone is kept. Only the copy in your account is deleted.</p>
       {error && <div className="mt12"><Notice tone="warn" role="alert" title="Not deleted">{error}</Notice></div>}
     </Sheet>
@@ -80,10 +80,9 @@ export function AccountPanel() {
         {signedIn ? (
           <>
             <p><span className="muted">Email</span><br /><b className="break">{acct.email ?? 'Unknown'}</b></p>
-            <p className="muted">{storedInAccount(sync) ? 'Your training is stored in your account, and this phone keeps its own copy.' : 'Your training is on this phone. It will be stored in your account once the first sync is done.'}</p>
           </>
         ) : (
-          <p className="muted">Optional. Sign in to save your training to your account and use it on other phones. Without one, your training stays on this phone.</p>
+          <p className="muted">Optional. Sign in to have your training on any phone or computer. Without an account, your training stays on this phone.</p>
         )}
       </Card>
       {signedIn && <div className="mt12"><SyncPanel ui={sync} /></div>}

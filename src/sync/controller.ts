@@ -11,7 +11,7 @@ export interface Runtime {
   sync(o: { force?: boolean; confirmDeletes?: boolean }): Promise<SyncReport>;
   pending(): Promise<number>;
   previewFirstSync(): Promise<FirstSyncPreview>;
-  applyFirstSync(p: FirstSyncPreview): Promise<SyncReport>;
+  applyFirstSync(p: FirstSyncPreview, o?: { replaceLocal?: boolean }): Promise<SyncReport>;
   restoreDeleted(): Promise<SyncReport>;
   sessionInProgress(): Promise<boolean>;
   /** Forget the saved sync state for this account on this phone (data is kept); the next sync starts with a first-sync preview. */
@@ -27,7 +27,6 @@ export interface Runtime {
 }
 
 export interface DeleteInfo { count: number; total: number; byKind: Record<string, number> }
-export interface FirstSyncDone { mode: FirstSyncPreview['mode']; toCloud: number; toDevice: number }
 
 export interface SyncUi {
   /** Started: signed in, configured. */
@@ -44,12 +43,9 @@ export interface SyncUi {
   /** Changes waiting to upload; null when not known. */
   pending: number | null;
   lastSyncAt: string | null;
-  /** The cloud copy read for the first sync, waiting for the user's choice. */
-  preview: FirstSyncPreview | null;
+  /** Reading the account for the first time on this device. */
   previewing: boolean;
   previewFailed: SyncStatus | null;
-  firstSyncOpen: boolean;
-  firstSyncDone: FirstSyncDone | null;
   deletes: DeleteInfo | null;
   deletesOpen: boolean;
   /** When the next automatic retry runs (after errors). */
@@ -60,7 +56,7 @@ export interface SyncUi {
 
 const idle: SyncUi = {
   active: false, starting: false, running: false, online: true, status: null, issues: [], problem: null, inSession: false, pending: null,
-  lastSyncAt: null, preview: null, previewing: false, previewFailed: null, firstSyncOpen: false, firstSyncDone: null, deletes: null, deletesOpen: false, retryAt: null, dataVersion: 0,
+  lastSyncAt: null, previewing: false, previewFailed: null, deletes: null, deletesOpen: false, retryAt: null, dataVersion: 0,
 };
 
 export interface Timing {
@@ -76,15 +72,15 @@ export const TIMING: Timing = { debounceMs: 5000, minGapMs: 30_000, retryBaseMs:
 export interface Env {
   online(): boolean;
   visible(): boolean;
-  on(event: 'online' | 'offline' | 'visible', fn: () => void): () => void;
+  on(event: 'online' | 'offline' | 'visible' | 'hidden', fn: () => void): () => void;
 }
 
 export const browserEnv: Env = {
   online: () => typeof navigator === 'undefined' || navigator.onLine !== false,
   visible: () => typeof document === 'undefined' || document.visibilityState !== 'hidden',
   on(event, fn) {
-    if (event === 'visible') {
-      const h = () => { if (document.visibilityState === 'visible') fn(); };
+    if (event === 'visible' || event === 'hidden') {
+      const h = () => { if (document.visibilityState === event) fn(); };
       document.addEventListener('visibilitychange', h);
       return () => document.removeEventListener('visibilitychange', h);
     }
@@ -94,7 +90,7 @@ export const browserEnv: Env = {
 };
 
 /** Statuses that stop automatic syncing until the user acts (or the app is reopened). */
-const BLOCKING: SyncStatus[] = ['auth', 'confirm-deletes', 'account-mismatch', 'needs-first-sync'];
+const BLOCKING: SyncStatus[] = ['auth', 'confirm-deletes', 'account-mismatch'];
 
 export interface ControllerDeps {
   open(): Promise<Runtime | null>;
@@ -118,6 +114,8 @@ export function createSyncController(deps: ControllerDeps) {
   let lastAutoStart = -Infinity;
   let failures = 0;
   let dirty = false;
+  /** A local write has not been part of a sync run yet. */
+  let unsaved = false;
   let blocked = false;
   let offs: (() => void)[] = [];
 
@@ -146,7 +144,7 @@ export function createSyncController(deps: ControllerDeps) {
     try { set({ pending: await rt.pending() }); } catch { /* unknown */ }
   }
 
-  async function run(how: 'auto' | 'manual', opts: { confirmDeletes?: boolean } = {}): Promise<void> {
+  async function run(how: 'auto' | 'manual', opts: { confirmDeletes?: boolean; force?: boolean } = {}): Promise<void> {
     const r = rt;
     if (!r || ui.running) return;
     if (how === 'auto' && (blocked || !env.online())) return;
@@ -157,9 +155,9 @@ export function createSyncController(deps: ControllerDeps) {
     if (r !== rt) return;
     set({ running: true, inSession: false });
     if (how === 'auto') lastAutoStart = now();
-    dirty = false;
+    dirty = unsaved = false;
     try {
-      const rep = await r.sync({ force: how === 'manual', confirmDeletes: opts.confirmDeletes });
+      const rep = await r.sync({ force: how === 'manual' || !!opts.force, confirmDeletes: opts.confirmDeletes });
       if (r !== rt) return;
       await handle(rep, how);
     } catch {
@@ -180,16 +178,25 @@ export function createSyncController(deps: ControllerDeps) {
     if (env.online()) schedule(retryDelay());
   }
 
-  async function handle(rep: SyncReport, how: 'auto' | 'manual') {
+  async function handle(rep: SyncReport, how: 'auto' | 'manual', swapping = false): Promise<void> {
     const problem = rt!.problem();
     const patch: Partial<SyncUi> = { status: rep.status, issues: rep.issues, problem };
     if (rep.pulled > 0) patch.dataVersion = ui.dataVersion + 1;
     if (problem) patch.status = rep.status === 'synced' ? 'pending' : rep.status;
     blocked = BLOCKING.includes(rep.status) || problem !== null;
     switch (rep.status) {
+      case 'throttled': // too soon after the last one: nothing was saved, so go again shortly
+        unsaved = true;
+        schedule(timing.debounceMs);
+        return;
       case 'needs-first-sync':
         set(patch);
-        await beginFirstSync();
+        await beginFirstSync(how);
+        return;
+      case 'account-mismatch':
+        // Everything here is saved in the other account: swap it for this one's. Otherwise the user decides.
+        set(patch);
+        if (!swapping) await beginFirstSync(how, true);
         return;
       case 'confirm-deletes': {
         const byKind = await rt!.deleteSummary().catch(() => ({}));
@@ -213,44 +220,31 @@ export function createSyncController(deps: ControllerDeps) {
     set({ ...patch, retryAt: null, deletes: null, deletesOpen: false, ...(done ? { lastSyncAt: new Date(now()).toISOString() } : {}) });
   }
 
-  async function beginFirstSync() {
+  /**
+   * First time this device meets the account: combine the two without asking. The engine deletes nothing, keeps the
+   * plan being trained on and saves a copy first. `swap`: the device holds another account's data (see `replaceLocal`).
+   */
+  async function beginFirstSync(how: 'auto' | 'manual', swap = false) {
     const r = rt;
     if (!r) return;
     set({ previewing: true, previewFailed: null });
     try {
       const preview = await r.previewFirstSync();
       if (r !== rt) return;
-      if (preview.blocked) { set({ previewing: false, status: 'paused-update' }); blocked = false; return; }
-      // An empty phone has nothing to combine or lose, so its account comes down without asking.
-      if (preview.mode === 'nothing' || preview.mode === 'download') {
-        set({ previewing: false });
-        await finishFirstSync(preview);
-        return;
-      }
-      set({ preview, previewing: false, firstSyncOpen: true });
+      if (preview.blocked) { blocked = false; set({ previewing: false, status: 'paused-update' }); return; }
+      const rep = await r.applyFirstSync(preview, { replaceLocal: swap });
+      if (r !== rt) return;
+      set({ previewing: false });
+      await handle(rep, how, swap);
+      if (r === rt && (rep.status === 'synced' || rep.status === 'pending')) set({ dataVersion: ui.dataVersion + 1 });
     } catch (e) {
       if (r !== rt) return;
-      const status = (e as { status?: SyncStatus }).status;
-      set({ previewing: false, previewFailed: status === 'offline' || status === 'auth' ? status : 'error' });
-    }
-  }
-
-  async function finishFirstSync(preview: FirstSyncPreview) {
-    const r = rt!;
-    set({ running: true });
-    try {
-      const rep = await r.applyFirstSync(preview);
-      if (r !== rt) return;
-      blocked = false;
-      set({ preview: null, firstSyncOpen: false });
-      await handle(rep, 'manual');
-      if ((rep.status === 'synced' || rep.status === 'pending') && !ui.problem) {
-        set({ dataVersion: ui.dataVersion + 1, firstSyncDone: preview.mode === 'nothing' ? null : { mode: preview.mode, toCloud: preview.toCloud.added + preview.toCloud.updated, toDevice: preview.toDevice.added + preview.toDevice.updated } });
-      }
-    } catch {
-      if (r === rt) fail('error');
-    } finally {
-      if (r === rt) { set({ running: false }); void refreshPending(); }
+      const s = (e as { status?: SyncStatus }).status;
+      const previewFailed = s === 'offline' || s === 'auth' ? s : 'error';
+      set({ previewing: false, previewFailed });
+      // Offline waits for the connection, an expired sign-in for the user; anything else is retried with a backoff.
+      blocked = s === 'auth';
+      if (previewFailed === 'error') fail(ui.status ?? 'error');
     }
   }
 
@@ -262,7 +256,7 @@ export function createSyncController(deps: ControllerDeps) {
     offs.forEach((o) => o());
     offs = [];
     rt = null;
-    failures = 0; dirty = false; blocked = false; lastAutoStart = -Infinity;
+    failures = 0; dirty = unsaved = false; blocked = false; lastAutoStart = -Infinity;
   }
 
   const api = {
@@ -291,9 +285,14 @@ export function createSyncController(deps: ControllerDeps) {
         env.on('online', () => { set({ online: true }); auto('online'); }),
         env.on('offline', () => set({ online: false })),
         env.on('visible', () => auto('visible')),
+        // Leaving the app: save now rather than after the quiet time, so another device has it.
+        env.on('hidden', () => { if (unsaved && ui.retryAt === null) void run('auto', { force: true }); }),
         rt.watch(() => {
           if (!rt) return;
+          unsaved = true;
           if (ui.running) { dirty = true; return; }
+          // Never say "saved" while a change is waiting; the exact count follows.
+          if (!ui.pending) set({ pending: 1 });
           if (pendingTimer) clearTimeout(pendingTimer);
           pendingTimer = setTimeout(() => { pendingTimer = null; void refreshPending(); }, 1500);
           auto('write');
@@ -312,7 +311,7 @@ export function createSyncController(deps: ControllerDeps) {
       reset();
     },
 
-    /** "Sync now". Clears a backoff or a blocked state and tries once. */
+    /** "Try again". Clears a backoff or a blocked state and tries once. */
     async syncNow(): Promise<void> {
       if (!rt) return;
       blocked = false;
@@ -322,22 +321,13 @@ export function createSyncController(deps: ControllerDeps) {
       await run('manual');
     },
 
-    openFirstSync() { set({ firstSyncOpen: true }); },
-    closeFirstSync() { set({ firstSyncOpen: false }); },
-    dismissFirstSyncDone() { set({ firstSyncDone: null }); },
-    async retryFirstSync() { await beginFirstSync(); },
-    async confirmFirstSync(): Promise<void> {
-      if (!rt || !ui.preview) return;
-      await finishFirstSync(ui.preview);
-    },
-
-    /** Account mismatch: use this account on this phone. Forgets the old sync state, then shows the first-sync preview. */
+    /** Account mismatch with unsaved training: combine this phone's data with this account. Forgets the old sync state first. */
     async useThisAccount(): Promise<void> {
       const r = rt;
       if (!r) return;
       await r.forgetState();
       blocked = false;
-      set({ status: null, issues: [], preview: null });
+      set({ status: null, issues: [] });
       await run('manual');
     },
 

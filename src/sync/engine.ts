@@ -380,8 +380,10 @@ export class SyncEngine {
   /**
    * Combine this device's data with the cloud copy read by `previewFirstSync`, then push what the cloud
    * lacks. Never deletes on either side. Saves the device's data as it was under `preSyncBackup` first.
+   * `replaceLocal`: the device holds another account's data. It is swapped for this account's, but only when
+   * all of it is confirmed saved in that other account; otherwise nothing changes ('account-mismatch').
    */
-  async applyFirstSync(preview: FirstSyncPreview): Promise<SyncReport> {
+  async applyFirstSync(preview: FirstSyncPreview, o: { replaceLocal?: boolean } = {}): Promise<SyncReport> {
     if (preview.blocked) return report(preview.blocked);
     if (preview.userId !== this.deps.userId) return report('account-mismatch');
     if (await this.store.sessionInProgress()) return report('deferred');
@@ -391,13 +393,18 @@ export class SyncEngine {
       const local = toRecords(read.data);
       // Records saved with a clock far ahead get the current time before the merge (none is synced yet).
       const repaired = new Map(clockRepairs(local, {}, now).map((p) => [makeRecord(p.kind, p.data).key, p]));
-      const data = repaired.size ? fromRecords(local.map((r) => repaired.get(r.key) ?? r), read.data.settings) : read.data;
+      let data = repaired.size ? fromRecords(local.map((r) => repaired.get(r.key) ?? r), read.data.settings) : read.data;
+      if (o.replaceLocal) {
+        if (!await this.savedElsewhere(local)) return report('account-mismatch');
+        data = { snapshot: emptySnapshot(), settings: read.data.settings };
+      }
       const live = preview.rows.filter((r) => !r.deleted);
       const incoming = fromRecords(live.map((r) => ({ kind: r.kind, data: r.data! })), data.settings);
       const merged = mergeSnapshots(data.snapshot, incoming.snapshot).result;
       const remoteSettings = live.find((r) => r.kind === 'settings');
-      // Settings have no time of their own: the device keeps its own unless it has none or has no data at all.
-      const settings = remoteSettings && (!data.settings || !hasData(data))
+      // Settings have no time of their own: they follow the plan that stays active (the account's when it holds that plan).
+      const activeId = merged.mesocycles.find((m) => m.status === 'active')?.id;
+      const settings = remoteSettings && (!data.settings || !hasData(data) || incoming.snapshot.mesocycles.some((m) => m.id === activeId))
         ? { ...remoteSettings.data, ...deviceSettings(data.settings) } : data.settings;
       const next: LocalData = { snapshot: { ...emptySnapshot(), ...merged }, settings };
       const state = newState(this.deps.userId, now);
@@ -406,7 +413,7 @@ export class SyncEngine {
       const w = diffData(local, toRecords(next));
       const ok = await this.store.write({
         base: read.fingerprint, ...w, settings: settings && hashOf(settings) !== hashOf(read.data.settings) ? settings : undefined,
-        state, backup: { at: now, userId: this.deps.userId, data: read.data }, requireNoSession: true,
+        state, resetPlanFlags: o.replaceLocal, backup: { at: now, userId: this.deps.userId, data: read.data }, requireNoSession: true,
       });
       if (ok) {
         const rep = await this.sync({ force: true });
@@ -416,6 +423,14 @@ export class SyncEngine {
       if (await this.store.sessionInProgress()) return report('deferred');
     }
     return report('pending');
+  }
+
+  /** True when this device last synced with another account and everything on it is confirmed saved there. */
+  private async savedElsewhere(local: SyncRecord[]): Promise<boolean> {
+    const r = await this.loadState();
+    if (!('state' in r) || !r.state || r.state.userId === this.deps.userId) return false;
+    const ch = diffLocal(local, r.state.synced, this.deps.now(), 0, r.state.deletedAt);
+    return !ch.upserts.length && !ch.tombstones.length && !ch.skipped.length;
   }
 
   /**

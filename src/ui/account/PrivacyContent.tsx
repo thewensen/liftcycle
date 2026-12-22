@@ -24,7 +24,7 @@ export function PrivacyContent({ accounts }: { accounts: boolean }) {
         <h3>How to delete it</h3>
         <ul className="plain-list muted">
           {accounts && <li><b>Your account:</b> Settings, Account, Delete account. It removes your sign-in and the training data stored in your account on the server. If that fails, you'll see why, and nothing changes.</li>}
-          <li><b>Your data on this phone:</b> signing out or deleting your account never deletes it. You can clear it by clearing this site's data in your browser. Export a backup first if you want to keep it.</li>
+          <li><b>Your data on this phone:</b> signing out or deleting your account never deletes it. If someone signs in here with a different account, theirs replaces it, but only once yours is fully saved to your own account. You can clear it by clearing this site's data in your browser. Export a backup first if you want to keep it.</li>
         </ul>
       </Card>
       <Card className="stack mt12">
