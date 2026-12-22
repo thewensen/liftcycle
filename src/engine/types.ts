@@ -84,10 +84,15 @@ export interface Exercise {
   movement?: string;
 }
 
+/** Splits a user can pick (templates in `SPLITS`). */
+export type SplitId = 'pplu';
+
 export interface Profile {
   experienceMonths: number;
   goals: Goals;
   daysPerWeek: number; // 2..6
+  /** Lifting split the user picked; absent = the app's standard one for `daysPerWeek`. */
+  split?: SplitId;
   bodyweight?: number;
   /** Legacy: health-check answers were removed. Old profiles and backups may still carry it; it is ignored. */
   healthFlag?: boolean;

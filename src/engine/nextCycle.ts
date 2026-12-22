@@ -2,12 +2,14 @@ import type { Periodisation } from './goals';
 import { ACCESSORY_FOR, getExercise, hasExercise, isMainLift, MAIN_LIFTS } from './exercises';
 import { buildDays, EMPTY_ADJUSTMENTS, generateMesocycle, nextBlockPhase, weeklySets } from './cycle';
 import { canDo, DEFAULT_EQUIPMENT } from './equipment';
-import type { Adjustments, CycleChange, EquipmentProfile, Goals, LiftState, Mesocycle, MuscleGroup, Track, Weakness } from './types';
+import type { Adjustments, CycleChange, EquipmentProfile, Goals, LiftState, Mesocycle, MuscleGroup, SplitId, Track, Weakness } from './types';
 
 export interface NextCycleInput {
   prev: Mesocycle;
   goals: Goals;
   daysPerWeek: number;
+  /** See GenerateInput.split. */
+  split?: SplitId;
   defaultTrack: Track;
   liftStates: LiftState[];
   weaknesses: Weakness[];
@@ -84,6 +86,7 @@ export function planNextCycle(input: NextCycleInput): NextCycleResult {
     index: prev.index + 1,
     goals: input.goals,
     daysPerWeek: input.daysPerWeek,
+    split: input.split,
     liftTracks: tracks,
     defaultTrack: input.defaultTrack,
     adjustments: a,
@@ -114,7 +117,7 @@ export function planNextCycle(input: NextCycleInput): NextCycleResult {
     .slice(0, input.maxTargets ?? 3);
 
   for (const w of targets) {
-    const days = buildDays(input.daysPerWeek, adj, eq);
+    const days = buildDays(input.daysPerWeek, adj, eq, input.split);
     if (w.type === 'volume' || w.type === 'balance') {
       const group = w.target as MuscleGroup;
       if (adherenceIssue) continue;

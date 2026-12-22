@@ -1,10 +1,13 @@
-import { getExercise } from '../engine';
+import { dayDirection, getExercise } from '../engine';
 import type { PlannedSession } from '../engine';
 
-/** The one name for a lifting day ("Lower body", "Upper body", "Full body"), from what the session trains. Used everywhere a day is titled. */
+/** The one name for a lifting day ("Lower body", "Upper body", "Push", "Pull", "Full body"), from what the session trains. Used everywhere a day is titled. */
 export function sessionName(s: Pick<PlannedSession, 'exercises'>): string {
   const lower = s.exercises.filter((e) => getExercise(e.exerciseId).lower).length;
-  return lower === s.exercises.length ? 'Lower body' : lower === 0 ? 'Upper body' : 'Full body';
+  if (lower === s.exercises.length) return 'Lower body';
+  if (lower > 0) return 'Full body';
+  const direction = dayDirection(s.exercises.map((e) => e.exerciseId));
+  return direction === 'push' ? 'Push' : direction === 'pull' ? 'Pull' : 'Upper body';
 }
 
 /** Day number to name for a week's sessions, so calendar chips and titles agree. */

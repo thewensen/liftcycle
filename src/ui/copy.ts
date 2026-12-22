@@ -216,6 +216,7 @@ export const PLAN_INFO = {
   progress: 'Tell us how many reps you had left; the plan learns from it.',
   recovery: 'Sets rise through the cycle, then a short review sets up the next one.',
   length: 'A new length applies when you rebuild your plan.',
+  split: 'Starts with your next cycle. To use it sooner, rebuild your plan.',
   priority: 'Applies from your next cycle.',
   budget: 'Only accessories lose a set or two, with the reason shown on the session. Main lifts are never trimmed. With no budget or the switch off, cardio never changes your lifting.',
 } as const;
