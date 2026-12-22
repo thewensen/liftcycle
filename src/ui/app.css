@@ -335,19 +335,12 @@ details.day > summary::-webkit-details-marker { display: none; }
 .ring .trk { stroke: var(--ring-todo); } .ring .seg-done { stroke: var(--ring-done); } .ring .seg-now { stroke: var(--gold); } .ring .seg-rest { stroke: var(--gold-soft); }
 .ring .ctr { fill: var(--text); font-family: var(--font-num); font-weight: 700; font-variant-numeric: tabular-nums; }
 .ring .sub { fill: var(--text-2); font-family: var(--font-ui); font-weight: 600; }
-.ring-draw { stroke-dasharray: var(--len); stroke-dashoffset: var(--from, var(--len)); animation: draw var(--d-ring) var(--ease-settle) forwards; }
+.ring-draw { stroke-dasharray: var(--len); stroke-dashoffset: var(--len); animation: draw var(--d-ring) var(--ease-settle) forwards; }
 @keyframes draw { to { stroke-dashoffset: 0; } }
-/* Gold joins: a finished week is held to the next one. They fade in after the arcs; on Session done the new one flows across. */
-.ring .seam { fill: var(--gold); transform-box: fill-box; transform-origin: top; }
-.seam-in { animation: seam-in var(--d-slow) 300ms both; }
-.seam-flow { animation: seam-flow 600ms 250ms var(--ease-inout) both; }
-.ring-settle { animation: ring-settle var(--d-slow) both; }
-@keyframes seam-in { from { opacity: 0; } }
-@keyframes seam-flow { from { transform: scaleY(0); } }
-@keyframes ring-settle { from { stroke: var(--gold); } }
+/* New bests in History: one flat gold line. The rings stay plain. */
 .list-row.has-seam { position: relative; }
 .best-seam { position: absolute; left: 4px; top: 6px; width: 6px; height: calc(100% - 12px); fill: var(--gold); }
-@media (prefers-reduced-motion: reduce) { .ring-draw { animation: none; stroke-dashoffset: 0; } .seam-in, .seam-flow, .ring-settle { animation: none; } .btn:active { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ring-draw { animation: none; stroke-dashoffset: 0; } .btn:active { transform: none; } }
 .ex-load { margin-left: auto; text-align: right; }
 
 /* Runs (Couch-to-5K): timer, phases, forms */

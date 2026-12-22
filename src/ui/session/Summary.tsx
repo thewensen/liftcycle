@@ -63,16 +63,12 @@ function QuickDone({ adhoc }: { adhoc: NonNullable<SummaryData['adhoc']> }) {
   );
 }
 
-/** The cycle ring with what is left. Only the gold this session earned moves, once: this week's arc, or the join that closes the week. */
+/** The cycle ring with the session just saved filled in, and what is left. */
 function CycleDone() {
-  const [ring, setRing] = useState<(ReturnType<typeof cycleRing> & { flow?: { week: number; from: number } }) | null>(null);
+  const [ring, setRing] = useState<ReturnType<typeof cycleRing> | null>(null);
   useEffect(() => {
     getActiveMeso(db).then(async (m) => {
-      if (!m) return;
-      const logs = await getLogs(db, m.id);
-      const last = logs.reduce<(typeof logs)[number] | undefined>((a, l) => (!a || l.updatedAt > a.updatedAt ? l : a), undefined);
-      const week = m.sessions.find((s) => s.id === last?.plannedSessionId)?.week;
-      setRing({ ...cycleRing(m, logs), flow: week ? { week, from: cycleRing(m, logs.filter((l) => l !== last)).part } : undefined });
+      if (m) setRing(cycleRing(m, new Set((await getLogs(db, m.id)).map((l) => l.plannedSessionId))));
     }).catch(() => undefined);
   }, []);
   if (!ring) return null;
@@ -82,7 +78,7 @@ function CycleDone() {
   const title = left === 0 ? 'Cycle complete' : ring.part === 0 ? 'Week complete' : `${week} session${week > 1 ? 's' : ''} left this week`;
   return (
     <Card hero className="mt12 ring-hero" data-testid="cycle-done">
-      <CadenceRing states={ring.states} part={ring.part} joins={ring.joins} flow={ring.flow} draw={false} size={224} stroke={27} center={doneCount} sub={`of ${total} sessions`} label={ring.label} />
+      <CadenceRing states={ring.states} part={ring.part} size={224} stroke={27} center={doneCount} sub={`of ${total} sessions`} label={ring.label} />
       <h2>{title}</h2>
       {left > 0 && <p className="muted num">{left} left in this cycle</p>}
     </Card>
