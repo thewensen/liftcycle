@@ -191,7 +191,8 @@ export function Progress({ onGoToday, sub }: { onGoToday: () => void; sub?: stri
           const top = topSet(l);
           const n = l.sets.filter((x) => !x.warmup).length;
           return (
-            <li key={l.id}><button type="button" className="list-row" onClick={() => setOpen(l)}>
+            <li key={l.id}><button type="button" className={`list-row${bests.has(l.id) ? ' has-seam' : ''}`} onClick={() => setOpen(l)}>
+              {bests.has(l.id) && <svg className="best-seam" viewBox="0 0 4 40" preserveAspectRatio="none" aria-hidden><path d="M1.2 0C.6 7 2.6 11 1.8 18S3 30 1.9 40H3C4 31 2.9 25 3.2 18S1.8 8 2.6 0Z" /></svg>}
               <span className="grow">
                 <b>{fmtShort(l.date)}{s ? ` · ${sessionName(s)}` : l.adhoc ? ' · Quick workout' : ''}</b>
                 <span className="muted small num" style={{ display: 'block' }}>{[top ? `${exerciseName(top.exerciseId)} ${top.load > 0 ? `${u.fmt(top.load)} × ${top.reps}` : `${top.reps} reps`}` : '', `${n} set${n === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</span>
