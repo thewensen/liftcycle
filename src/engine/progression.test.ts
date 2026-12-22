@@ -784,3 +784,18 @@ describe('performance-led progression (no % caps)', () => {
     }
   });
 });
+
+describe('sets lighter than the plan', () => {
+  const ctx = { date: '2026-12-20', experienceMonths: 18 };
+  it('top reps at a much lighter load never earn a rise or count as a stall (dp and dup)', () => {
+    for (const scheme of ['dp', 'dup'] as const) {
+      const base: LiftState = { ...initLiftState('bench', 'main', { load: 55, reps: 8, rir: 1 }, '2026-12-01'), e1rm: 70, planE1rm: 70, workingLoad: 55 };
+      const plan = prescribe({ exerciseId: 'bench', sets: 3, scheme, repMin: 6, repMax: 8, targetRir: 2, reasons: [] } as never, base);
+      let s = base;
+      for (let i = 0; i < 4; i++) s = updateLiftState(s, plan, [1, 2, 3].map(() => ({ exerciseId: 'bench', load: 20, reps: 8, rir: 3 })), ctx);
+      expect(s.outcomes.slice(-4)).toEqual(['repeat', 'repeat', 'repeat', 'repeat']);
+      expect(s.resets).toBe(base.resets);
+      expect(prescribe({ exerciseId: 'bench', sets: 3, scheme, repMin: 6, repMax: 8, targetRir: 2, reasons: [] } as never, s).load).toBe(plan.load);
+    }
+  });
+});
