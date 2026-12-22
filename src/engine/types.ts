@@ -87,10 +87,15 @@ export interface Exercise {
 /** Which competition results strength ranks compare with (meets are split into men and women). */
 export type LiftGroup = 'men' | 'women';
 
+/** Splits a user can pick (templates in `SPLITS`). */
+export type SplitId = 'pplu';
+
 export interface Profile {
   experienceMonths: number;
   goals: Goals;
   daysPerWeek: number; // 2..6
+  /** Lifting split the user picked; absent = the app's standard one for `daysPerWeek`. */
+  split?: SplitId;
   bodyweight?: number;
   /** Asked only for strength ranks. Absent = not chosen, so no ranks are shown. Never used for programming. */
   rankGroup?: LiftGroup;

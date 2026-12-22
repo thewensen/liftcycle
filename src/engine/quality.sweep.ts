@@ -5,7 +5,7 @@ import { EMPTY_ADJUSTMENTS, generateMesocycle, type GenerateInput } from './cycl
 import { DEFAULT_EQUIPMENT, HOME_DEFAULT } from './equipment';
 import { normaliseGoals } from './goals';
 import { profileOf, sessionLengthAdvice } from './quality';
-import type { EquipmentProfile, Goals, MuscleGroup, Track } from './types';
+import type { EquipmentProfile, Goals, MuscleGroup, SplitId, Track } from './types';
 
 export const MINIMAL: EquipmentProfile = { ...HOME_DEFAULT, available: ['bodyweight', 'dumbbell', 'band'] };
 export const SWEEP_GOALS: [string, Partial<Goals>][] = [
@@ -17,9 +17,9 @@ export const SWEEP_EQUIPMENT: [string, EquipmentProfile][] = [['commercial', DEF
 export const SWEEP_LENGTHS = [45, 60, 75, 90];
 export const SWEEP_TRACKS: Track[] = ['main', 'novice'];
 
-export const sweepInput = (o: { days: number; goals: Partial<Goals>; priorities: MuscleGroup[]; equipment: EquipmentProfile; minutes?: number; track: Track }): GenerateInput => ({
+export const sweepInput = (o: { days: number; goals: Partial<Goals>; priorities: MuscleGroup[]; equipment: EquipmentProfile; minutes?: number; track: Track; split?: SplitId }): GenerateInput => ({
   id: 'm', index: 1, goals: normaliseGoals(o.goals), daysPerWeek: o.days, liftTracks: {}, defaultTrack: o.track, adjustments: EMPTY_ADJUSTMENTS,
-  liftStates: [], now: '2027-01-01', equipment: o.equipment, priorities: o.priorities, sessionMinutes: o.minutes,
+  liftStates: [], now: '2027-01-01', equipment: o.equipment, priorities: o.priorities, sessionMinutes: o.minutes, split: o.split,
 });
 
 const RULE_IDS: AuditRule[] = [...HARD_RULES, ...SOFT_RULES];
@@ -29,13 +29,13 @@ const RULE_IDS: AuditRule[] = [...HARD_RULES, ...SOFT_RULES];
  * repair never makes a plan worse, and the recommended length covers the plan made at that length (+10%).
  * Returns a text summary: profiles with remaining soft findings, by type.
  */
-export function runSweep(days: number): string {
+export function runSweep(days: number, split?: SplitId): string {
   const remaining: Record<string, number> = {};
   let profiles = 0;
   let repaired = 0;
   const bad: string[] = [];
   for (const [gname, goals] of SWEEP_GOALS) for (const priorities of SWEEP_PRIORITIES) for (const [ename, equipment] of SWEEP_EQUIPMENT) for (const track of SWEEP_TRACKS) {
-    const base = { days, goals, priorities, equipment, track };
+    const base = { days, goals, priorities, equipment, track, split };
     for (const minutes of SWEEP_LENGTHS) {
       profiles++;
       const name = `${days}d ${gname} [${priorities}] ${ename} ${minutes}min ${track}`;

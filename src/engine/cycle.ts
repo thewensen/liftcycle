@@ -5,7 +5,7 @@ import { ACCESSORY_FOR, ALL_GROUPS, EXERCISES, getExercise } from './exercises';
 import { dayIntents, demandOf, estimateMinutes, HEAVY_HINGES, orderIds, orderSession, roleOf, sessionWhy, zoneOf, zonesFor } from './session';
 import { HARD_CAP_FACTOR, maxSetsFor, volumeTargets, weekVolume } from './volume';
 import type {
-  Adjustments, BlockPhase, EquipmentProfile, Goals, LiftState, Mesocycle, Model, MuscleGroup, Pattern, PlannedExercise, PlannedSession, Scheme, SessionIntent, Track,
+  Adjustments, BlockPhase, EquipmentProfile, Goals, LiftState, Mesocycle, Model, MuscleGroup, Pattern, PlannedExercise, PlannedSession, Scheme, SessionIntent, SplitId, Track,
 } from './types';
 import { balanceVolume } from './volume';
 import { repairPlan, sessionLengthAdvice, type SessionLengthAdvice } from './quality';
@@ -59,6 +59,27 @@ export const TEMPLATES: Record<number, string[][]> = {
     ['squat', 'hip_thrust', 'leg_ext', 'leg_curl', 'calf_raise'],
   ],
 };
+
+/**
+ * Splits the user can pick instead of the standard template for their number of days (`Profile.split`).
+ * `pplu`: Push / Legs / Pull / Upper, for people who want more pushing work. Push gets a full day, then a
+ * second go on the upper day (push first, one row). Legs are trained once a week.
+ */
+export const SPLITS: Record<SplitId, { days: number; template: string[][] }> = {
+  pplu: {
+    days: 4,
+    template: [
+      ['bench', 'ohp', 'incline_db', 'lateral_raise', 'pushdown'],
+      ['squat', 'rdl', 'leg_ext', 'leg_curl', 'calf_raise'],
+      ['pulldown', 'row', 'db_rear_delt_fly', 'curl'],
+      ['bench', 'incline_db', 'cable_row', 'cable_fly', 'lateral_raise', 'pushdown'],
+    ],
+  },
+};
+/** The split in use: a chosen one only counts at its own number of days (absent or unknown = standard). */
+export function activeSplit(daysPerWeek: number, split?: SplitId): SplitId | undefined {
+  return split && Object.hasOwn(SPLITS, split) && SPLITS[split].days === daysPerWeek ? split : undefined;
+}
 
 /** Exercises per session, hard bounds (R2.1). */
 export const MAX_PER_DAY = 8;
@@ -137,8 +158,10 @@ export function planDays(
   daysPerWeek: number, adj: Adjustments, eq: EquipmentProfile = DEFAULT_EQUIPMENT, prefer: string[] = [],
   /** Muscles that must be trained twice a week (R1.1); also turns on the pattern coverage repair (R2.3). */
   repair?: MuscleGroup[],
+  split?: SplitId,
 ): DayPlan {
-  const base = TEMPLATES[Math.min(6, Math.max(2, Math.round(daysPerWeek)))];
+  const chosen = activeSplit(daysPerWeek, split);
+  const base = chosen ? SPLITS[chosen].template : TEMPLATES[Math.min(6, Math.max(2, Math.round(daysPerWeek)))];
   const substitutions: Record<string, string> = {};
   const usual: Record<string, string> = {};
   const dropped = new Set<string>();
@@ -266,8 +289,8 @@ export function varyDays(days: string[][], eq: EquipmentProfile): void {
 }
 const KNEE: Pattern[] = ['squat', 'lunge'];
 
-export function buildDays(daysPerWeek: number, adj: Adjustments, eq: EquipmentProfile = DEFAULT_EQUIPMENT): string[][] {
-  return planDays(daysPerWeek, adj, eq).days;
+export function buildDays(daysPerWeek: number, adj: Adjustments, eq: EquipmentProfile = DEFAULT_EQUIPMENT, split?: SplitId): string[][] {
+  return planDays(daysPerWeek, adj, eq, [], undefined, split).days;
 }
 
 const BLOCK_WEEKS: Record<BlockPhase, number> = { accumulation: 5, intensification: 4, realisation: 3 };
@@ -284,6 +307,8 @@ export interface GenerateInput {
   index: number;
   goals: Goals;
   daysPerWeek: number;
+  /** A split picked by the user; only used at its own number of days (see SPLITS). Absent = the standard one. */
+  split?: SplitId;
   /** Track per main lift; missing = profile default. */
   liftTracks: Record<string, Track>;
   defaultTrack: Track;
@@ -358,7 +383,7 @@ function buildMesocycle(input: GenerateInput): Mesocycle {
   const priorities = input.priorities ?? [];
   // Frequency floor (R1.1) for every muscle with a weekly target; calves only when a priority.
   const repair = ALL_GROUPS.filter((g) => (priorities.includes(g) && !input.frequencyOnlyForGoals) || (goals.hyp >= 0.3 && g !== 'calves'));
-  const plan = planDays(input.daysPerWeek, input.adjustments, eq, prefer, repair);
+  const plan = planDays(input.daysPerWeek, input.adjustments, eq, prefer, repair, input.split);
   const { substitutions, dropped, usual } = plan;
   // Order is computed, never inherited from the template (R3.1).
   const days = plan.days.map((d) => orderIds(d, { priorities }));

@@ -340,7 +340,7 @@ export async function draftReview(db: LiftCycleDB, opts: { goals?: Goals; now: s
   const novice = mainTracks.filter((t) => t === 'main').length < 3 && initialTrack(profile.experienceMonths) === 'novice';
   const weaknesses = detectWeaknesses({ meso: prev, logs, liftStates: lifts, goals, novice });
   const { meso: next, changes } = planNextCycle({
-    prev, goals, daysPerWeek: profile.daysPerWeek, defaultTrack: initialTrack(profile.experienceMonths),
+    prev, goals, daysPerWeek: profile.daysPerWeek, split: profile.split, defaultTrack: initialTrack(profile.experienceMonths),
     liftStates: lifts, weaknesses: weaknesses.filter((w) => !opts.skip?.includes(w.evidence)), id: opts.nextId, now: opts.now,
     equipment: getEquipment(profile),
     priorities: profile.priorities ?? [],
@@ -678,11 +678,13 @@ async function recomputeLifts(db: LiftCycleDB, now: string) {
   await db.lifts.bulkPut(replayed);
 }
 
-export async function updateProfile(db: LiftCycleDB, patch: Partial<Pick<StoredProfile, 'goals' | 'daysPerWeek' | 'bodyweight' | 'priorities' | 'rankGroup'>>, now: string): Promise<StoredProfile | null> {
+export async function updateProfile(db: LiftCycleDB, patch: Partial<Pick<StoredProfile, 'goals' | 'daysPerWeek' | 'bodyweight' | 'priorities' | 'rankGroup' | 'split'>>, now: string): Promise<StoredProfile | null> {
   const p = await getProfile(db);
   if (!p) return null;
   const next = { ...p, ...patch, goals: patch.goals ? normaliseGoals(patch.goals) : p.goals, updatedAt: now };
+  if (!next.split) delete next.split; // the standard split is stored as no choice
   await db.kv.put({ key: 'profile', value: next });
+  // A new split starts with the next cycle, so it does not ask for a rebuild (Rebuild plan still uses it).
   if (patch.goals || patch.daysPerWeek !== undefined || patch.priorities) await markPlanStale(db);
   return next;
 }
@@ -857,7 +859,7 @@ export async function planInput(db: LiftCycleDB, meso: Mesocycle, profile: Store
   const lifts = await db.lifts.toArray();
   const priorities = profile.priorities?.length ? profile.priorities : await detectedPriorities(db);
   return {
-    id, index: meso.index, goals: normaliseGoals(profile.goals), daysPerWeek: profile.daysPerWeek,
+    id, index: meso.index, goals: normaliseGoals(profile.goals), daysPerWeek: profile.daysPerWeek, split: profile.split,
     liftTracks: tracksOf(lifts), defaultTrack: initialTrack(profile.experienceMonths), adjustments: meso.adjustments,
     blockPhase: meso.blockPhase, liftStates: lifts, now, equipment: getEquipment(profile), priorities,
     sessionMinutes: (await getSettings(db)).sessionMinutes,
