@@ -2,6 +2,8 @@ import { LucideProvider } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { initAccount, useAccount } from './account/client';
 import { syncController, useSyncUi } from './sync/controller';
+import { RestoreGate } from './ui/account/RestoreGate';
+import { restoreView } from './ui/account/restore';
 import { SyncSheets } from './ui/account/SyncSheets';
 import { getProfile, getRunDraft, getSettings } from './data/app';
 import type { RunDraft } from './data/app';
@@ -63,10 +65,16 @@ export function App() {
   const [key, setKey] = useState(0);
   const [runLive, setRunLive] = useState(false);
   const [onboarded, setOnboarded] = useState(0);
+  /** The sync data version the screens last read. */
+  const [readVersion, setReadVersion] = useState(0);
+  /** Why a signed-in phone without a plan went on to set-up. Kept once set, so a later sync never interrupts set-up. */
+  const [setUp, setSetUp] = useState<'empty' | 'chosen' | null>(null);
 
   const refresh = useCallback(async () => {
     if (!booted) { await customReady; booted = true; } // custom exercises resolve before the first screen
+    const version = syncController.getState().dataVersion;
     const [profile, s, d, run] = await Promise.all([getProfile(db), getSettings(db), getMeta<Draft>(db, DRAFT_KEY), getRunDraft(db)]);
+    setReadVersion(version);
     setSettings(s);
     applyTheme(s.theme);
     setDraft(d ? normaliseDraft(d) : null);
@@ -87,6 +95,9 @@ export function App() {
     return () => syncController.stop();
   }, [acct.status]);
   const syncUi = useSyncUi();
+  const signedIn = acct.status === 'signed-in';
+  const restore = view.kind === 'onboarding' && signedIn && !setUp ? restoreView(syncUi, syncUi.dataVersion !== readVersion) : null;
+  useEffect(() => { if (!signedIn) setSetUp(null); else if (restore === 'empty') setSetUp('empty'); }, [signedIn, restore]);
   // Reload screens after sync changed data, but not while someone is typing in a field (a reload would clear it):
   // then it waits until the field loses focus.
   useEffect(() => {
@@ -116,7 +127,8 @@ export function App() {
 
   let body;
   if (view.kind === 'loading') body = <main className="app" aria-busy="true" />;
-  else if (view.kind === 'onboarding') body = <Onboarding onDone={() => { setOnboarded((n) => n + 1); goTab('today'); refresh(); }} />;
+  else if (restore && restore !== 'empty') body = <RestoreGate view={restore} email={acct.email} onSetUp={() => setSetUp('chosen')} />;
+  else if (view.kind === 'onboarding') body = <Onboarding accountEmpty={setUp === 'empty'} onDone={() => { setOnboarded((n) => n + 1); goTab('today'); refresh(); }} />;
   else if (view.kind === 'session') {
     body = (
       <Session

@@ -221,7 +221,8 @@ export function createSyncController(deps: ControllerDeps) {
       const preview = await r.previewFirstSync();
       if (r !== rt) return;
       if (preview.blocked) { set({ previewing: false, status: 'paused-update' }); blocked = false; return; }
-      if (preview.mode === 'nothing') {
+      // An empty phone has nothing to combine or lose, so its account comes down without asking.
+      if (preview.mode === 'nothing' || preview.mode === 'download') {
         set({ previewing: false });
         await finishFirstSync(preview);
         return;
@@ -244,7 +245,7 @@ export function createSyncController(deps: ControllerDeps) {
       set({ preview: null, firstSyncOpen: false });
       await handle(rep, 'manual');
       if ((rep.status === 'synced' || rep.status === 'pending') && !ui.problem) {
-        set({ dataVersion: ui.dataVersion + 1, firstSyncDone: { mode: preview.mode, toCloud: preview.toCloud.added + preview.toCloud.updated, toDevice: preview.toDevice.added + preview.toDevice.updated } });
+        set({ dataVersion: ui.dataVersion + 1, firstSyncDone: preview.mode === 'nothing' ? null : { mode: preview.mode, toCloud: preview.toCloud.added + preview.toCloud.updated, toDevice: preview.toDevice.added + preview.toDevice.updated } });
       }
     } catch {
       if (r === rt) fail('error');
