@@ -50,6 +50,8 @@ for (const theme of ['light', 'dark'] as const) {
     // Search and filter, with 44 px targets.
     await dlg.getByLabel('Search').fill('smith');
     await expect(dlg.getByRole('list', { name: 'All exercises' }).getByRole('listitem').first()).toContainText('Smith');
+    // Measure once the sheet has stopped sliding: mid-slide, a 44 px box can read 43.9999.
+    await dlg.evaluate((el) => Promise.all(el.getAnimations().map((an) => an.finished)));
     const use = dlg.getByRole('button', { name: /^Use Smith/ }).first();
     expect((await use.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     expect((await dlg.getByLabel('Muscle').boundingBox())!.height).toBeGreaterThanOrEqual(44);
