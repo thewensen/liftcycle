@@ -262,6 +262,15 @@ for (const theme of ['light', 'dark'] as const) {
     await page.goto('./#/progress');
     await expect(page.getByRole('heading', { name: 'Progress' })).toBeVisible();
     await expect(btn(page, 'Strength')).toHaveAttribute('aria-pressed', 'true');
+    // Ranks: ask once for the comparison group and bodyweight, then rank each lift.
+    await btn(page, 'Show my ranks').click();
+    await btn(page.getByRole('dialog'), 'Men').click();
+    await btn(page.getByRole('dialog'), 'Save').click();
+    await expect(page.getByText(/^Compared with men at \d+ kg/)).toBeVisible();
+    await page.getByTestId('ranks').getByRole('button', { name: /^Bench press/ }).click();
+    await expect(page.getByRole('dialog', { name: 'Bench press' })).toContainText('who compete in powerlifting');
+    await shot(page, '35b-rank-detail', theme, false);
+    await btn(page.getByRole('dialog'), 'Close').click();
     await shot(page, '35-progress', theme);
     await btn(page, 'Cardio').click();
     await expect(page.getByRole('heading', { name: 'No cardio logged yet' })).toBeVisible(); // no cardio imported yet at this point

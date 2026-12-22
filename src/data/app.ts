@@ -5,10 +5,11 @@ import {
   auditSwap, SAFETY_RULES, explainPlan, profileOf, missingFor, suggestedPriorities, weekVolume, weekVolumeChange, normaliseEquipment, normaliseGoals, planNextCycle, nextStep, prescribe, reorderSession, substitute, swapPlanned, updateLiftState, reentryFactor,
   advanceRun, planLink, suggestLink, normaliseRunPlan, repeatWeekRef, structureError,
   applyExerciseOverride, buildC25kCycle, c25kView, CARDIO_MODALITIES, continuousStructure, LEGACY_C25K_CYCLE_ID, linkToCycle,
+  RANKED_LIFTS, RANKS, rankSummary,
 } from '../engine';
 import type { Periodisation,
   ExerciseOverride, AdhocInfo, CustomTemplate, CycleChange, Equipment, GenerateInput, PlanExplanation, EquipmentProfile, Goals, LiftState, MuscleGroup, NextStep, LoggedSession, LoggedSet, Mesocycle, PlannedExercise, PlannedSession, Prescription,
-  BackfillMatch, VolumeChange, CardioCycle, CardioModality, CardioSessionType, Segment, RunClock, RunLog, RunPlan, RunProgramRef, RunStructure, Track, Weakness,
+  BackfillMatch, VolumeChange, CardioCycle, CardioModality, CardioSessionType, Segment, RunClock, RunLog, RunPlan, RunProgramRef, RunStructure, Track, Weakness, Rank, RankBests, RankedLift, RankSummary,
 } from '../engine';
 import { getEquipment, mergeSnapshots, replayLiftStates } from './backup';
 import type { MergeSummary, Review, StoredProfile } from './backup';
@@ -580,6 +581,38 @@ export function findPRs(previous: LoggedSession[], sets: LoggedSet[]): PR[] {
   return out;
 }
 
+/** Best results for the ranked lifts: the same best estimated max as `bestE1rm`, and most reps in a set of unloaded pull-ups. */
+export function rankBests(logs: LoggedSession[]): RankBests {
+  const out: RankBests = {};
+  for (const id of RANKED_LIFTS) {
+    const sets = logs.flatMap((l) => l.sets).filter((s) => s.exerciseId === id && !s.warmup);
+    const best = id === 'pull_up' ? Math.max(0, ...sets.map((s) => s.reps)) : bestE1rm(sets);
+    if (best) out[id] = best;
+  }
+  return out;
+}
+
+/** Strength ranks from the logs, or null until the user has given a bodyweight and a group to compare with. */
+export function liftRanks(logs: LoggedSession[], profile: Pick<StoredProfile, 'bodyweight' | 'rankGroup'> | null): RankSummary | null {
+  if (!profile?.bodyweight || (profile.rankGroup !== 'men' && profile.rankGroup !== 'women')) return null;
+  return rankSummary(rankBests(logs), profile.rankGroup, profile.bodyweight);
+}
+
+export interface RankUp { lift: RankedLift | 'overall'; rank: Rank }
+
+/** Ranks reached by the most recently saved log. A lift's first rank is a starting point, not a rank up. */
+export function latestRankUps(logs: LoggedSession[], profile: Pick<StoredProfile, 'bodyweight' | 'rankGroup'> | null): RankUp[] {
+  const last = logs.reduce<LoggedSession | undefined>((a, l) => (!a || l.updatedAt > a.updatedAt ? l : a), undefined);
+  const now = liftRanks(logs, profile);
+  const before = liftRanks(logs.filter((l) => l !== last), profile);
+  if (!now || !before) return [];
+  const up = (a: Rank | undefined, b: Rank | undefined) => !!a && !!b && RANKS.indexOf(b) > RANKS.indexOf(a);
+  const out: RankUp[] = now.lifts.filter((l) => up(before.lifts.find((b) => b.lift === l.lift)?.rank, l.rank)).map(({ lift, rank }) => ({ lift, rank }));
+  // A new lift can lift the average by itself, so the overall rank only counts as earned on the same lifts.
+  if (now.overall && now.lifts.length === before.lifts.length && up(before.overall?.rank, now.overall.rank)) out.unshift({ lift: 'overall', rank: now.overall.rank });
+  return out;
+}
+
 /** Ids of the logs that set a new best when they were done: `findPRs` for every log, in one pass. */
 export function logsWithBests(logs: LoggedSession[]): Set<string> {
   const best = new Map<string, { e1rm: number | null; load: number }>();
@@ -645,7 +678,7 @@ async function recomputeLifts(db: LiftCycleDB, now: string) {
   await db.lifts.bulkPut(replayed);
 }
 
-export async function updateProfile(db: LiftCycleDB, patch: Partial<Pick<StoredProfile, 'goals' | 'daysPerWeek' | 'bodyweight' | 'priorities' | 'split'>>, now: string): Promise<StoredProfile | null> {
+export async function updateProfile(db: LiftCycleDB, patch: Partial<Pick<StoredProfile, 'goals' | 'daysPerWeek' | 'bodyweight' | 'priorities' | 'rankGroup' | 'split'>>, now: string): Promise<StoredProfile | null> {
   const p = await getProfile(db);
   if (!p) return null;
   const next = { ...p, ...patch, goals: patch.goals ? normaliseGoals(patch.goals) : p.goals, updatedAt: now };

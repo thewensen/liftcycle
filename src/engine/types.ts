@@ -84,6 +84,9 @@ export interface Exercise {
   movement?: string;
 }
 
+/** Which competition results strength ranks compare with (meets are split into men and women). */
+export type LiftGroup = 'men' | 'women';
+
 /** Splits a user can pick (templates in `SPLITS`). */
 export type SplitId = 'pplu';
 
@@ -94,6 +97,8 @@ export interface Profile {
   /** Lifting split the user picked; absent = the app's standard one for `daysPerWeek`. */
   split?: SplitId;
   bodyweight?: number;
+  /** Asked only for strength ranks. Absent = not chosen, so no ranks are shown. Never used for programming. */
+  rankGroup?: LiftGroup;
   /** Legacy: health-check answers were removed. Old profiles and backups may still carry it; it is ignored. */
   healthFlag?: boolean;
   createdAt: string; // ISO date

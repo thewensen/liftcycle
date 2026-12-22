@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { CheckCircle2, Trophy } from 'lucide-react';
 import { getExercise } from '../../engine';
 import type { MuscleGroup, NextStep } from '../../engine';
-import { COUNTS_EDIT_MS, getActiveMeso, getLogs, nextPlannedSession, setAdhocCounts, weekSetsNow } from '../../data/app';
+import { COUNTS_EDIT_MS, getActiveMeso, getAllLogs, getProfile, latestRankUps, getLogs, nextPlannedSession, setAdhocCounts, weekSetsNow } from '../../data/app';
 import { nextStepCopy } from '../copy';
-import type { PR } from '../../data/app';
+import type { PR, RankUp } from '../../data/app';
 import { db } from '../../data/instance';
 import { Badge, Button, CadenceRing, Card, cycleRing, Segmented } from '../components';
 import { MUSCLE_LABEL } from '../copy';
+import { RANK_LABEL, RANKED_LIFT_LABEL, RankShield } from '../Ranks';
 import { sessionName } from '../dayName';
 import { localDay } from '../util';
 import { useStoredInAccount } from '../account/storedIn';
@@ -88,6 +89,26 @@ function CycleDone() {
   );
 }
 
+/** Ranks this session reached. Nothing when there are none, or when ranks are not set up. */
+function RankUps() {
+  const [ups, setUps] = useState<RankUp[]>([]);
+  useEffect(() => {
+    Promise.all([getAllLogs(db), getProfile(db)]).then(([logs, profile]) => setUps(latestRankUps(logs, profile))).catch(() => undefined);
+  }, []);
+  if (!ups.length) return null;
+  return (
+    <section className="stack mt16" data-testid="rank-ups">
+      <h3>Rank up</h3>
+      {ups.map((r) => (
+        <Card key={r.lift} className="row">
+          <RankShield rank={r.rank} size={44} />
+          <p className="grow"><b>{r.lift === 'overall' ? `You are now ${RANK_LABEL[r.rank]} overall` : `${RANKED_LIFT_LABEL[r.lift]} is now ${RANK_LABEL[r.rank]}`}</b></p>
+        </Card>
+      ))}
+    </section>
+  );
+}
+
 /** Session summary (spec 3.3): duration, sets, PR cards, next time's weights first, then time, sets and one line for what was missed. */
 export function Summary({ data, onDone }: { data: SummaryData; onDone: () => void }) {
   const u = useUnits();
@@ -99,6 +120,7 @@ export function Summary({ data, onDone }: { data: SummaryData; onDone: () => voi
       <h1>{data.adhoc ? 'Quick workout done' : 'Session done'}</h1>
       {!data.adhoc && <CycleDone />}
       {data.adhoc && <QuickDone adhoc={data.adhoc} />}
+      <RankUps />
       {data.prs.length > 0 && (
         <section className="stack mt16">
           <h3>New bests</h3>
