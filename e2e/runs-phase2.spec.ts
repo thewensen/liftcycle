@@ -47,6 +47,7 @@ for (const theme of ['light', 'dark'] as const) {
 
     // Plan settings: the one cardio schedule card, then edit it. The sheet has no lifting days.
     await page.getByRole('link', { name: 'Plan', exact: true }).click();
+    await btn(page, 'Cardio').click();
     await page.getByRole('link', { name: 'Plan settings' }).click();
     const card = page.getByTestId('run-schedule');
     await expect(card).toContainText('3 runs a week');

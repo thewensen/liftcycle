@@ -580,6 +580,27 @@ export function findPRs(previous: LoggedSession[], sets: LoggedSet[]): PR[] {
   return out;
 }
 
+/** Ids of the logs that set a new best when they were done: `findPRs` for every log, in one pass. */
+export function logsWithBests(logs: LoggedSession[]): Set<string> {
+  const best = new Map<string, { e1rm: number | null; load: number }>();
+  const out = new Set<string>();
+  for (const l of [...logs].sort((a, b) => (a.date < b.date ? -1 : 1))) {
+    const work = l.sets.filter((s) => !s.warmup);
+    for (const id of new Set(work.map((s) => s.exerciseId))) {
+      const now = work.filter((s) => s.exerciseId === id);
+      const e1rm = bestE1rm(now);
+      const prev = best.get(id);
+      const planned = Math.max(...now.filter((s) => !s.override).map((s) => s.load), 0);
+      if (prev && ((prev.e1rm !== null && e1rm !== null && e1rm > prev.e1rm + 1e-6) || planned > prev.load)) out.add(l.id);
+      best.set(id, {
+        e1rm: prev?.e1rm != null ? Math.max(prev.e1rm, e1rm ?? 0) : e1rm,
+        load: Math.max(prev?.load ?? 0, ...now.map((s) => s.load)),
+      });
+    }
+  }
+  return out;
+}
+
 /**
  * Hard sets per muscle per week over logs dated in [from, to): primary movers count 1, secondary
  * 0.5; sets with more than 4 reps left and warm-ups do not count.

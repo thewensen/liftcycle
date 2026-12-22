@@ -1,5 +1,6 @@
 // Progress analytics derived from logs (pure; no schema). Warm-up sets never count.
-import type { LoggedSession } from './types';
+import { isMainLift } from './exercises';
+import type { LoggedSession, LoggedSet } from './types';
 
 export interface RepPr {
   load: number;
@@ -49,4 +50,11 @@ export function liftWeeklyVolume(logs: readonly LoggedSession[], exerciseId: str
     }
   }
   return [...weeks.values()].sort((a, b) => a.week.localeCompare(b.week));
+}
+
+/** The set a session is remembered by: its heaviest working set on a main lift, else its heaviest set (most reps on a tie). */
+export function topSet(log: Pick<LoggedSession, 'sets'>): LoggedSet | null {
+  const work = log.sets.filter((s) => !s.warmup && s.reps > 0);
+  const main = work.filter((s) => isMainLift(s.exerciseId));
+  return (main.length ? main : work).reduce<LoggedSet | null>((a, s) => (!a || s.load > a.load || (s.load === a.load && s.reps > a.reps) ? s : a), null);
 }

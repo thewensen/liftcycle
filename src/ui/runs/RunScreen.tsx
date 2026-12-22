@@ -9,10 +9,10 @@ import { db } from '../../data/instance';
 import { Badge, Button, CadenceRing, Card, Chip, Notice, Sheet, useToast } from '../components';
 import type { RingState } from '../components';
 import { fmtClock } from '../util';
-import { countdownCue, finishCue, phaseCue, unlockAudio } from './cues';
+import { countdownCue, finishCue, phaseCue, unlockAudio, canVibrate } from './cues';
 import { DistanceNotes, IntervalEditor, minsText, parseKm, ProgramPicker, programLabel, RpePicker, structureText, toRunLog } from './RunForms';
 import type { RunFormValue } from './RunForms';
-import { recoverName, workName } from './cardioCopy';
+import { draftWords, recoverName, workName } from './cardioCopy';
 import { draftTitle } from './Runs';
 
 export const PHASE_NAME: Record<RunPhaseKind, string> = { warmup: 'Warm-up', run: 'Run', walk: 'Walk', cooldown: 'Cool-down' };
@@ -36,7 +36,7 @@ function RunHelp({ onClose }: { onClose: () => void }) {
     <Sheet title="About the run timer" onClose={onClose} cancelLabel="Close">
       <div className="stack">
         <p className="muted">The timer works from the clock, not by counting ticks, so the time stays right if the screen locks or you switch apps. Pause stops it. Your run is saved as you go, so closing the app or refreshing doesn't lose it.</p>
-        <p className="muted">At each change you get a beep and a vibration (turn either off below the controls), and a 3-2-1 countdown before it.</p>
+        <p className="muted">At each change you get a beep{canVibrate ? ' and a vibration (turn either off below the controls)' : ' (turn it off below the controls)'}, and a 3-2-1 countdown before it.</p>
         <Notice tone="warn" title="On iPhone, keep the screen on">
           Web apps can't always play sounds or vibrate while the screen is locked or the app is in the background, and iPhones don't vibrate for web apps at all. The app asks to keep the screen on during a run; keep the volume up. The times on screen are always right.
         </Notice>
@@ -182,7 +182,7 @@ export function RunScreen({ draft: initial, settings, onLeave, onSaved, onDiscar
       <main className="app run-screen with-footer">
         {header}
         <h1>{complete ? `${noun === 'run' ? 'Run' : 'Session'} done. Nice work.` : `${noun === 'run' ? 'Run' : 'Session'} stopped`}</h1>
-        <p className="muted">{title} · {structureText(draft.structure)}</p>
+        <p className="muted">{title} · {structureText(draft.structure, draftWords(draft))}</p>
         <div className="row mt12" style={{ gap: 12 }}>
           <Card className="grow"><p className="eyebrow">Time</p><p className="display num" data-testid="run-duration">{fmtClock(Math.floor(elapsed))}</p></Card>
           <Card className="grow"><p className="eyebrow">{general ? NAME.run : 'Running'}</p><p className="display num">{fmtClock(Math.floor(phases.filter((p, i) => p.kind === 'run' && (i < st.index || st.done)).reduce((a, p) => a + p.secs, 0) + (st.phase?.kind === 'run' ? st.phase.secs - st.left : 0)))}</p></Card>
@@ -196,12 +196,12 @@ export function RunScreen({ draft: initial, settings, onLeave, onSaved, onDiscar
           {pain && <p className="muted small">The next sessions stay easier until one is pain-free. Rest, and stop if it comes back.</p>}
         </Card>
         {error && <p className="field-error" role="alert">{error}</p>}
-        <Button variant="ghost" block className="mt12" onClick={() => setSheet('discard')}>Discard this run</Button>
+        <Button variant="ghost" block className="mt12" onClick={() => setSheet('discard')}>Discard this {noun}</Button>
         <div className="footer"><div className="inner">
           <Button variant="primary" size="lg" block loading={saving} icon={<Check aria-hidden />} onClick={save}>{noun === 'run' ? 'Save run' : 'Save session'}</Button>
         </div></div>
         {sheet === 'discard' && (
-          <Sheet title="Discard this run?" onClose={() => setSheet(null)} actions={<Button variant="danger" block onClick={discard}>Discard</Button>}>
+          <Sheet title={`Discard this ${noun}?`} onClose={() => setSheet(null)} actions={<Button variant="danger" block onClick={discard}>Discard</Button>}>
             <p className="muted">It won't be saved to your history.</p>
           </Sheet>
         )}
@@ -248,13 +248,13 @@ export function RunScreen({ draft: initial, settings, onLeave, onSaved, onDiscar
       </div>
       <div className="row mt12 run-cues" role="group" aria-label="Cues">
         <Chip pressed={cues.beep} onClick={() => toggleCue('beep')}>Beep</Chip>
-        <Chip pressed={cues.vibrate} onClick={() => toggleCue('vibrate')}>Vibrate</Chip>
+        {canVibrate && <Chip pressed={cues.vibrate} onClick={() => toggleCue('vibrate')}>Vibrate</Chip>}
         {paused && <Badge tone="warn">Paused</Badge>}
       </div>
 
       {!draft.clock && (
         <div className="row between mt12" style={{ alignItems: 'flex-start' }}>
-          <p className="muted small grow num" style={{ paddingTop: 12 }}>{structureText(draft.structure)}</p>
+          <p className="muted small grow num" style={{ paddingTop: 12 }}>{structureText(draft.structure, draftWords(draft))}</p>
           {!general && <button type="button" className="link" onClick={() => { setEditing(draft); setSheet('change'); }}>Change</button>}
         </div>
       )}
@@ -278,15 +278,15 @@ export function RunScreen({ draft: initial, settings, onLeave, onSaved, onDiscar
       {!draft.clock && <Button variant="ghost" block className="mt12" onClick={discard}>Cancel</Button>}
 
       {sheet === 'stop' && (
-        <Sheet title="Stop this run?" onClose={() => setSheet(null)} actions={<>
+        <Sheet title={`Stop this ${noun}?`} onClose={() => setSheet(null)} actions={<>
           <Button variant="primary" block onClick={stopNow}>Stop and log it</Button>
-          <Button variant="danger-soft" block onClick={() => setSheet('discard')}>Discard run</Button>
+          <Button variant="danger-soft" block onClick={() => setSheet('discard')}>Discard {noun}</Button>
         </>} cancelLabel="Keep going">
           <p className="muted num">You're {fmtClock(Math.floor(st.elapsed))} in. You can log what you've done so far.</p>
         </Sheet>
       )}
       {sheet === 'discard' && (
-        <Sheet title="Discard this run?" onClose={() => setSheet(null)} actions={<Button variant="danger" block onClick={discard}>Discard</Button>}>
+        <Sheet title={`Discard this ${noun}?`} onClose={() => setSheet(null)} actions={<Button variant="danger" block onClick={discard}>Discard</Button>}>
           <p className="muted">It won't be saved to your history.</p>
         </Sheet>
       )}

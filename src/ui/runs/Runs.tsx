@@ -9,7 +9,7 @@ import { Badge, Button, CadenceRing, Card, Notice, Skeleton } from '../component
 import type { RingState } from '../components';
 import { PLAN_SETTINGS_HASH } from '../routes';
 import { fmtClock, fmtDay, uid } from '../util';
-import { isC25k, programName, recoverName, rxLabel, segmentsText, sessionTitle, targetText, workName } from './cardioCopy';
+import { draftWords, isC25k, programName, recoverName, rxLabel, segmentsText, sessionTitle, targetText, workName } from './cardioCopy';
 import { useCardioLog } from './CardioLog';
 import { minsText, programLabel, structureText, unverifiedNote } from './RunForms';
 import { LinkSuggestion } from './RunLink';
@@ -192,12 +192,12 @@ export function CardioSection({ w, reloadWeek, onOpen }: { w: CardioWeek | null;
   return (
     <section id="cardio" aria-label="Cardio" data-testid="cardio-section" className="scroll-anchor">
       <p className="eyebrow group-title">{programName(w.now.cycle)}</p>
-      <h2 className="section-title"><Footprints size={22} className="trk cardio" aria-hidden />Cardio</h2>
+      <h2 className="sr-only">Cardio</h2>
       {draft ? (
         <Card hero className="mt12" aria-label="Run in progress">
           <p className="eyebrow">{draft.clock ? 'Session in progress' : 'Session ready'}</p>
           <h2 className="num" style={{ margin: '4px 0 4px' }}>{draft.planned ? programLabel(draft.planned) : draftTitle(draft)}</h2>
-          <p className="muted">{structureText(draft.structure)}</p>
+          <p className="muted">{structureText(draft.structure, draftWords(draft))}</p>
           <Button variant="primary" size="lg" block className="mt16" icon={<Play aria-hidden />} onClick={() => onOpen(draft)}>Resume</Button>
         </Card>
       ) : (

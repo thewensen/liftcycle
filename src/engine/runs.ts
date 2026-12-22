@@ -205,11 +205,11 @@ export function phaseAt(phases: RunPhase[], elapsedSecs: number): PhaseState {
 /** Whole seconds to show for a countdown (5.2 s left shows 6, 0.1 s shows 1). */
 export const ceilSecs = (left: number) => Math.max(0, Math.ceil(left - 1e-9));
 
-/** Short human description, e.g. "4 × (5' run + 2' walk)" or "20' run". */
-export function describeBlocks(s: RunStructure): string {
+/** Short human description, e.g. "4 × (5' run + 2' walk)" or "20' run". `words` names the work and the recovery ("30' ride"). */
+export function describeBlocks(s: RunStructure, words = { run: 'run', walk: 'walk' }): string {
   const m = (secs: number) => (secs % 60 === 0 ? `${secs / 60}'` : secs < 60 ? `${secs}"` : `${Math.floor(secs / 60)}'${String(secs % 60).padStart(2, '0')}"`);
   return s.blocks.map((b) => {
-    const inner = b.walk > 0 ? `${m(b.run)} run + ${m(b.walk)} walk` : `${m(b.run)} run`;
+    const inner = b.walk > 0 ? `${m(b.run)} ${words.run} + ${m(b.walk)} ${words.walk}` : `${m(b.run)} ${words.run}`;
     return b.reps > 1 ? `${b.reps} × (${inner})` : inner;
   }).join(', ');
 }

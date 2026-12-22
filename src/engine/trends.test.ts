@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { repPrs, liftWeeklyVolume } from './trends';
+import { repPrs, liftWeeklyVolume, topSet } from './trends';
 import type { LoggedSession } from './types';
 
 const log = (date: string, sets: LoggedSession['sets']): LoggedSession =>
@@ -26,5 +26,13 @@ describe('trends', () => {
       { week: '2026-11-30', sets: 3, tonnage: 500 + 600 + 720 },
       { week: '2026-12-07', sets: 1, tonnage: 600 },
     ]);
+  });
+  it('topSet prefers the heaviest main-lift set, then reps, and skips warm-ups', () => {
+    expect(topSet(log('d', [
+      { exerciseId: 'leg_press', load: 200, reps: 10 }, { exerciseId: 'squat', load: 140, reps: 1, warmup: true },
+      { exerciseId: 'squat', load: 100, reps: 5 }, { exerciseId: 'squat', load: 100, reps: 6 },
+    ]))).toMatchObject({ exerciseId: 'squat', load: 100, reps: 6 });
+    expect(topSet(log('d', [{ exerciseId: 'leg_press', load: 80, reps: 10 }]))).toMatchObject({ exerciseId: 'leg_press' });
+    expect(topSet(log('d', []))).toBeNull();
   });
 });

@@ -16,8 +16,8 @@ export const fmtMins = (secs: number) => {
 export const minsText = (secs: number) => `${fmtMins(Math.round(secs))} min`;
 
 /** Short summary of a structure: "5' walk · 4 × (5' run + 2' walk) · 5' walk". */
-export function structureText(s: RunStructure) {
-  const parts = [s.warmup ? `${fmtMins(s.warmup)}' warm-up` : '', describeBlocks(s), s.cooldown ? `${fmtMins(s.cooldown)}' cool-down` : ''];
+export function structureText(s: RunStructure, words?: { run: string; walk: string }) {
+  const parts = [s.warmup ? `${fmtMins(s.warmup)}' warm-up` : '', describeBlocks(s, words), s.cooldown ? `${fmtMins(s.cooldown)}' cool-down` : ''];
   return parts.filter(Boolean).join(' · ');
 }
 

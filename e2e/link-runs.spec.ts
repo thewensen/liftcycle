@@ -49,6 +49,7 @@ for (const theme of ['light', 'dark'] as const) {
 
     // Today's run was logged and counted as week 1 run 1.
     await page.getByRole('link', { name: 'Plan', exact: true }).click();
+    await btn(page, 'Cardio').click();
     await btn(page, 'Log a cardio session').click();
     await btn(page.getByRole('dialog'), 'Save session').click();
     await expect(page.getByRole('region', { name: 'Next run' })).toContainText('Week 1 · Run 2');
@@ -84,6 +85,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.keyboard.press('Escape');
 
     await page.getByRole('link', { name: 'Plan', exact: true }).click();
+    await btn(page, 'Cardio').click();
     await btn(sug, 'Link it').click();
     await expect(page.getByText(/^Linked to Week 1 · Run 1/)).toBeVisible();
     await expect(page.getByRole('region', { name: 'Next run' })).toContainText('Week 1 · Run 3');

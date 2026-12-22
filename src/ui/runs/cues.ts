@@ -28,6 +28,9 @@ function tone(freq: number, secs: number, at = 0, gain = 0.25) {
   } catch { /* audio unavailable */ }
 }
 
+/** iPhones have no vibration API for web apps, so the vibrate controls are hidden there. */
+export const canVibrate = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+
 const vibrate = (pattern: number | number[]) => { try { navigator.vibrate?.(pattern); } catch { /* not supported */ } };
 
 export interface CueSettings { beep: boolean; vibrate: boolean }

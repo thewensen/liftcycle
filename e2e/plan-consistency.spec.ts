@@ -9,6 +9,7 @@ test('skipping Week 1 · Run 3 in Plan moves Today, Plan and the calendar togeth
   await page.goto('./');
   await onboard(page);
   await page.getByRole('link', { name: 'Plan', exact: true }).click();
+  await btn(page, 'Cardio').click();
   for (const d of ['2026-12-09', '2026-12-10']) {
     await btn(page, 'Log a cardio session').click();
     const form = page.getByRole('dialog');
@@ -24,12 +25,14 @@ test('skipping Week 1 · Run 3 in Plan moves Today, Plan and the calendar togeth
   await page.getByRole('button', { name: 'Back to Cardio' }).click();
 
   await page.getByRole('link', { name: 'Plan', exact: true }).click();
+  await btn(page, 'Cardio').click();
   await expect(page.getByTestId('next-cardio').or(page.getByRole('region', { name: 'Run in progress' }))).toContainText('Week 1 · Run 3');
   await page.getByRole('link', { name: 'Plan settings' }).click();
   await btn(page, 'Skip this run').click();
   await expect(page.getByText(/Skipped\. Next is/)).toBeVisible();
 
   await page.getByRole('link', { name: 'Plan', exact: true }).click();
+  await btn(page, 'Cardio').click();
   await expect(page.getByTestId('next-cardio')).not.toContainText('Run 3');
   await expect(page.getByTestId('next-cardio')).toContainText('Week 2 · Run 1');
   await page.getByRole('link', { name: 'Today', exact: true }).click();

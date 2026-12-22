@@ -1,16 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { usePlanVersion } from './usePlanVersion';
 import { LineChart as LineIcon, Trash2 } from 'lucide-react';
-import { unplannedMuscles, estimate1RM, getExercise, repPrs, liftWeeklyVolume, isMainLift, isStalled, MAIN_LIFTS } from '../engine';
+import { unplannedMuscles, estimate1RM, getExercise, repPrs, liftWeeklyVolume, topSet, isMainLift, isStalled, MAIN_LIFTS } from '../engine';
 import type { LiftState, LoggedSession, Mesocycle } from '../engine';
-import { bestE1rm, exerciseName, deleteLog, getActiveMeso, getAllLogs, getProfile, restoreLog, setsTarget, weeklySetsByMuscle } from '../data/app';
+import { bestE1rm, logsWithBests, exerciseName, deleteLog, getActiveMeso, getAllLogs, getProfile, restoreLog, setsTarget, weeklySetsByMuscle } from '../data/app';
 import type { StoredProfile } from '../data/backup';
 import { db } from '../data/instance';
 import { LineChart } from './charts/LineChart';
-import { Radar } from './charts/Radar';
 import { BodyHeatmap } from './charts/BodyHeatmap';
-import { VolumeBars, muscleName } from './charts/VolumeBars';
+import { VolumeBars } from './charts/VolumeBars';
 import { Badge, Button, Card, EmptyState, Notice, Segmented, Sheet, Skeleton, useToast } from './components';
+import { sessionName } from './dayName';
 import { fmtShort, useUnits } from './util';
 import { CardioHistory, useCardioLog } from './runs/CardioLog';
 import { RunProgress } from './runs/RunProgress';
@@ -46,6 +46,7 @@ export function Progress({ onGoToday, sub }: { onGoToday: () => void; sub?: stri
   const version = usePlanVersion();
   useEffect(() => { load(); }, [version]);
   const cardioLog = useCardioLog(runs, nextR, load);
+  const bests = useMemo(() => logsWithBests(logs), [logs]);
 
   if (!lifts) return <main className="app"><h1>Progress</h1><Skeleton blocks={[48, 220, 260]} /></main>;
   // A cardio-only user lands on Cardio; everyone else on Strength. Either can be switched.
@@ -63,10 +64,10 @@ export function Progress({ onGoToday, sub }: { onGoToday: () => void; sub?: stri
           <EmptyState icon={<LineIcon aria-hidden />} title="No cardio logged yet" help="Log a run, walk or ride from the Plan tab and it shows up here."
             action={<a className="btn primary" href="#/plan/cardio">Go to cardio</a>} />
         )}
-        <section className="mt24" aria-label="Cardio history">
+        {runs.length > 0 && <section className="mt24" aria-label="Cardio history">
           <h3>History</h3>
           <CardioHistory runs={runs} onOpen={cardioLog.openExisting} />
-        </section>
+        </section>}
         {cardioLog.node}
       </main>
     );
@@ -166,25 +167,12 @@ export function Progress({ onGoToday, sub }: { onGoToday: () => void; sub?: stri
         </>
       ) : <p className="muted mt12">Your estimated max appears once a main lift has a few sessions.</p>}
 
-      <Card className="mt12 stack">
-        <div className="row between"><h3>Weekly sets per muscle</h3></div>
+      <Card className="mt12 stack" data-testid="weekly-sets">
+        <h3>Weekly sets per muscle</h3>
         <Segmented label="Period" value={range} onChange={setRange} options={[{ value: 'week', label: 'Latest week' }, { value: 'avg4', label: 'Last 4 weeks avg' }]} />
+        <BodyHeatmap data={vol} target={target} unplanned={unplanned} />
         <VolumeBars data={vol} target={target} unplanned={unplanned} />
         <p className="muted small">Outlined band: {target[0]}–{target[1]} sets a week for your goals.</p>
-      </Card>
-
-      <Card className="mt12">
-        <h3>Body heatmap</h3>
-        <p className="muted small">Red and amber muscles need more sets; green is on target, teal is above it ({range === 'week' ? 'latest week' : 'last 4 weeks avg'}).</p>
-        <BodyHeatmap data={vol} target={target} unplanned={unplanned} />
-      </Card>
-
-      <Card className="mt12">
-        <h3>Balance</h3>
-        {tables.radar ? (
-          <ul className="list mt8">{Object.entries(vol).map(([g, v]) => <li key={g} className="row between" style={{ minHeight: 40 }}><span>{muscleName(g as never)}</span><span className="num">{Math.round((v / target[0]) * 100)}% of target</span></li>)}</ul>
-        ) : <Radar data={vol} target={target[0]} />}
-        <button type="button" className="link" onClick={() => toggle('radar')}>{tables.radar ? 'Show as chart' : 'Show as list'}</button>
       </Card>
 
       {prs.length > 0 && (
@@ -200,10 +188,15 @@ export function Progress({ onGoToday, sub }: { onGoToday: () => void; sub?: stri
         <h3>History</h3>
         <Card flush className="mt8"><ul className="list">{[...logs].reverse().slice(0, allHistory ? undefined : 10).map((l) => {
           const s = sessionsById.get(l.plannedSessionId);
+          const top = topSet(l);
+          const n = l.sets.filter((x) => !x.warmup).length;
           return (
             <li key={l.id}><button type="button" className="list-row" onClick={() => setOpen(l)}>
-              <span className="grow">{fmtShort(l.date)}{s ? ` · Week ${s.week} day ${s.day}` : l.adhoc ? ' · Quick workout' : ''}</span>
-              <span className="val num">{l.sets.filter((s) => !s.warmup).length} sets</span>
+              <span className="grow">
+                <b>{fmtShort(l.date)}{s ? ` · ${sessionName(s)}` : l.adhoc ? ' · Quick workout' : ''}</b>
+                <span className="muted small num" style={{ display: 'block' }}>{[top ? `${exerciseName(top.exerciseId)} ${top.load > 0 ? `${u.fmt(top.load)} × ${top.reps}` : `${top.reps} reps`}` : '', `${n} set${n === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</span>
+              </span>
+              {bests.has(l.id) && <Badge tone="go">New best</Badge>}
             </button></li>
           );
         })}</ul></Card>

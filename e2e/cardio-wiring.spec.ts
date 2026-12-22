@@ -56,6 +56,7 @@ for (const theme of ['light', 'dark'] as const) {
 
     // Couch-to-5K: week 1 runs 1 and 2 logged, so the prescription is Week 1 · Run 3, with its phases, effort and reasons.
     await page.getByRole('link', { name: 'Plan', exact: true }).click();
+    await btn(page, 'Cardio').click();
     await logProgramRun(page, '2026-12-09');
     await logProgramRun(page, '2026-12-10');
     const hero = page.getByRole('region', { name: 'Next run' });
@@ -107,6 +108,7 @@ for (const theme of ['light', 'dark'] as const) {
     await btn(next, 'Start session').click();
     await expect(page.getByTestId('run-target')).toContainText('RPE 4');
     await expect(page.getByTestId('run-phase')).toHaveText('Ride');
+    await expect(page.getByText("30' ride")).toBeVisible();
     await shot(page, '83-cardio-timer-ride', theme);
     await btn(page, 'Cancel').click();
 
@@ -136,6 +138,7 @@ for (const theme of ['light', 'dark'] as const) {
 
     // Plan tab: the same week, once.
     await page.getByRole('link', { name: 'Plan', exact: true }).click();
+    await btn(page, 'Cardio').click();
     await expect(page.getByTestId('week-agenda')).toContainText('Ride · Week 1');
     await expect(page.getByTestId('week-agenda')).toHaveCount(1);
     await page.getByTestId('week-agenda').scrollIntoViewIfNeeded();

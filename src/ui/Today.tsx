@@ -213,6 +213,12 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
     ].filter(Boolean).join(' and ')}`
     : `Day ${session.day} · ${name}`;
 
+  // When the lifting day is planned, so the card says so when it isn't today's job.
+  const liftDay = week?.days.find((d) => d.lift && !d.liftDone && d.lift.day === session.day && d.date >= today)?.date;
+  const liftWhen = !liftDay ? '' : liftDay === today ? ' · Today' : ` · ${liftDay === week?.days.find((d) => d.date > today)?.date ? 'Tomorrow' : fmtDay(liftDay)}`;
+  // Name each day only when the days differ ("Full body" three times says nothing).
+  const mixedDays = new Set(Object.values(names)).size > 1;
+
   const doneCard = (key: string, kind: string, icon: ReactNode, title: string, detail: string) => (
     <Card key={key} className="mt12 session-card done" aria-label={`${kind}, done`}>
       <div className="row">
@@ -234,7 +240,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
         <div className="row" style={{ alignItems: 'flex-start' }}>
           <span className="run-ic" aria-hidden><Dumbbell size={22} /></span>
           <div className="grow">
-            <p className="eyebrow num">Lifting · Week {session.week} · Day {session.day}</p>
+            <p className="eyebrow num">Lifting · Day {session.day}{liftWhen}</p>
             <h2>{name}</h2>
             <p className="muted small num">{rx.length} exercises · about {minutesFor(rx, warmEnv ? sessionWarmupMinutes(rx.map((p) => ({ exerciseId: p.exerciseId, load: p.load })), warmEnv.eq, warmEnv.general) : 5)} min</p>
             {session.why && <p className="muted small" data-testid="session-why">{session.why}</p>}
@@ -249,8 +255,8 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
             <Segmented label="Choose a session" scroll value={session.id} onChange={setChosenId}
               options={choices.map((c) => ({
                 value: c.session.id, disabled: c.done,
-                label: <>{c.done && <Check className="tick" size={16} aria-hidden />}Day {c.session.day}</>,
-                aria: c.done ? `Day ${c.session.day}, done` : `Day ${c.session.day}`,
+                label: <>{c.done && <Check className="tick" size={16} aria-hidden />}{mixedDays ? <span className="day-pill">Day {c.session.day}<small>{names[c.session.day].replace(' body', '')}</small></span> : `Day ${c.session.day}`}</>,
+                aria: `Day ${c.session.day}${mixedDays ? `, ${names[c.session.day]}` : ''}${c.done ? ', done' : ''}`,
               }))} />
           </div>
         )}
@@ -293,7 +299,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
     );
   const runCard = cardioDone.length > 0 && !cardioPending
     ? doneCard('run-done', 'Cardio', <Footprints size={22} />, logTitle(cardioDone[cardioDone.length - 1]), `${cardioDone.length} cardio session${cardioDone.length > 1 ? 's' : ''} logged`)
-    : (onRun ? <NextRunCard key="run" onOpen={onRun} compact={allDone} quiet={liftPending} /> : null);
+    : (onRun ? <NextRunCard key="run" onOpen={onRun} compact={allDone} quiet={!liftDone && !runFirst} /> : null);
   const extraCards = extrasToday.map((l) => doneCard(`extra-${l.id}`, 'Quick workout', <Zap size={22} />, 'Quick workout · extra', `${l.sets.filter((x) => !x.warmup).length} sets logged`));
   // The exercise list sits right under its session card, above cardio and the week strip.
   const exercisesCard = !liftDone && !allDone ? (
