@@ -265,7 +265,7 @@ details.why-box > summary::-webkit-details-marker { display: none; }
 .wk.past small { color: var(--text); }
 .wk.now { background: transparent; border: 2.5px solid var(--gold); } .wk.now small { color: var(--text); }
 .wk.dl { background: transparent; border-style: dashed; border-color: var(--line-strong); }
-.wk[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--text); }
+.wk[aria-pressed="true"]:not(.now) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--text); }
 .wk-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; background: var(--c); } .wk-legend i.dl { background: none; border: 2px dotted var(--c); }
 details.day > summary { list-style: none; display: flex; align-items: center; gap: 12px; padding: 16px; min-height: 64px; cursor: pointer; }
 details.day > summary::-webkit-details-marker { display: none; }
