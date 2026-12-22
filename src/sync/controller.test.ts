@@ -8,7 +8,7 @@ const counts = () => ({ added: 0, updated: 0, unchanged: 0, byKind: {} });
 const preview = (mode: FirstSyncPreview['mode']): FirstSyncPreview => ({ userId: 'u', mode, toCloud: { ...counts(), added: 3 }, toDevice: counts(), archivedPlans: 0, rows: [], cursor: 0 });
 
 function world(opts: { online?: boolean } = {}) {
-  const handlers: Record<string, (() => void)[]> = { online: [], offline: [], visible: [] };
+  const handlers: Record<string, (() => void)[]> = { online: [], offline: [], visible: [], hidden: [] };
   const env: Env & { isOnline: boolean } = {
     isOnline: opts.online ?? true,
     online() { return this.isOnline; },
@@ -25,7 +25,7 @@ function world(opts: { online?: boolean } = {}) {
     forgetState: vi.fn(async () => {}),
     pending: vi.fn(async () => 0),
     previewFirstSync: vi.fn(async () => preview('upload')),
-    applyFirstSync: vi.fn(async () => rep('synced')),
+    applyFirstSync: vi.fn(async (_p: FirstSyncPreview, _o?: { replaceLocal?: boolean }) => rep('synced')),
     restoreDeleted: vi.fn(async () => rep('synced')),
     sessionInProgress: vi.fn(async () => rt.inSession),
     lastSyncAt: vi.fn(async () => null),
@@ -160,6 +160,7 @@ describe('sync controller', () => {
     for (const s of ['auth', 'account-mismatch'] as const) {
       const w = world();
       w.rt.sync.mockImplementation(async () => rep(s));
+      w.rt.applyFirstSync.mockImplementation(async () => rep(s));
       await w.c.start();
       w.write(); w.fire('visible'); w.fire('online');
       await vi.advanceTimersByTimeAsync(120_000);
@@ -178,60 +179,76 @@ describe('sync controller', () => {
     expect(w.rt.sync).toHaveBeenCalledTimes(2);
   });
 
-  it('first sync: previews, waits for the user, applies once, then shows success', async () => {
+  it.each(['upload', 'download', 'merge', 'nothing'] as const)('first sign-in (%s) combines phone and account without asking', async (mode) => {
     const w = world();
     w.rt.results.push(rep('needs-first-sync'));
-    await w.c.start();
-    let s = w.c.getState();
-    expect(s.preview?.mode).toBe('upload');
-    expect(s.firstSyncOpen).toBe(true);
-    expect(w.rt.applyFirstSync).not.toHaveBeenCalled();
-    w.c.closeFirstSync();
-    expect(w.c.getState().preview).not.toBeNull();
-    w.write();
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(w.rt.sync).toHaveBeenCalledTimes(1); // blocked until chosen
-    await w.c.confirmFirstSync();
-    s = w.c.getState();
-    expect(w.rt.applyFirstSync).toHaveBeenCalledTimes(1);
-    expect(s.preview).toBeNull();
-    expect(s.status).toBe('synced');
-    expect(s.firstSyncDone).toMatchObject({ mode: 'upload', toCloud: 3 });
-    w.c.dismissFirstSyncDone();
-    expect(w.c.getState().firstSyncDone).toBeNull();
-  });
-
-  it('first sync with nothing on either side starts without asking', async () => {
-    const w = world();
-    w.rt.results.push(rep('needs-first-sync'));
-    w.rt.previewFirstSync.mockResolvedValue(preview('nothing'));
-    await w.c.start();
-    expect(w.rt.applyFirstSync).toHaveBeenCalledTimes(1);
-    expect(w.c.getState().firstSyncOpen).toBe(false);
-    expect(w.c.getState().firstSyncDone).toBeNull(); // nothing was stored, so no "your data is in your account"
-  });
-
-  it('an empty phone downloads the account by itself: no sheet to miss', async () => {
-    const w = world();
-    w.rt.results.push(rep('needs-first-sync'));
-    w.rt.previewFirstSync.mockResolvedValue(preview('download'));
+    w.rt.previewFirstSync.mockResolvedValue(preview(mode));
     await w.c.start();
     const s = w.c.getState();
     expect(w.rt.applyFirstSync).toHaveBeenCalledTimes(1);
-    expect(s.firstSyncOpen).toBe(false);
-    expect(s.preview).toBeNull();
+    expect(s).toMatchObject({ status: 'synced', previewing: false, running: false });
     expect(s.dataVersion).toBeGreaterThan(0);
-    expect(s.firstSyncDone?.mode).toBe('download');
+    // Later changes keep saving by themselves.
+    w.write();
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(w.rt.sync).toHaveBeenCalledTimes(2);
   });
 
-  it('first sync that cannot read the account says so and can be retried', async () => {
+  it('first sign-in that loses the connection finishes by itself when back online', async () => {
     const w = world();
-    w.rt.results.push(rep('needs-first-sync'));
+    w.rt.results.push(rep('needs-first-sync'), rep('needs-first-sync'));
     w.rt.previewFirstSync.mockRejectedValueOnce(Object.assign(new Error('x'), { status: 'offline' }));
     await w.c.start();
     expect(w.c.getState().previewFailed).toBe('offline');
-    await w.c.retryFirstSync();
-    expect(w.c.getState().preview).not.toBeNull();
+    w.fire('online');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(w.c.getState()).toMatchObject({ previewFailed: null, status: 'synced' });
+  });
+
+  it('first sign-in that cannot read the account keeps trying with a backoff', async () => {
+    const w = world();
+    w.rt.results.push(rep('needs-first-sync'), rep('needs-first-sync'));
+    w.rt.previewFirstSync.mockRejectedValueOnce(new Error('x'));
+    await w.c.start();
+    expect(w.c.getState()).toMatchObject({ previewFailed: 'error', status: 'needs-first-sync' });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(w.rt.previewFirstSync).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(w.c.getState()).toMatchObject({ previewFailed: null, status: 'synced', retryAt: null });
+  });
+
+  it('a change waiting to save is never shown as saved', async () => {
+    const w = world();
+    await w.c.start();
+    await flush();
+    expect(w.c.getState().pending).toBe(0);
+    w.write();
+    expect(w.c.getState().pending).toBe(1);
+  });
+
+  it('a sync skipped as too soon is tried again, not reported as done', async () => {
+    const w = world();
+    await w.c.start();
+    w.rt.results.push(rep('throttled'));
+    w.write();
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(w.c.getState().status).toBe('synced');
+    expect(w.rt.sync).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(w.rt.sync).toHaveBeenCalledTimes(3);
+  });
+
+  it('leaving the app saves at once instead of waiting, and only when there is something to save', async () => {
+    const w = world();
+    await w.c.start();
+    w.fire('hidden');
+    await flush();
+    expect(w.rt.sync).toHaveBeenCalledTimes(1);
+    w.write();
+    w.fire('hidden');
+    await flush();
+    expect(w.rt.sync).toHaveBeenCalledTimes(2);
+    expect(w.rt.sync).toHaveBeenLastCalledWith(expect.objectContaining({ force: true })); // never skipped as "too soon"
   });
 
   it('a cloud holding a newer app version pauses without a sheet', async () => {
@@ -240,7 +257,7 @@ describe('sync controller', () => {
     w.rt.previewFirstSync.mockResolvedValue({ ...preview('upload'), blocked: 'paused-update' });
     await w.c.start();
     expect(w.c.getState().status).toBe('paused-update');
-    expect(w.c.getState().preview).toBeNull();
+    expect(w.rt.applyFirstSync).not.toHaveBeenCalled();
   });
 
   it('mass delete: opens the sheet once, confirm sends with confirmDeletes, restore keeps the cloud copy', async () => {
@@ -300,19 +317,28 @@ describe('sync controller', () => {
     expect(w.rt.sync).not.toHaveBeenCalled();
   });
 
-  it('account mismatch: "use this account" forgets the old state and starts the first-sync preview', async () => {
+  it('another account on this phone: swapped by itself when everything here is saved', async () => {
     const w = world();
     w.rt.results.push(rep('account-mismatch'));
     await w.c.start();
+    expect(w.rt.applyFirstSync).toHaveBeenCalledWith(expect.anything(), { replaceLocal: true });
+    expect(w.c.getState().status).toBe('synced');
+  });
+
+  it('another account with unsaved training: waits for the user, then combines', async () => {
+    const w = world();
+    w.rt.results.push(rep('account-mismatch'));
+    w.rt.applyFirstSync.mockResolvedValueOnce(rep('account-mismatch'));
+    await w.c.start();
     expect(w.c.getState().status).toBe('account-mismatch');
-    expect(w.rt.previewFirstSync).not.toHaveBeenCalled();
+    w.write();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(w.rt.applyFirstSync).toHaveBeenCalledTimes(1);
     w.rt.results.push(rep('needs-first-sync'));
     await w.c.useThisAccount();
     expect(w.rt.forgetState).toHaveBeenCalledTimes(1);
-    expect(w.rt.previewFirstSync).toHaveBeenCalledTimes(1);
-    expect(w.c.getState().preview).not.toBeNull();
-    expect(w.c.getState().firstSyncOpen).toBe(true);
-    expect(w.rt.applyFirstSync).not.toHaveBeenCalled(); // nothing is merged until the user confirms the preview
+    expect(w.rt.applyFirstSync).toHaveBeenLastCalledWith(expect.anything(), { replaceLocal: false });
+    expect(w.c.getState().status).toBe('synced');
   });
 
   it('forget stops and clears the saved state through the dependency', async () => {

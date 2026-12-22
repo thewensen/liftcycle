@@ -111,16 +111,16 @@ Run these in the SQL editor.
 ## I. What the app does with this
 
 - Settings, Account (beta) appears only when both build variables are set. Sign-up and sign-in use email and password. The Supabase library is loaded only when someone opens Account or already has a stored session. Local-only users never download it and the app makes no calls to Supabase.
-- Once signed in, training data syncs to the `records` table (see section J). The first time, the app shows what will be uploaded or downloaded and never deletes either side. The phone keeps its own copy for offline use.
-- Sign out only signs out this device (local data and the sync bookmark stay). Delete account calls `delete_me()`, which removes the sign-in and the synced rows, then forgets the sync bookmark. Neither touches training data on the phone.
+- Once signed in, training data syncs to the `records` table (see section J). The first sign-in on a device combines the two by itself (no prompt) and never deletes either side; the plan trained on last stays active. The phone keeps its own copy for offline use.
+- Sign out only signs out this device (local data and the sync bookmark stay). A different account signing in there replaces that data, but only when all of it is saved in the first account. Delete account calls `delete_me()`, which removes the sign-in and the synced rows, then forgets the sync bookmark. Neither touches training data on the phone.
 - If sign-up says it "needs email confirmation", "Confirm email" is still on (step 12).
 
 ## J. Running the migrations, and checking your data landed
 
 ### Run the migrations (SQL editor)
 1. Open the SQL editor, New query. Paste all of `supabase/migrations/0001_init.sql`, run it, expect "Success. No rows returned".
-2. New query again. Paste all of `supabase/migrations/0002_cardio_cycle_kind.sql` and run it. **Sync needs 0002**: without it the app shows "Your cloud setup is out of date (a migration is needed)" and holds back cardio plans (everything else still syncs). After running it, open Settings, Account (beta) and tap **Sync now**.
-3. New query again. Paste all of `supabase/migrations/0003_custom_exercise_location_kinds.sql` and run it. **Sync needs 0003** from the release with custom plans and Quick workout (schema v7): without it the app shows "Your cloud setup is out of date (a migration is needed)" and holds back custom exercises and saved locations (everything else still syncs). It only widens the kind check; it changes no rows and no row level security. After running it, tap **Sync now**.
+2. New query again. Paste all of `supabase/migrations/0002_cardio_cycle_kind.sql` and run it. **Sync needs 0002**: without it the app shows "Not everything can be saved yet" and holds back cardio plans (everything else still syncs). After running it, open Settings, Account and tap **Try again**.
+3. New query again. Paste all of `supabase/migrations/0003_custom_exercise_location_kinds.sql` and run it. **Sync needs 0003** from the release with custom plans and Quick workout (schema v7): without it the app shows "Not everything can be saved yet" and holds back custom exercises and saved locations (everything else still syncs). It only widens the kind check; it changes no rows and no row level security. After running it, tap **Try again**.
 4. All three are safe to run twice. Check 0002 and 0003 took effect (expect the list to include `cardio_cycle`, `custom_exercise` and `location`):
    ```sql
    select pg_get_constraintdef(oid) from pg_constraint where conname = 'records_kind_check';
@@ -131,7 +131,7 @@ Run these in the SQL editor.
    ```
 
 ### Check your data landed
-1. Sign in on the phone, accept the first-sync sheet, and wait for "Synced just now".
+1. Sign in on the phone and wait for "Saved to your account" in Settings, Account.
 2. Dashboard, Table Editor, `records`. Filter `user_id` equals your user (Authentication, Users shows the id).
 3. Expected rows per `kind` (not deleted): `profile` 1, `settings` 1, `mesocycle` one per plan you have had, `log` one per logged workout, `lift` one per exercise you have lifted, `review` one per review, `run` one per cardio session, `cardio_cycle` one per cardio plan, `custom_exercise` one per exercise you made, `location` one per saved location. Or in SQL:
    ```sql

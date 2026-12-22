@@ -128,7 +128,7 @@ export function Summary({ data, onDone }: { data: SummaryData; onDone: () => voi
         </Card>
       )}
       {(data.lightDay || data.deload) && <p className="muted mt16">{data.deload ? 'Deload session done: recovery is part of getting stronger.' : 'Light day done: the habit counts.'}</p>}
-      <p className="row mt16 go-text"><CheckCircle2 aria-hidden />{inAccount ? 'Saved. It will sync to your account.' : 'Saved on this phone'}</p>
+      <p className="row mt16 go-text"><CheckCircle2 aria-hidden />{inAccount ? 'Saved. It goes to your account by itself.' : 'Saved on this phone'}</p>
       <div className="footer"><div className="inner"><Button variant="primary" block onClick={onDone}>Done</Button></div></div>
     </main>
   );

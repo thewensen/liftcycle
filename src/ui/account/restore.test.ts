@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createSyncController } from '../../sync/controller';
 import type { SyncUi } from '../../sync/controller';
-import type { FirstSyncPreview } from '../../sync/index';
 import { restoreView } from './restore';
 
 const idle = createSyncController({ open: async () => null }).getState();
@@ -26,7 +25,6 @@ describe('restoreView: a signed-in phone with no plan', () => {
     for (const status of ['error', 'auth', 'confirm-deletes', 'quota', 'deferred'] as const) expect(restoreView(ui({ status }), false)).toBe('failed');
     expect(restoreView(ui({ status: 'needs-first-sync', previewFailed: 'error' }), false)).toBe('failed');
     expect(restoreView(ui({ status: 'synced', problem: 'setup' }), false)).toBe('failed');
-    expect(restoreView(ui({ status: 'needs-first-sync', preview: {} as FirstSyncPreview }), false)).toBe('failed');
   });
   it('names offline, an old app and another account', () => {
     expect(restoreView(ui({ online: false }), false)).toBe('offline');

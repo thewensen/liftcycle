@@ -12,7 +12,7 @@ export function restoreView(ui: SyncUi, reloading: boolean): RestoreView {
   if (!ui.active || ui.starting || ui.running || ui.previewing || reloading) return 'loading';
   if (ui.status === 'paused-update') return 'update';
   if (ui.status === 'account-mismatch') return 'mismatch';
-  if (ui.problem || ui.previewFailed || ui.preview || ui.inSession) return 'failed';
+  if (ui.problem || ui.previewFailed || ui.inSession) return 'failed';
   if (ui.status === null || ui.status === 'needs-first-sync') return 'loading';
   return ui.status === 'synced' || ui.status === 'pending' ? 'empty' : 'failed';
 }

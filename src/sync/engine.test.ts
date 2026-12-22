@@ -138,6 +138,77 @@ describe('first sign-in', () => {
   });
 });
 
+describe('sign in anywhere', () => {
+  it('a phone that went through set-up again gets the real plan back, and so does everyone else', async () => {
+    const { clock, server, dev } = world();
+    const a = dev('A');
+    await onboardDevice(a, clock.now());
+    await saveSettings(a.db, { units: 'lb' });
+    await logNext(a.db, clock.tick(86_400_000), 'a1');
+    await logNext(a.db, clock.tick(86_400_000), 'a2');
+    const b = dev('B');
+    await onboard(b.db, { experienceMonths: 2, goals: { str: 1 }, daysPerWeek: 2, baselines: {}, now: clock.tick(), mesoId: 'fresh' });
+    await saveSettings(b.db, { units: 'kg' });
+    // Either order: here the untouched plan even reached the account first.
+    await firstSync(b);
+    expect((await firstSync(a)).report.status).toBe('synced');
+    await b.engine.sync();
+    for (const d of [a, b]) {
+      expect((await getActiveMeso(d.db))!.id).toBe('m1');
+      expect((await snap(d)).profile!.daysPerWeek).toBe(3);
+      expect((await getLogs(d.db, 'm1')).map((l) => l.id).sort()).toEqual(['a1', 'a2']);
+      await expectReplayed(d);
+    }
+    expect(await syncedView(b.store)).toBe(await syncedView(a.store));
+    const c = dev('C');
+    await firstSync(c);
+    expect(await syncedView(c.store)).toBe(await syncedView(a.store));
+    expect(server.rowsOf(U).some((r) => r.deleted)).toBe(false);
+  });
+
+  it('settings come from the account when it holds the plan', async () => {
+    const { clock, dev } = world();
+    const a = dev('A');
+    await onboardDevice(a, clock.now());
+    await saveSettings(a.db, { units: 'lb' });
+    await logNext(a.db, clock.tick(86_400_000), 'a1');
+    await firstSync(a);
+    const b = dev('B');
+    await onboard(b.db, { experienceMonths: 2, goals: { str: 1 }, daysPerWeek: 2, baselines: {}, now: clock.tick(), mesoId: 'fresh' });
+    await saveSettings(b.db, { units: 'kg', theme: 'dark' });
+    await firstSync(b);
+    expect((await b.db.kv.get(SETTINGS_KEY))!.value).toMatchObject({ units: 'lb', theme: 'dark' });
+  });
+
+  it('another account swaps in only when the first one is fully saved', async () => {
+    const { clock, server, dev } = world();
+    const other = dev('O', {}, 'user-2');
+    await onboard(other.db, { experienceMonths: 2, goals: { hyp: 1 }, daysPerWeek: 2, baselines: {}, now: clock.now(), mesoId: 'theirs' });
+    await firstSync(other);
+    const a = dev('A');
+    await onboardDevice(a, clock.tick());
+    await firstSync(a);
+    const before = canonical(server.rowsOf(U));
+    const as2 = new SyncEngine({ store: a.store, transport: server.transportFor('user-2'), userId: 'user-2', now: clock.now, config: { minIntervalMs: 0 } });
+
+    await logNext(a.db, clock.tick(86_400_000), 'unsaved');
+    const kept = await syncedView(a.store);
+    expect((await as2.applyFirstSync(await as2.previewFirstSync(), { replaceLocal: true })).status).toBe('account-mismatch');
+    expect(await syncedView(a.store)).toBe(kept);
+
+    await a.engine.sync();
+    const saved = canonical(server.rowsOf(U));
+    expect(saved).not.toBe(before);
+    expect((await as2.applyFirstSync(await as2.previewFirstSync(), { replaceLocal: true })).status).toBe('synced');
+    expect(await syncedView(a.store)).toBe(await syncedView(other.store));
+    expect(canonical(server.rowsOf(U))).toBe(saved); // the first account is untouched
+    expect(canonical(server.rowsOf('user-2'))).not.toContain('unsaved');
+    // And back again: everything is there.
+    expect((await a.engine.applyFirstSync(await a.engine.previewFirstSync(), { replaceLocal: true })).status).toBe('synced');
+    expect((await getLogs(a.db, 'm1')).map((l) => l.id)).toEqual(['unsaved']);
+  });
+});
+
 describe('two devices', () => {
   async function pair() {
     const w = world();

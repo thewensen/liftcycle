@@ -43,7 +43,7 @@ export async function openAccount(page: Page) {
   await expect(page.getByRole('heading', { name: 'Account', exact: true })).toBeVisible();
 }
 
-/** Create an account from Settings, Account. Leaves the first-sync sheet open. */
+/** Create an account from Settings, Account. The training on this phone is then saved to it. */
 export async function signUp(page: Page, email = 'lifter@example.com') {
   await btn(page, 'Create account').click();
   const d = page.getByRole('dialog', { name: 'Create account' });
@@ -60,12 +60,9 @@ export async function signIn(page: Page, email = 'lifter@example.com') {
   await btn(d, 'Sign in').click();
 }
 
-/** Accept the first-sync sheet, close the success sheet. */
-export async function finishFirstSync(page: Page, title: string, action: string) {
-  const sheet = page.getByRole('dialog', { name: title });
-  await expect(sheet).toBeVisible();
-  await btn(sheet, action).click();
-  await btn(page.getByRole('dialog', { name: "You're all synced up" }), 'Done').click();
+/** Signing in saves (or loads) by itself: no sheet to accept, just the status line. */
+export async function saved(page: Page) {
+  await expect(syncStatus(page)).toHaveText('Saved to your account', { timeout: 20_000 });
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 

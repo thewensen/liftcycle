@@ -37,7 +37,7 @@ export async function openRuntime(): Promise<Runtime | null> {
     sync: (o) => g.sync(o),
     async pending() { const p = await engine.pending(); return p.upserts + p.tombstones; },
     previewFirstSync: () => engine.previewFirstSync(),
-    applyFirstSync: (p) => g.applyFirstSync(p),
+    applyFirstSync: (p, o) => g.applyFirstSync(p, o),
     restoreDeleted: () => g.restoreDeleted(),
     sessionInProgress: () => store.sessionInProgress(),
     async lastSyncAt() {

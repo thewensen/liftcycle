@@ -3,7 +3,7 @@ import type { Browser, Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Cloud, mockSupabase } from './cloud';
-import { axeClean, bothThemes, btn, finishFirstSync, onboard, openAccount, signIn, signUp, syncStatus } from './helpers';
+import { axeClean, bothThemes, btn, onboard, openAccount, saved, signIn, signUp, syncStatus } from './helpers';
 
 // Cloud sync (beta) UI against a stateful mock of the Supabase project. The real SDK, engine and Dexie run in the page.
 // Mocked: the server (auth, `records`, push_records). Real: everything in the browser.
@@ -24,8 +24,7 @@ async function uploaded(page: Page, seed = false) {
   if (seed) await importSeed(page);
   await openAccount(page);
   await signUp(page);
-  await finishFirstSync(page, 'Upload your data to your account', 'Upload my data');
-  await expect(syncStatus(page)).toContainText('Synced');
+  await saved(page);
 }
 
 async function importSeed(page: Page) {
@@ -47,6 +46,12 @@ async function setUnits(page: Page, units: 'kg' | 'lb') {
   await page.getByRole('group', { name: 'Units' }).getByRole('button', { name: units, exact: true }).click();
   await btn(page, /^Account/).click();
 }
+
+/** Switch to another app or lock the phone: the page is hidden, then shown again. */
+const leaveApp = (page: Page) => page.evaluate(() => {
+  const as = (v: string) => { Object.defineProperty(document, 'visibilityState', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); };
+  as('hidden'); as('visible');
+});
 
 type IdbOp = { op: 'countLogs' } | { op: 'dropLogs'; n: number } | { op: 'addCardio' } | { op: 'hasSyncState' };
 /** Poke the app's IndexedDB directly (as another tab or a bug might). Plain code, because it runs in the page. */
@@ -73,7 +78,7 @@ const idb = (page: Page, o: IdbOp) => page.evaluate(async (o) => {
 }, o);
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`sync: sign up, first upload, status and Sync now, ${theme}`, async ({ browser }) => {
+  test(`sync: sign up saves the training by itself, ${theme}`, async ({ browser }) => {
     const cloud = new Cloud();
     const { ctx, page } = await newDevice(browser, cloud, theme);
     await onboard(page);
@@ -81,29 +86,9 @@ for (const theme of ['light', 'dark'] as const) {
     expect(cloud.supabaseCalls).toEqual([]);
     await signUp(page);
 
-    // The first sync: say what will happen, offer a backup, change nothing until the button is pressed.
-    const sheet = page.getByRole('dialog', { name: 'Upload your data to your account' });
-    await expect(sheet).toBeVisible();
-    await expect(sheet).toContainText('To your account:');
-    await expect(sheet).toContainText('Nothing on this phone changes.');
-    expect(cloud.count('profile')).toBe(0);
-    await axeClean(page);
-    await page.screenshot({ path: `${OUT}/sync-first-upload-${theme}.png` });
-    const [download] = await Promise.all([page.waitForEvent('download'), btn(sheet, 'Download a backup first').click()]);
-    expect(download.suggestedFilename()).toMatch(/^liftcycle-backup-.*\.json$/);
-    await expect(btn(sheet, /Backup saved/)).toBeVisible();
-    expect(cloud.count('profile')).toBe(0);
-
-    await btn(sheet, 'Upload my data').click();
-    const done = page.getByRole('dialog', { name: "You're all synced up" });
-    await expect(done).toContainText('This phone keeps its own copy');
-    await axeClean(page);
-    await page.screenshot({ path: `${OUT}/sync-first-done-${theme}.png` });
-    await btn(done, 'Done').click();
-
-    await expect(syncStatus(page)).toHaveText('Synced just now');
-    await expect(page.getByText('Pending changes: 0')).toBeVisible();
-    await expect(page.getByText(/Last sync: just now/)).toBeVisible();
+    // Nothing to accept: the training goes up by itself.
+    await saved(page);
+    await expect(btn(page, 'Try again')).toHaveCount(0);
     expect(cloud.count('profile')).toBe(1);
     expect(cloud.count('mesocycle')).toBeGreaterThan(0);
     expect(cloud.count('settings')).toBe(1);
@@ -113,38 +98,54 @@ for (const theme of ['light', 'dark'] as const) {
     await axeClean(page);
     await page.screenshot({ path: `${OUT}/sync-panel-synced-${theme}.png` });
 
-    // A local change shows as pending, then "Sync now" uploads it.
+    // A local change waits a moment, or goes up at once when the app is left.
     await setUnits(page, 'lb');
-    await expect(page.getByText('Pending changes: 1')).toBeVisible();
-    await expect(syncStatus(page)).toHaveText('Waiting for changes to upload');
-    await btn(page, 'Sync now').click();
-    await expect(syncStatus(page)).toHaveText('Synced just now');
-    await expect(page.getByText('Pending changes: 0')).toBeVisible();
+    await expect(syncStatus(page)).toHaveText('Saving soon');
+    await leaveApp(page);
+    await saved(page);
     expect((cloud.list('settings')[0].data as { units: string }).units).toBe('lb');
     await ctx.close();
   });
 }
 
-test('sync: a change syncs by itself after a quiet moment, and "Syncing…" shows while it runs', async ({ browser }) => {
+test('sync: a change saves by itself after a quiet moment, and "Saving…" shows while it runs', async ({ browser }) => {
   const cloud = new Cloud();
   const { ctx, page } = await newDevice(browser, cloud);
   await uploaded(page);
   const before = cloud.pushCalls;
   await setUnits(page, 'lb');
-  await expect(page.getByText('Pending changes: 1')).toBeVisible();
   // Debounced, and at most once every ~30 s: it goes up without pressing anything.
   await expect.poll(() => cloud.pushCalls, { timeout: 50_000 }).toBeGreaterThan(before);
-  await expect(page.getByText('Pending changes: 0')).toBeVisible();
-  // While a call is in flight the status says so and the button waits.
+  await saved(page);
   let release!: () => void;
   cloud.gate = new Promise<void>((r) => { release = r; });
   await setUnits(page, 'kg');
-  await btn(page, 'Sync now').click();
-  await expect(syncStatus(page)).toHaveText('Syncing…');
-  await expect(btn(page, 'Sync now')).toBeDisabled();
+  await expect(syncStatus(page)).toHaveText('Saving soon');
+  await leaveApp(page);
+  await expect(syncStatus(page)).toHaveText('Saving…');
   release(); cloud.gate = null;
-  await expect(syncStatus(page)).toHaveText('Synced just now');
+  await saved(page);
   await ctx.close();
+});
+
+test('sync: a phone that went through set-up again shows the real plan after signing in', async ({ browser }) => {
+  const cloud = new Cloud();
+  const a = await newDevice(browser, cloud);
+  await uploaded(a.page, true);
+  const plan = cloud.list('mesocycle').find((r) => !r.deleted && (r.data as { status: string }).status === 'active')!.id;
+  await a.ctx.close();
+  const b = await newDevice(browser, cloud);
+  await onboard(b.page);
+  await openAccount(b.page);
+  await btn(b.page, 'Sign in').click();
+  await signIn(b.page);
+  await saved(b.page);
+  await leaveApp(b.page);
+  await saved(b.page);
+  const active = cloud.list('mesocycle').filter((r) => !r.deleted && (r.data as { status: string }).status === 'active').map((r) => r.id);
+  expect(active).toEqual([plan]);
+  expect(await idb(b.page, { op: 'countLogs' })).toBe(10);
+  await b.ctx.close();
 });
 
 test('sync: a second phone downloads the data', async ({ browser }) => {
@@ -155,16 +156,13 @@ test('sync: a second phone downloads the data', async ({ browser }) => {
   await expect(btn(b.page, 'Get started')).toBeVisible();
   await btn(b.page, 'I already have an account').click();
   await signIn(b.page);
-  // The phone is empty, so the data comes down without a question.
-  await btn(b.page.getByRole('dialog', { name: "You're all synced up" }), 'Done').click();
   // Straight into the app, no onboarding.
   await expect(btn(b.page, 'Get started')).toHaveCount(0);
   await expect(b.page.getByRole('link', { name: /Settings/ })).toBeVisible();
   await b.page.getByRole('link', { name: 'Plan', exact: true }).click();
   await expect(b.page.getByRole('heading', { name: 'Plan', exact: true })).toBeVisible();
   await openAccount(b.page);
-  await expect(syncStatus(b.page)).toContainText('Synced');
-  await expect(b.page.getByText('Pending changes: 0')).toBeVisible();
+  await saved(b.page);
   await a.ctx.close(); await b.ctx.close();
 });
 
@@ -188,7 +186,6 @@ test('sync: signing in never falls through to set-up when the account cannot be 
   await bothThemes(b.page, async (t) => { await axeClean(b.page); await b.page.screenshot({ path: `${OUT}/restore-offline-${t}.png` }); });
   release(); cloud.gate = null;
   await b.ctx.setOffline(false);
-  await btn(b.page.getByRole('dialog', { name: "You're all synced up" }), 'Done').click();
   await expect(b.page.getByRole('link', { name: 'Plan', exact: true })).toBeVisible();
   await b.ctx.close();
 
@@ -214,16 +211,15 @@ test('sync: offline saves on the phone, reconnecting uploads', async ({ browser 
   await page.waitForTimeout(300);
   await ctx.setOffline(true);
   await setUnits(page, 'lb');
-  await expect(syncStatus(page)).toHaveText('Offline: saved on this device');
-  await expect(page.getByText('Pending changes: 1')).toBeVisible();
+  await expect(syncStatus(page)).toHaveText("Offline. Saves when you're back online.");
   const calls = cloud.supabaseCalls.length;
-  await btn(page, 'Sync now').click();
+  await leaveApp(page);
   await page.waitForTimeout(500);
   expect(cloud.supabaseCalls.length).toBe(calls);
   await axeClean(page);
   await page.screenshot({ path: `${OUT}/sync-offline-light.png` });
   await ctx.setOffline(false);
-  await expect(syncStatus(page)).toHaveText('Synced just now', { timeout: 20_000 });
+  await saved(page);
   expect((cloud.list('settings')[0].data as { units: string }).units).toBe('lb');
   await ctx.close();
 });
@@ -236,8 +232,7 @@ test('sync: a server without migration 0002 says so, never loops, and recovers a
   await idb(page, { op: 'addCardio' });
   await openAccount(page);
   await signUp(page);
-  await btn(page.getByRole('dialog', { name: 'Upload your data to your account' }), 'Upload my data').click();
-  const msg = 'Syncing needs a server update';
+  const msg = 'Not everything can be saved yet';
   await expect(syncStatus(page)).toHaveText(msg);
   await expect(page.getByRole('alert').filter({ hasText: msg })).toBeVisible();
   expect(cloud.count('profile')).toBe(1); // everything else still went up
@@ -247,10 +242,10 @@ test('sync: a server without migration 0002 says so, never loops, and recovers a
   const pushes = cloud.pushCalls;
   await page.waitForTimeout(6000);
   expect(cloud.pushCalls).toBe(pushes);
-  // After the SQL is run, Sync now finishes the job.
+  // After the SQL is run, trying again finishes the job.
   cloud.kinds.push('cardio_cycle');
-  await btn(page, 'Sync now').click();
-  await expect(syncStatus(page)).toHaveText('Synced just now');
+  await btn(page, 'Try again').click();
+  await saved(page);
   expect(cloud.count('cardio_cycle')).toBe(1);
   await ctx.close();
 });
@@ -274,12 +269,12 @@ test('sync: deleting many records asks first; Restore deleted keeps the cloud co
   await bothThemes(page, async (t) => { await axeClean(page); await page.screenshot({ path: `${OUT}/sync-confirm-deletes-${t}.png` }); });
   // Cancel pauses everything; nothing is deleted anywhere.
   await btn(sheet, 'Cancel').click();
-  await expect(syncStatus(page)).toHaveText('Paused: check the deletions first');
+  await expect(syncStatus(page)).toHaveText('Not saved: check the deletions first');
   expect(cloud.list('log').filter((r) => r.deleted)).toHaveLength(0);
   // Restore deleted: the cloud copy comes back onto this phone.
   await btn(page, 'Review deletions').click();
   await btn(page.getByRole('dialog', { name: 'Delete these from your account too?' }), 'Restore deleted').click();
-  await expect(syncStatus(page)).toHaveText('Synced just now');
+  await saved(page);
   expect(await logs()).toBe(10);
   expect(cloud.list('log').filter((r) => r.deleted)).toHaveLength(0);
   // Delete again and confirm: now the cloud copy is deleted too.
@@ -287,7 +282,7 @@ test('sync: deleting many records asks first; Restore deleted keeps the cloud co
   await page.reload();
   await btn(page.getByRole('dialog', { name: 'Delete these from your account too?' }), /Confirm and delete 8/).click();
   await openAccount(page);
-  await expect(syncStatus(page)).toHaveText('Synced just now');
+  await saved(page);
   expect(cloud.list('log').filter((r) => r.deleted)).toHaveLength(8);
   await ctx.close();
 });
@@ -296,15 +291,16 @@ test('sync: quota and a different account are explained plainly', async ({ brows
   const cloud = new Cloud();
   const { ctx, page } = await newDevice(browser, cloud);
   await uploaded(page);
-  await setUnits(page, 'lb');
   cloud.reject = 'quota';
-  await btn(page, 'Sync now').click();
-  await expect(syncStatus(page)).toHaveText('Cloud space full');
-  await expect(page.getByText(/cloud space is full/i).first()).toBeVisible();
+  await setUnits(page, 'lb');
+  await expect(syncStatus(page)).toHaveText('Saving soon');
+  await leaveApp(page);
+  await expect(syncStatus(page)).toHaveText('Account storage full');
+  await expect(page.getByText(/account is full/i).first()).toBeVisible();
   await bothThemes(page, async () => { await axeClean(page); });
   cloud.reject = null;
-  await btn(page, 'Sync now').click();
-  await expect(syncStatus(page)).toHaveText('Synced just now');
+  await btn(page, 'Try again').click();
+  await saved(page);
 
   // Sign out keeps the data and stops syncing; the same account picks up where it left off, with no first-sync sheet.
   await btn(page, 'Sign out on this device').click();
@@ -314,33 +310,31 @@ test('sync: quota and a different account are explained plainly', async ({ brows
   expect(cloud.supabaseCalls.length).toBe(calls);
   await btn(page, 'Sign in').click();
   await signIn(page);
-  await expect(syncStatus(page)).toHaveText('Synced just now');
+  await saved(page);
   expect(page.getByRole('dialog')).toHaveCount(0);
   expect((cloud.list('settings')[0].data as { units: string }).units).toBe('kg');
 
-  // Another account on this phone: don't sync, explain, offer a backup.
+  // Another account, with training here that was never saved to the first one: leave it alone, explain, offer a backup.
   await btn(page, 'Sign out on this device').click();
+  await setUnits(page, 'lb');
   cloud.userId = 'u2';
-  const rest = cloud.supabaseCalls.filter((c) => c.includes('/rest/')).length;
+  const pushes = cloud.pushCalls;
   await btn(page, 'Sign in').click();
   await signIn(page, 'other@example.com');
-  await expect(syncStatus(page)).toContainText('Paused');
-  const alert = page.getByText("This phone's data belongs to another account");
-  await expect(alert).toBeVisible();
+  await expect(syncStatus(page)).toContainText('Not saved');
+  await expect(page.getByText("This phone's data belongs to another account")).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  expect(cloud.supabaseCalls.filter((c) => c.includes('/rest/')).length).toBe(rest);
+  expect(cloud.pushCalls).toBe(pushes);
   const [dl] = await Promise.all([page.waitForEvent('download'), btn(page, 'Export a backup').click()]);
   expect(dl.suggestedFilename()).toMatch(/\.json$/);
   await bothThemes(page, async (t) => { await axeClean(page); await page.screenshot({ path: `${OUT}/sync-mismatch-${t}.png` }); });
-  // Use this account here: confirm, then the usual first-sync preview (a merge); nothing is deleted.
   await btn(page, 'Use this account on this phone').click();
   const use = page.getByRole('dialog', { name: 'Use this account on this phone?' });
-  await expect(use).toContainText('merged into this account');
+  await expect(use).toContainText('combined with this account');
   await expect(btn(use, 'Download a backup first')).toBeVisible();
   await axeClean(page);
-  await btn(use, 'Continue to the preview').click();
-  await finishFirstSync(page, 'Merge this phone with your account', 'Merge my data');
-  await expect(syncStatus(page)).toContainText('Synced');
+  await btn(use, 'Combine and continue').click();
+  await saved(page);
   await ctx.close();
 });
 

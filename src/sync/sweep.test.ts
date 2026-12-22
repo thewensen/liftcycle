@@ -83,6 +83,11 @@ async function simulate(seed: number, steps: number) {
       await d.engine.sync({ confirmDeletes: true });
     }
   }
+  // Someone sets up again on a new phone before signing in: the untouched plan must not take over.
+  const again = makeDevice(server, 'u', clock, 'again');
+  await onboard(again.db, { experienceMonths: 2, goals: { str: 1 }, daysPerWeek: 2, baselines: {}, now: clock.tick(60_000), mesoId: 'again' });
+  await again.engine.applyFirstSync(await again.engine.previewFirstSync());
+  devs.push(again);
   for (const d of devs) d.transport.online = true;
   for (let round = 0; round < 3; round++) for (const d of devs) await d.engine.sync({ confirmDeletes: true });
   return { server, clock, devs, createdLogs, deletedLogs, createdRuns, deletedRuns };
@@ -97,6 +102,7 @@ describe('multi-device simulation', () => {
     const fresh = makeDevice(server, 'u', clock, 'fresh');
     await fresh.engine.applyFirstSync(await fresh.engine.previewFirstSync());
     expect(await syncedView(fresh.store)).toBe(views[0]);
+    for (const d of devs) expect((await d.db.mesocycles.toArray()).filter((m) => m.status === 'active')).toHaveLength(1);
     const { data } = await devs[0].store.read();
     const s = data.snapshot;
     const lifts = (xs: typeof s.lifts) => canonical([...xs].sort((a, b) => (a.exerciseId < b.exerciseId ? -1 : 1)).map(liftView));

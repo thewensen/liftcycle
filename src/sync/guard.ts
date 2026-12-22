@@ -33,10 +33,10 @@ export function guardedSync(engine: SyncEngine, store: LocalStore, userId: strin
   };
   return {
     sync: (o: { force?: boolean; confirmDeletes?: boolean } = {}): Promise<SyncReport> => locks.request(LOCK_NAME, () => engine.sync(o)),
-    applyFirstSync: (p: FirstSyncPreview): Promise<SyncReport> => locks.request(LOCK_NAME, async () => {
+    applyFirstSync: (p: FirstSyncPreview, o: { replaceLocal?: boolean } = {}): Promise<SyncReport> => locks.request(LOCK_NAME, async () => {
       // Another tab already finished the first sync since this preview was read: do a normal sync, never reset state.
       if (await hasState()) return engine.sync({ force: true });
-      return engine.applyFirstSync(p);
+      return engine.applyFirstSync(p, o);
     }),
     restoreDeleted: (): Promise<SyncReport> => locks.request(LOCK_NAME, () => engine.restoreDeleted()),
     forget: (): Promise<void> => locks.request(LOCK_NAME, () => forgetSyncState(store)),

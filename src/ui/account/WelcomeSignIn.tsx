@@ -30,7 +30,7 @@ export function WelcomeSignIn({ accountEmpty }: { accountEmpty?: boolean }) {
   }
   return (
     <>
-      <div className="mt16"><Button variant="ghost" onClick={() => { setMode('signin'); setOpen(true); }}>I already have an account</Button></div>
+      <div className="mt16"><Button block onClick={() => { setMode('signin'); setOpen(true); }}>I already have an account</Button></div>
       {open && !privacy && (
         <AuthSheet mode={mode} onMode={setMode} draft={draft} onDraft={setDraft} onClose={() => setOpen(false)}
           onDone={(m) => { setOpen(false); if (m) toast({ message: m }); }} onPrivacy={() => setPrivacy(true)} />
