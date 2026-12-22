@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, ChevronRight, RefreshCw } from 'lucide-react';
-import type { Goals } from '../engine';
+import type { Goals, SplitId } from '../engine';
 import { chooseSessionLength, setHardSessionLimit, setPeriodisation, getActiveMeso, getLogs, getProfile, isPlanStale, nextPlannedSession, saveTimeBudget, updateProfile } from '../data/app';
 import type { StoredProfile } from '../data/backup';
 import type { Settings as AppSettings } from '../data/db';
@@ -8,16 +8,21 @@ import { db } from '../data/instance';
 import { LiftDays } from './LiftDays';
 import { PriorityPicker } from './PriorityPicker';
 import { RebuildSheet, StalePlanNotice } from './RebuildSheet';
-import { Badge, Button, Card, InfoButton, openEquipmentSettings, Segmented, Sheet, Skeleton, useToast } from './components';
+import { Badge, Button, Card, InfoButton, openEquipmentSettings, OptionGroup, Segmented, Sheet, Skeleton, useToast } from './components';
 import { goalBlend, PLAN_INFO } from './copy';
 import { PlanCheck } from './PlanCheck';
-import { SESSION_LENGTHS } from '../engine';
+import { SESSION_LENGTHS, SPLITS } from '../engine';
 import { CardioPlanSettings } from './runs/CardioPlanSettings';
 import { PlanTypeCard } from './custom/PlanTypeCard';
 
 const GOAL_CHOICES: [string, Goals][] = [
   ['Build muscle', { hyp: 1, str: 0, fit: 0, fat: 0 }], ['Get strong', { hyp: 0, str: 1, fit: 0, fat: 0 }], ['Balanced', { hyp: 0.6, str: 0.4, fit: 0, fat: 0 }],
   ['Get fit', { hyp: 0, str: 0, fit: 1, fat: 0 }], ['Lean out', { hyp: 0.4, str: 0, fit: 0, fat: 0.6 }],
+];
+
+const SPLIT_CHOICES: { value: SplitId | 'standard'; title: string; desc: string }[] = [
+  { value: 'standard', title: 'Upper / Lower', desc: 'Every muscle about twice a week.' },
+  { value: 'pplu', title: 'Push / Legs / Pull / Upper', desc: 'More chest and shoulder work. Legs once a week.' },
 ];
 
 /** Weekly time budget and the accessory-trim switch (stored on the profile, so backups carry them). */
@@ -108,6 +113,15 @@ export function PlanSettings({ settings, onChanged, onReview, onBack }: { settin
           onChange={async (d) => { setProfile(await updateProfile(db, { daysPerWeek: d }, new Date().toISOString())); toast({ message: 'Training days change from your next cycle' }); }} />
         <LiftDays onSaved={onChanged} />
       </Card>
+      {profile.daysPerWeek === SPLITS.pplu.days && (
+        <Card className="stack mt12" data-testid="split">
+          <div className="row between"><h3>Split</h3><InfoButton about="your split" title="Split" rows={[{ label: 'When it applies', text: PLAN_INFO.split }]} /></div>
+          <OptionGroup label="Split" value={profile.split ?? 'standard'} onChange={async (v) => {
+            setProfile(await updateProfile(db, { split: v === 'standard' ? undefined : v }, new Date().toISOString()));
+            toast({ message: 'Your split changes from your next cycle' });
+          }} options={SPLIT_CHOICES} />
+        </Card>
+      )}
       <Card className="stack mt12">
         <div className="row between"><h3>Session length</h3><InfoButton about="session length" title="Session length" rows={[{ label: 'When it applies', text: PLAN_INFO.length }]} /></div>
         <Segmented label="Session length" value={settings.sessionMinutes} scroll options={SESSION_LENGTHS.map((d) => ({ value: d, label: `${d} min` }))}
