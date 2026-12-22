@@ -128,13 +128,10 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
         <a className="btn sm" style={{ whiteSpace: 'nowrap', flex: 'none' }} href={PLAN_SETTINGS_HASH}><Settings2 size={18} aria-hidden />Plan settings</a>
       </div>
       <Card hero>
-        <div style={{ display: 'flex', justifyContent: 'center' }}>
-          <CadenceRing states={ring.states} size={148} stroke={13} center={nowWeek} label={ring.label} />
-        </div>
-        <div style={{ textAlign: 'center' }}>
-          <p className="eyebrow mt8">Week {nowWeek} of {meso.weeks}</p>
-          <h2 style={{ marginTop: 2 }}>{next ? `${phaseName(meso, nowWeek)} week` : 'Cycle complete'}</h2>
-          <p className="muted small num">{done.size} of {meso.sessions.length} lifting sessions done</p>
+        <div className="ring-hero">
+          <CadenceRing states={ring.states} part={ring.part} size={224} stroke={27} center={nowWeek} sub={`of ${meso.weeks} weeks`} label={ring.label} />
+          <h2>{next ? `${phaseName(meso, nowWeek)} week` : 'Cycle complete'}</h2>
+          <p className="muted num">{ring.doneCount} of {ring.total} sessions done</p>
         </div>
         <div className="weeks num" role="group" aria-label="Weeks" style={{ gridTemplateColumns: `repeat(${meso.weeks}, 1fr)` }}>
           {weeks.map((n) => {
@@ -148,13 +145,6 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
             );
           })}
         </div>
-        <p className="wk-legend" aria-hidden>
-          <span><i style={{ '--c': 'var(--go)' } as React.CSSProperties} />Done</span>
-          <span><i style={{ '--c': 'var(--accent)' } as React.CSSProperties} />Current</span>
-          <span><i style={{ '--c': 'var(--line-strong)' } as React.CSSProperties} />Upcoming</span>
-          {peakWeek && <span><i style={{ '--c': 'var(--warn)' } as React.CSSProperties} />Peak</span>}
-          {deloadWeek && <span><i className="dl" style={{ '--c': 'var(--light)' } as React.CSSProperties} />Deload</span>}
-        </p>
       </Card>
 
       {!next && (

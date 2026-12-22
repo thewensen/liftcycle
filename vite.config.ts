@@ -36,8 +36,8 @@ export default defineConfig(({ mode }) => ({
         start_url: '/liftcycle/',
         scope: '/liftcycle/',
         display: 'standalone',
-        background_color: '#131311',
-        theme_color: '#F4F0E8',
+        background_color: '#111110',
+        theme_color: '#F6F6F5',
         icons: [
           { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml' },
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },

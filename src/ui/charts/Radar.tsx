@@ -1,7 +1,7 @@
 import type { MuscleGroup } from '../../engine';
 import { muscleName } from './VolumeBars';
 
-/** Balance radar: dashed green polygon = 100% of target, filled accent = actual (capped at 150%). */
+/** Balance radar: dashed polygon = 100% of target, filled gold = actual (capped at 150%). */
 export function Radar({ data, target }: { data: Record<MuscleGroup, number>; target: number }) {
   const groups = Object.keys(data) as MuscleGroup[];
   // Labels sit 16 px outside the plot and are anchored outward by angle so they never overlap it.
@@ -25,7 +25,7 @@ export function Radar({ data, target }: { data: Record<MuscleGroup, number>; tar
         aria-label={`Balance of weekly sets against target. ${below.length ? `Below target: ${below.join(', ')}.` : 'Every muscle is at or above target.'}`}>
         {[0.5, 1, 1.5].map((r) => <polygon key={r} points={poly(() => r)} fill="none" stroke="var(--chart-grid)" />)}
         <polygon points={poly(() => 1)} fill="none" stroke="var(--go)" strokeWidth={2} strokeDasharray="5 4" />
-        <polygon points={poly((g) => data[g] / Math.max(1, target))} fill="var(--accent)" fillOpacity={0.25} stroke="var(--accent)" strokeWidth={2} />
+        <polygon points={poly((g) => data[g] / Math.max(1, target))} fill="var(--gold)" fillOpacity={0.25} stroke="var(--gold)" strokeWidth={2} />
         {groups.map((g, i) => { const [dx, dy2] = pt(i, scale(data[g] / Math.max(1, target))); return <circle key={`d${g}`} cx={dx} cy={dy2} r={4} fill={`var(--m-${g})`} stroke="var(--surface)" strokeWidth={1.5} />; })}
         {groups.map((g, i) => {
           const [x, y] = pt(i, Rmax + LABEL_PAD);

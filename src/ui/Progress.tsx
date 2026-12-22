@@ -170,7 +170,7 @@ export function Progress({ onGoToday, sub }: { onGoToday: () => void; sub?: stri
         <div className="row between"><h3>Weekly sets per muscle</h3></div>
         <Segmented label="Period" value={range} onChange={setRange} options={[{ value: 'week', label: 'Latest week' }, { value: 'avg4', label: 'Last 4 weeks avg' }]} />
         <VolumeBars data={vol} target={target} unplanned={unplanned} />
-        <p className="muted small">Green band: {target[0]}–{target[1]} sets a week for your goals.</p>
+        <p className="muted small">Outlined band: {target[0]}–{target[1]} sets a week for your goals.</p>
       </Card>
 
       <Card className="mt12">

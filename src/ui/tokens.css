@@ -1,4 +1,4 @@
-/* LiftCycle theme "Cadence" tokens (from design/theme/tokens.css). Fonts load from fonts.css. */
+/* LiftCycle theme tokens: white (or near-black) surfaces, ink for actions, gold for "where you are now". Fonts load from fonts.css. */
 
 :root{
 /* type */
@@ -7,62 +7,72 @@
 --font-num:'Barlow Semi Condensed','Arial Narrow','Roboto Condensed',system-ui,sans-serif;
 --font:var(--font-ui);--num:var(--font-ui);
 /* shape */
---r-xs:8px;--r-sm:12px;--r-md:20px;--r-lg:28px;--r-pill:999px;
+--r-xs:8px;--r-sm:12px;--r-md:18px;--r-lg:22px;--r-pill:999px;
 /* space (4px base) */
 --s-1:4px;--s-2:8px;--s-3:12px;--s-4:16px;--s-5:20px;--s-6:24px;--s-8:32px;--s-10:40px;
 /* motion */
 --ease-settle:cubic-bezier(.16,1,.3,1);--ease-inout:cubic-bezier(.65,0,.35,1);
 --d-instant:90ms;--d-fast:160ms;--d-base:260ms;--d-slow:420ms;--d-ring:900ms;
-/* light: "Paper" */
+/* light */
 color-scheme:light;
---bg:#F4F0E8;--surface:#FBF9F4;--surface-2:#ECE6DA;--surface-3:#E1D9C9;
---line:#DDD5C5;--line-strong:#8C8269;
---text:#1C1B17;--text-2:#5A564B;--text-3:#645F52;
---accent:#0E6B63;--accent-ink:#FFFFFF;--accent-soft:#D6E9E3;--accent-hi:#0A5750;
---go:#37721F;--go-soft:#E0EBD0;--go-ink:#37721F;
---warn:#955500;--warn-soft:#F6E5C3;
---danger:#B0263A;--danger-soft:#F6DADD;
---light:#5C529E;--light-soft:#E5E1F3;
---shadow:0 1px 2px rgba(70,52,20,.06),0 6px 20px rgba(70,52,20,.07);
---shadow-up:0 -6px 24px rgba(70,52,20,.08);
---scrim:rgba(28,27,23,.45);
+--bg:#F6F6F5;--surface:#FFFFFF;--surface-2:#F1F1EE;--surface-3:#E4E4E0;
+--line:#E2E2DE;--line-strong:#85857E;
+--text:#111110;--text-2:#454540;--text-3:#55554F;
+--accent:#111110;--accent-ink:#FFFFFF;--accent-soft:#EDEDEA;--accent-hi:#2B2B29;
+--gold:#B8872D;--gold-soft:#EBDDBD;--gold-text:#6B4E17;
+--ring-done:#111110;--ring-todo:#DCDCD7;
+--go:#2B2B29;--go-soft:#EDEDEA;--go-ink:#2B2B29;
+--warn:#8F3F12;--warn-soft:#F8E8DE;
+--danger:#B0263A;--danger-soft:#F8E0E3;
+--light:#4B5B6B;--light-soft:#EAEEF2;
+--shadow:0 1px 2px rgba(20,20,18,.035),0 8px 24px rgba(20,20,18,.03);
+--shadow-up:0 -12px 32px rgba(20,20,18,.06);
+--scrim:rgba(17,17,16,.5);
 /* chart series (ordered; always direct-label or pair with shape) */
---c1:#0E6B63;--c2:#B26A12;--c3:#5C529E;--c4:#B0263A;--c5:#4A6F9A;
---chart-grid:#DDD5C5;--chart-band:#E5E1F3;
+--c1:#B8872D;--c2:#111110;--c3:#4B5B6B;--c4:#B0263A;--c5:#4A6F9A;
+--chart-grid:#E2E2DE;--chart-band:#EAEEF2;
+/* heatmap: on target, above target */
+--hm-on:#37721F;--hm-over:#0E6B63;
 /* muscle groups */
 --m-chest:#B5472A;--m-back:#2B66B0;--m-shoulders:#9A6F00;--m-biceps:#7A4FB0;--m-triceps:#C23C7A;
 --m-quads:#2E7D4F;--m-hamstrings:#0F7F8A;--m-glutes:#8A5A2B;--m-calves:#5B6B7C;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
 color-scheme:dark;
---bg:#131311;--surface:#1C1C18;--surface-2:#26261F;--surface-3:#32312A;
---line:#35342C;--line-strong:#7E7966;
---text:#F1EDE3;--text-2:#B0AB9B;--text-3:#9D9888;
---accent:#62C8B8;--accent-ink:#0A1F1C;--accent-soft:#163029;--accent-hi:#86D9CB;
---go:#9CCB6B;--go-soft:#25301A;--go-ink:#9CCB6B;
---warn:#E8B04E;--warn-soft:#352A14;
+--bg:#0E0E0D;--surface:#1A1A19;--surface-2:#272725;--surface-3:#363633;
+--line:#30302D;--line-strong:#8A8A83;
+--text:#F7F7F4;--text-2:#C6C6BF;--text-3:#ADADA6;
+--accent:#F7F7F4;--accent-ink:#111110;--accent-soft:#2F2F2C;--accent-hi:#FFFFFF;
+--gold:#D9A946;--gold-soft:#4A3C1E;--gold-text:#E6C172;
+--ring-done:#F7F7F4;--ring-todo:#3A3A37;
+--go:#E9E9E4;--go-soft:#2F2F2C;--go-ink:#E9E9E4;
+--warn:#F0A67C;--warn-soft:#3A2418;
 --danger:#F2889A;--danger-soft:#3A1D23;
---light:#B3A9EC;--light-soft:#2A2547;
---shadow:inset 0 1px 0 rgba(255,255,255,.04);--shadow-up:0 -1px 0 rgba(255,255,255,.04);
---scrim:rgba(0,0,0,.62);
---c1:#62C8B8;--c2:#E3A150;--c3:#B3A9EC;--c4:#F2889A;--c5:#86A9D6;
---chart-grid:#35342C;--chart-band:#2A2547;
+--light:#AFC0D1;--light-soft:#232B33;
+--shadow:none;--shadow-up:0 -1px 0 rgba(255,255,255,.05);
+--scrim:rgba(0,0,0,.66);
+--c1:#D9A946;--c2:#F7F7F4;--c3:#AFC0D1;--c4:#F2889A;--c5:#86A9D6;
+--chart-grid:#34342F;--chart-band:#232B33;
+--hm-on:#9CCB6B;--hm-over:#62C8B8;
 --m-chest:#E8896A;--m-back:#6FA3E6;--m-shoulders:#D9B24A;--m-biceps:#B793EA;--m-triceps:#EE7FB1;
 --m-quads:#6FCB92;--m-hamstrings:#4FC4CF;--m-glutes:#C79868;--m-calves:#9AABBD;}}
 :root[data-theme="dark"]{
 color-scheme:dark;
---bg:#131311;--surface:#1C1C18;--surface-2:#26261F;--surface-3:#32312A;
---line:#35342C;--line-strong:#7E7966;
---text:#F1EDE3;--text-2:#B0AB9B;--text-3:#9D9888;
---accent:#62C8B8;--accent-ink:#0A1F1C;--accent-soft:#163029;--accent-hi:#86D9CB;
---go:#9CCB6B;--go-soft:#25301A;--go-ink:#9CCB6B;
---warn:#E8B04E;--warn-soft:#352A14;
+--bg:#0E0E0D;--surface:#1A1A19;--surface-2:#272725;--surface-3:#363633;
+--line:#30302D;--line-strong:#8A8A83;
+--text:#F7F7F4;--text-2:#C6C6BF;--text-3:#ADADA6;
+--accent:#F7F7F4;--accent-ink:#111110;--accent-soft:#2F2F2C;--accent-hi:#FFFFFF;
+--gold:#D9A946;--gold-soft:#4A3C1E;--gold-text:#E6C172;
+--ring-done:#F7F7F4;--ring-todo:#3A3A37;
+--go:#E9E9E4;--go-soft:#2F2F2C;--go-ink:#E9E9E4;
+--warn:#F0A67C;--warn-soft:#3A2418;
 --danger:#F2889A;--danger-soft:#3A1D23;
---light:#B3A9EC;--light-soft:#2A2547;
---shadow:inset 0 1px 0 rgba(255,255,255,.04);--shadow-up:0 -1px 0 rgba(255,255,255,.04);
---scrim:rgba(0,0,0,.62);
---c1:#62C8B8;--c2:#E3A150;--c3:#B3A9EC;--c4:#F2889A;--c5:#86A9D6;
---chart-grid:#35342C;--chart-band:#2A2547;
+--light:#AFC0D1;--light-soft:#232B33;
+--shadow:none;--shadow-up:0 -1px 0 rgba(255,255,255,.05);
+--scrim:rgba(0,0,0,.66);
+--c1:#D9A946;--c2:#F7F7F4;--c3:#AFC0D1;--c4:#F2889A;--c5:#86A9D6;
+--chart-grid:#34342F;--chart-band:#232B33;
+--hm-on:#9CCB6B;--hm-over:#62C8B8;
 --m-chest:#E8896A;--m-back:#6FA3E6;--m-shoulders:#D9B24A;--m-biceps:#B793EA;--m-triceps:#EE7FB1;
 --m-quads:#6FCB92;--m-hamstrings:#4FC4CF;--m-glutes:#C79868;--m-calves:#9AABBD;}
 @media (prefers-reduced-motion:reduce){:root{--d-instant:1ms;--d-fast:1ms;--d-base:1ms;--d-slow:1ms;--d-ring:1ms}}

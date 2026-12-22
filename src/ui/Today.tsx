@@ -9,7 +9,7 @@ import {
 import { QuickWorkout } from './quick/QuickWorkout';
 import { getMeta, setMeta } from '../data/db';
 import { db } from '../data/instance';
-import { Badge, Button, Card, Load, EmptyState, ExerciseInfoButton, Notice, OutgrownHint, Segmented, Sheet, Skeleton } from './components';
+import { Badge, Button, CadenceRing, Card, cycleRing, Load, EmptyState, ExerciseInfoButton, Notice, OutgrownHint, Segmented, Sheet, Skeleton } from './components';
 import { BackfillNotice, BackfillSheet, useBackfillOffer } from './BackfillSheet';
 import { extraRepsNote, setsReps } from './copy';
 import { newDraft } from './session/draft';
@@ -138,8 +138,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
   }
 
   // The ring counts planned sessions only: a Quick workout never advances the cycle.
-  const plannedIds = new Set(meso.sessions.map((s) => s.id));
-  const doneCount = new Set(logs.map((l) => l.plannedSessionId).filter((id) => plannedIds.has(id))).size;
+  const ring = cycleRing(meso, new Set(logs.map((l) => l.plannedSessionId)));
   const backupCard = nudge && !inAccount && (
     <div className="mt12"><Notice tone="info" title="Back up your training" action={<div className="row"><a className="btn sm primary" href="#/settings">Back up now</a><Button size="sm" variant="ghost" onClick={dismissNudge}>Not now</Button></div>}>
       Your training is stored only on this phone. A backup file keeps it safe.
@@ -237,7 +236,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
           <div className="grow">
             <p className="eyebrow num">Lifting · Week {session.week} · Day {session.day}</p>
             <h2>{name}</h2>
-            <p className="muted small num">{rx.length} exercises · about {minutesFor(rx, warmEnv ? sessionWarmupMinutes(rx.map((p) => ({ exerciseId: p.exerciseId, load: p.load })), warmEnv.eq, warmEnv.general) : 5)} min · {doneCount} of {meso.sessions.length} sessions done</p>
+            <p className="muted small num">{rx.length} exercises · about {minutesFor(rx, warmEnv ? sessionWarmupMinutes(rx.map((p) => ({ exerciseId: p.exerciseId, load: p.load })), warmEnv.eq, warmEnv.general) : 5)} min</p>
             {session.why && <p className="muted small" data-testid="session-why">{session.why}</p>}
             {!!session.lowVolume?.length && <p className="small" role="note" data-testid="low-volume">Trimmed to fit your session length, so {session.lowVolume.join(', ')} {session.lowVolume.length > 1 ? 'get' : 'gets'} under 8 sets this week. A longer session length in Settings brings them back.</p>}
             {session.overTime && <p className="small" role="note" data-testid="over-time">About {session.minutes} min: longer than your session length even after trimming. Skip the last isolation if you're short on time.</p>}
@@ -282,7 +281,8 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
             </div>
             {reentry && <div className="mt12" data-testid="reentry"><Notice tone="light" title="Welcome back">It's been {daysOff} days, so today's weights are about {Math.round((1 - reentryFactor(daysOff)) * 100)}% lighter. Normal progression picks up next session.</Notice></div>}
             {lightDay && <div className="mt12"><Notice tone="light" title="Light day">We'll drop a set and leave an extra rep in the tank.</Notice></div>}
-            <Button variant="primary" size="lg" block className="mt12" disabled={!rx.length} icon={<Play aria-hidden />}
+            {/* One filled button on the screen: on a run-only day the run has it. */}
+            <Button variant={runFirst ? 'outline' : 'primary'} size="lg" block className="mt12" disabled={!rx.length} icon={<Play aria-hidden />}
               onClick={() => onStart(newDraft({ mesoId: meso.id, session: effective!, prescriptions: rx, readiness: readiness ?? 3, lightDay, ...(reentry ? { daysOff } : {}) }, new Date().toISOString()))}>
               Start session
             </Button>
@@ -293,7 +293,7 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
     );
   const runCard = cardioDone.length > 0 && !cardioPending
     ? doneCard('run-done', 'Cardio', <Footprints size={22} />, logTitle(cardioDone[cardioDone.length - 1]), `${cardioDone.length} cardio session${cardioDone.length > 1 ? 's' : ''} logged`)
-    : (onRun ? <NextRunCard key="run" onOpen={onRun} compact={allDone} /> : null);
+    : (onRun ? <NextRunCard key="run" onOpen={onRun} compact={allDone} quiet={liftPending} /> : null);
   const extraCards = extrasToday.map((l) => doneCard(`extra-${l.id}`, 'Quick workout', <Zap size={22} />, 'Quick workout · extra', `${l.sets.filter((x) => !x.warmup).length} sets logged`));
   // The exercise list sits right under its session card, above cardio and the week strip.
   const exercisesCard = !liftDone && !allDone ? (
@@ -321,16 +321,22 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
 
   return (
     <main className="app">
-      <p className="eyebrow num">{fmtDay(today)}</p>
-      <h1>Today</h1>
-      <p className="muted num">Cycle {meso.index} · week {session.week} of {meso.weeks} · {doneCount} of {meso.sessions.length} sessions done</p>
+      <div className="today-head num">
+        <div className="grow">
+          <p className="eyebrow">{fmtDay(today)}</p>
+          <h1>Today</h1>
+          <b>Week {ring.nowWeek} of {meso.weeks}</b>
+          <p className="muted">{ring.doneCount} of {ring.total} sessions done</p>
+        </div>
+        <CadenceRing states={ring.states} part={ring.part} size={124} stroke={15} center={ring.nowWeek} label={ring.label} />
+      </div>
       {allDone && (
         <Card hero className="mt12" data-testid="done-today">
           <div className="row"><Check size={28} color="var(--go)" aria-hidden /><div className="grow"><h2>Done for today</h2><p className="muted num">Next up: {nextUp}</p></div></div>
         </Card>
       )}
       {stale && <StalePlanNotice label="Open plan" onRebuild={() => { location.hash = '#/cycle'; }} />}
-      {!allDone && lastDate && !liftDone && <p className="muted mt12">Last trained {daysAgo(lastDate)}. {Date.now() - Date.parse(lastDate) > 5 * 86400000 ? 'Pick up where you left off.' : ''}</p>}
+      {!allDone && lastDate && !liftDone && Date.now() - Date.parse(lastDate) > 5 * 86400000 && <p className="muted mt12">Last trained {daysAgo(lastDate)}. Pick up where you left off.</p>}
       {offer.gaps > 0 && offer.workouts > 0 && <BackfillNotice days={offer.gaps} onOpen={() => setBackfill(true)} />}
       {backfill && <BackfillSheet onClose={() => setBackfill(false)} onDone={() => { setBackfill(false); load(); onChanged(); }} />}
       {allDone && <h2 className="group-title">Next up</h2>}

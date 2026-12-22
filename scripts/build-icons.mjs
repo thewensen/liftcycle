@@ -6,7 +6,7 @@ import { chromium } from '@playwright/test';
 const src = (n) => readFileSync(new URL(`../design/logo/a-ring/${n}.svg`, import.meta.url), 'utf8');
 const out = (n) => new URL(`../public/${n}`, import.meta.url);
 
-// Every icon uses the dark variant: warm-ink near-black (#131311) tile with the dark-theme ring colours.
+// Every icon uses the dark variant: near-black (#111110) tile, white and grey ring, gold for the current week.
 writeFileSync(out('icon.svg'), src('icon-dark'));
 
 const jobs = [

@@ -55,7 +55,7 @@ export function RestTimer({ endsAt, onAdjust, onDone, sound }: { endsAt: string;
         <div className="tring">
           <svg viewBox="0 0 176 176" aria-hidden>
             <circle cx="88" cy="88" r="80" fill="none" stroke="var(--surface-3)" strokeWidth="8" />
-            <circle className="arc" cx="88" cy="88" r="80" fill="none" stroke="var(--accent)" strokeWidth="8" strokeLinecap="round"
+            <circle className="arc" cx="88" cy="88" r="80" fill="none" stroke="var(--gold)" strokeWidth="8" strokeLinecap="round"
               strokeDasharray={CIRC} strokeDashoffset={CIRC * (1 - Math.max(0, secs) / total.current)} />
           </svg>
           <div className="c" aria-hidden><span className="eyebrow">Rest</span><span className="t">{fmtClock(secs)}</span></div>
