@@ -22,7 +22,7 @@ const GOAL_CHOICES: [string, Goals][] = [
 
 const SPLIT_CHOICES: { value: SplitId | 'standard'; title: string; desc: string }[] = [
   { value: 'standard', title: 'Upper / Lower', desc: 'Every muscle about twice a week.' },
-  { value: 'pplu', title: 'Push / Legs / Pull / Upper', desc: 'More chest, shoulders and triceps. Legs once a week.' },
+  { value: 'pplu', title: 'Push / Legs / Pull / Upper', desc: 'More chest and shoulder work. Legs once a week.' },
 ];
 
 /** Weekly time budget and the accessory-trim switch (stored on the profile, so backups carry them). */
