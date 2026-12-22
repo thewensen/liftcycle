@@ -346,7 +346,7 @@ details.day > summary::-webkit-details-marker { display: none; }
 @keyframes seam-flow { from { transform: scaleY(0); } }
 @keyframes ring-settle { from { stroke: var(--gold); } }
 .list-row.has-seam { position: relative; }
-.best-seam { position: absolute; left: 5px; top: 8px; width: 3px; height: calc(100% - 16px); fill: var(--gold); }
+.best-seam { position: absolute; left: 4px; top: 6px; width: 6px; height: calc(100% - 12px); fill: var(--gold); }
 @media (prefers-reduced-motion: reduce) { .ring-draw { animation: none; stroke-dashoffset: 0; } .seam-in, .seam-flow, .ring-settle { animation: none; } .btn:active { transform: none; } }
 .ex-load { margin-left: auto; text-align: right; }
 

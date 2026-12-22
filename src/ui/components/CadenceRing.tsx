@@ -74,7 +74,7 @@ export function CadenceRing({ states, size = 108, stroke = 10, gap = 26, center,
         if (!j || (i === n - 1 && !whole)) return null;
         const at = gap / 2 + ((360 - gap) * (starts[i] + w[i])) / sum;
         const cls = flow ? (flow.week === i + 1 ? ' seam-flow' : '') : draw ? ' seam-in' : '';
-        return <g key={`j${i}`} transform={`rotate(${at.toFixed(2)} ${c} ${c})`}><path className={`seam${cls}`} data-join={j} d={seamPath(c, c - R, stroke / 2 + 0.3, stroke * (j === 'thick' ? 0.36 : 0.16), stroke * 0.16, i)} /></g>;
+        return <g key={`j${i}`} transform={`rotate(${at.toFixed(2)} ${c} ${c})`}><path className={`seam${cls}`} data-join={j} d={seamPath(c, c - R, stroke / 2 + 0.3, stroke * (j === 'thick' ? 0.52 : 0.26), stroke * 0.16, i)} /></g>;
       })}
       {center !== undefined && <text className="ctr" x={c} y={sub ? c - size * 0.075 : c} textAnchor="middle" dominantBaseline="central" fontSize={size * (sub ? 0.28 : 0.34)}>{center}</text>}
       {sub && <text className="sub" x={c} y={c + size * 0.17} textAnchor="middle" fontSize={Math.max(13, size * 0.068)}>{sub}</text>}
@@ -95,7 +95,7 @@ const FULL = [[1.35, 0.85, 1, 1.3], [1.25, 1.05, 0.8, 1.4], [1.3, 0.8, 1.1, 1.25
 
 /** A vertical seam centred on (x, y), `half` tall each way and about `width` wide, wandering by up to `lean`; flat gold, no outline. */
 function seamPath(x: number, y: number, half: number, width: number, lean: number, i: number) {
-  const wide = Math.max(1.8, width);
+  const wide = Math.max(2.6, width);
   const wander = WANDER[i % WANDER.length];
   const full = FULL[i % FULL.length];
   const side = (dir: 1 | -1) => wander.map((o, k): [number, number] => [x + lean * o + (dir * wide * full[k]) / 2, y - half + (2 * half * k) / 3]);
