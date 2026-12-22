@@ -212,7 +212,7 @@ export const PLAN_INFO = {
   deload: 'Half the sets, a bit lighter, so you recover. A review follows.',
   beginner: 'Add 2.5 kg each session while you hit your reps.',
   learning: 'Weights firm up after your first sessions.',
-  volume: 'Green band is your target. Hard sets planned each week; a half set counts for a muscle worked secondarily.',
+  volume: 'Outlined band is your target. Hard sets planned each week; a half set counts for a muscle worked secondarily.',
   progress: 'Tell us how many reps you had left; the plan learns from it.',
   recovery: 'Sets rise through the cycle, then a short review sets up the next one.',
   length: 'A new length applies when you rebuild your plan.',

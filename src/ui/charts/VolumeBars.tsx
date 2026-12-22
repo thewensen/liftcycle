@@ -8,7 +8,7 @@ const NAME: Record<MuscleGroup, string> = {
 };
 export const muscleName = (g: MuscleGroup) => NAME[g];
 
-/** Weekly sets per muscle (spec 1.6): green band = target range, fill = sets; below range warns in text too. */
+/** Weekly sets per muscle (spec 1.6): outlined band = target range, fill = sets; below range warns in text too. */
 /**
  * `unplanned`: muscles the current plan gives no sets. With none logged they read "Not in this plan"
  * (muted) instead of a below-target warning, since nothing was asked of them.

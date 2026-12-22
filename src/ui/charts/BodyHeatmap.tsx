@@ -38,7 +38,7 @@ export function heatLevel(sets: number, [lo, hi]: [number, number]): 0 | 1 | 2 |
 }
 const LEVEL_LABEL = ['', 'Under half', 'Under target', 'On target', 'Above target'];
 // No sets is the most undertrained, so it shares the red of "under half".
-const COLOURS = ['var(--danger)', 'var(--danger)', 'var(--warn)', 'var(--go)', 'var(--accent)'];
+const COLOURS = ['var(--danger)', 'var(--danger)', 'var(--warn)', 'var(--hm-on)', 'var(--hm-over)'];
 const shade = (l: number) => COLOURS[l];
 
 function Figure({ shapes, label, level, sel, onSel, off }: {

@@ -85,7 +85,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByTestId('weekly-volume')).toBeVisible();
     await expect(page.getByTestId('weekly-volume').getByText('Priority', { exact: true }).first()).toBeVisible();
     // The long caption moved behind the (i): one line on the card, the detail in a sheet.
-    await expect(page.getByTestId('weekly-volume').getByText('Green band is your target.')).toBeVisible();
+    await expect(page.getByTestId('weekly-volume').getByText('Outlined band is your target.')).toBeVisible();
     await page.getByRole('button', { name: 'About weekly volume' }).click();
     await expect(page.getByText('a half set counts for a muscle worked secondarily', { exact: false })).toBeVisible();
     await page.getByRole('button', { name: 'Close' }).click();

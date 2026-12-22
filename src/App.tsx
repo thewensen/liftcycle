@@ -45,7 +45,7 @@ export function applyTheme(theme: AppSettings['theme']) {
   if (theme === 'system') delete root.dataset.theme;
   else root.dataset.theme = theme;
   // Browser chrome colour follows the app theme: the two media-scoped metas cover System; an override pins both.
-  const colours = { light: '#F4F0E8', dark: '#131311' };
+  const colours = { light: '#F6F6F5', dark: '#0E0E0D' };
   document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((m) => {
     const scheme = m.media.includes('dark') ? 'dark' : 'light';
     m.content = theme === 'system' ? colours[scheme] : colours[theme];

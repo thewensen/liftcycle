@@ -50,7 +50,7 @@ export const rxSummary = (rx: CardioPrescription) => `${minsText(rx.totalSecs)} 
  * Today card: the next prescribed cardio session ("Next run: Week 1 · Run 3"), or resume one in progress. Same shape as
  * the lifting card beside it. `compact` (after today's work is done) keeps it as an optional "Start early".
  */
-export function NextRunCard({ onOpen, compact }: { onOpen: (d: RunDraft) => void; compact?: boolean }) {
+export function NextRunCard({ onOpen, compact, quiet }: { onOpen: (d: RunDraft) => void; compact?: boolean; /** Lifting is still to do today: it keeps the one filled button. */ quiet?: boolean }) {
   const { state: w } = useCardioWeek();
   if (!w) return null;
   const { cycle, rx, draft } = w.now;
@@ -77,7 +77,7 @@ export function NextRunCard({ onOpen, compact }: { onOpen: (d: RunDraft) => void
           )}
         </div>
       </div>
-      <Button size="lg" variant={compact && !draft ? 'secondary' : 'primary'} block className="mt12" icon={<Play aria-hidden />} disabled={!draft && !!rx?.rest}
+      <Button size="lg" variant={draft ? 'primary' : compact ? 'secondary' : quiet ? 'outline' : 'primary'} block className="mt12" icon={<Play aria-hidden />} disabled={!draft && !!rx?.rest}
         onClick={() => onOpen(draft ?? draftFromPrescription(cycle, rx!, uid()))}>{draft ? 'Resume' : compact ? 'Start early' : 'Start'}</Button>
     </Card>
   );
@@ -89,16 +89,17 @@ export const draftTitle = (d: RunDraft) => (d.sessionType && d.sessionType !== '
 export function programRing(runs: RunLog[], next: RunProgramRef) {
   const done = weeksDone(runs);
   const states: RingState[] = Array.from({ length: PROGRAM_WEEKS }, (_, i) => (done[i] ? 'done' : i + 1 === next.week ? 'now' : 'todo'));
-  return { states, label: `Couch-to-5K week ${next.week} of ${PROGRAM_WEEKS}.` };
+  return { states, part: (next.run - 1) / 3, label: `Couch-to-5K week ${next.week} of ${PROGRAM_WEEKS}.` };
 }
 
 /** Monday 00:00 local of the week containing `d`. */
 const weekStart = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
 
 /** Cardio-cycle progress ring: weeks done, this week, still to come. */
-function cycleRingOf(cycle: CardioCycle, week: number) {
+function cycleRingOf(cycle: CardioCycle, week: number, slot: number) {
   const states: RingState[] = Array.from({ length: cycle.weeks }, (_, i) => (i + 1 < week ? 'done' : i + 1 === week ? 'now' : 'todo'));
-  return { states, label: `${programName(cycle)} week ${week} of ${cycle.weeks}.` };
+  const inWeek = cycle.sessions.filter((s) => s.week === week).length;
+  return { states, part: inWeek ? (slot - 1) / inWeek : 0, label: `${programName(cycle)} week ${week} of ${cycle.weeks}.` };
 }
 
 /** The phases of a prescription, grouped: warm-up, repeats of work and recovery, cool-down. */
@@ -134,12 +135,12 @@ function NextCardioHero({ w, runs, onStart, onSetup }: { w: CardioWeek; runs: Ru
       </Card>
     );
   }
-  const ring = c25k ? programRing(runs, { program: 'c25k', week: rx.week, run: rx.slot }) : cycleRingOf(cycle, rx.week);
+  const ring = c25k ? programRing(runs, { program: 'c25k', week: rx.week, run: rx.slot }) : cycleRingOf(cycle, rx.week, rx.slot);
   const when = whenText(w);
   return (
     <Card hero className="mt12" aria-label={c25k ? 'Next run' : 'Next session'} data-testid="next-cardio">
       <div className="hero-row">
-        <CadenceRing states={ring.states} size={108} stroke={10} center={rx.week} label={ring.label} />
+        <CadenceRing states={ring.states} part={ring.part} size={108} stroke={12} center={rx.week} label={ring.label} />
         <div className="grow">
           <p className="eyebrow">{c25k ? 'Next run' : 'Next session'}{when ? ` · ${when}` : ''}</p>
           <h2 className="num">{rxLabel(cycle, rx)}</h2>

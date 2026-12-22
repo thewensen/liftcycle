@@ -6,7 +6,7 @@ import { COUNTS_EDIT_MS, getActiveMeso, getLogs, nextPlannedSession, setAdhocCou
 import { nextStepCopy } from '../copy';
 import type { PR } from '../../data/app';
 import { db } from '../../data/instance';
-import { Badge, Button, Card, Segmented } from '../components';
+import { Badge, Button, CadenceRing, Card, cycleRing, Segmented } from '../components';
 import { MUSCLE_LABEL } from '../copy';
 import { sessionName } from '../dayName';
 import { localDay } from '../util';
@@ -59,6 +59,28 @@ function QuickDone({ adhoc }: { adhoc: NonNullable<SummaryData['adhoc']> }) {
   );
 }
 
+/** The cycle ring with the session just saved filled in, and what is left. */
+function CycleDone() {
+  const [ring, setRing] = useState<ReturnType<typeof cycleRing> | null>(null);
+  useEffect(() => {
+    getActiveMeso(db).then(async (m) => {
+      if (m) setRing(cycleRing(m, new Set((await getLogs(db, m.id)).map((l) => l.plannedSessionId))));
+    }).catch(() => undefined);
+  }, []);
+  if (!ring) return null;
+  const { leftThisWeek: week, doneCount, total } = ring;
+  const left = total - doneCount;
+  // `nowWeek` is the first unfinished week, so a week with nothing logged means the last one was just completed.
+  const title = left === 0 ? 'Cycle complete' : ring.part === 0 ? 'Week complete' : `${week} session${week > 1 ? 's' : ''} left this week`;
+  return (
+    <Card hero className="mt12 ring-hero" data-testid="cycle-done">
+      <CadenceRing states={ring.states} part={ring.part} size={224} stroke={27} center={doneCount} sub={`of ${total} sessions`} label={ring.label} />
+      <h2>{title}</h2>
+      {left > 0 && <p className="muted num">{left} left in this cycle</p>}
+    </Card>
+  );
+}
+
 /** Session summary (spec 3.3): duration, sets, PR cards, below-target list in a neutral tone. */
 export function Summary({ data, onDone }: { data: SummaryData; onDone: () => void }) {
   const u = useUnits();
@@ -67,6 +89,7 @@ export function Summary({ data, onDone }: { data: SummaryData; onDone: () => voi
     <main className="app with-footer">
       <p className="eyebrow">Session saved</p>
       <h1>{data.adhoc ? 'Quick workout done' : 'Session done'}</h1>
+      {!data.adhoc && <CycleDone />}
       <div className="row mt12" style={{ gap: 12 }}>
         <Card className="grow"><p className="eyebrow">Time</p><p className="display num">{data.minutes}<span className="muted"> min</span></p></Card>
         <Card className="grow"><p className="eyebrow">Sets</p><p className="display num">{data.sets}<span className="muted"> / {data.planned}</span></p></Card>
