@@ -1,6 +1,7 @@
 // The device side of sync: read local data, and write merged changes atomically with the sync state.
 import { DRAFT_KEY, readSnapshot, RUN_DRAFT_KEY, SETTINGS_KEY } from '../data/db';
 import type { LiftCycleDB } from '../data/db';
+import { PLAN_STALE_KEY } from '../data/app';
 import { hashOf } from './canon';
 import type { Json, LocalData, SyncKind } from './records';
 import { PRE_SYNC_BACKUP_KEY, SYNC_STATE_KEY } from './state';
@@ -23,6 +24,8 @@ export interface LocalWrite {
   state?: SyncState;
   /** Saved under `preSyncBackup` in the same transaction. */
   backup?: unknown;
+  /** The data now belongs to another account: drop device flags about the old plan. */
+  resetPlanFlags?: boolean;
   /** Refuse the write if a session or run is in progress (pulled changes never land mid-session). */
   requireNoSession?: boolean;
 }
@@ -82,6 +85,7 @@ export function dexieStore(db: LiftCycleDB): LocalStore {
             else await db.table(TABLE[d.kind]).delete(d.id);
           }
           if (w.settings) await db.kv.put({ key: SETTINGS_KEY, value: w.settings });
+          if (w.resetPlanFlags) await db.kv.delete(PLAN_STALE_KEY);
           if (w.state) await db.kv.put({ key: SYNC_STATE_KEY, value: w.state });
           if (w.backup !== undefined) await db.kv.put({ key: PRE_SYNC_BACKUP_KEY, value: w.backup });
         });

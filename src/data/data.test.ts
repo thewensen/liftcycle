@@ -108,19 +108,54 @@ describe('backup', () => {
     expect(() => parseBackup(JSON.stringify({ app: 'liftcycle', schemaVersion: 1, mesocycles: [{}], logs: [], lifts: [], reviews: [] }))).toThrow(/damaged/);
   });
 
-  it('merge: newer wins, merge is idempotent, and only one plan stays active', () => {
-    const meso = (id: string, createdAt: string) => ({ id, createdAt, updatedAt: createdAt, status: 'active' }) as Snapshot['mesocycles'][number];
+  it('merge: newer wins, merge is idempotent, and only the plan with the training stays active', () => {
+    const meso = (id: string, createdAt: string) => ({ id, createdAt, updatedAt: createdAt, status: 'active', sessions: [] }) as unknown as Snapshot['mesocycles'][number];
     const log = (id: string, updatedAt: string, reps: number) => ({ id, mesoId: 'a', plannedSessionId: id, date: updatedAt, updatedAt, sets: [{ exerciseId: 'squat', load: 50, reps }] });
     const local: Snapshot = { profile: null, mesocycles: [meso('a', day(1))], logs: [log('l1', day(1), 5)], lifts: [], reviews: [] };
     const incoming: Snapshot = { profile: null, mesocycles: [meso('b', day(5))], logs: [log('l1', day(2), 6), log('l2', day(2), 5)], lifts: [], reviews: [] };
     const { result, summary } = mergeSnapshots(local, incoming);
     expect(result.logs.find((l) => l.id === 'l1')!.sets[0].reps).toBe(6);
     expect(result.logs).toHaveLength(2);
-    expect(result.mesocycles.filter((m) => m.status === 'active').map((m) => m.id)).toEqual(['b']);
+    expect(result.mesocycles.filter((m) => m.status === 'active').map((m) => m.id)).toEqual(['a']); // 'b' is newer but has no sessions
     expect(summary.archivedPlans).toBe(1);
     const again = mergeSnapshots(result, incoming);
     expect(again.summary.added + again.summary.updated).toBe(0);
     expect(again.result).toEqual(result);
+  });
+
+  describe('merge: which plan stays active', () => {
+    const meso = (id: string, createdAt: string, index = 1, status = 'active') => ({ id, index, createdAt, updatedAt: createdAt, status, sessions: [] }) as unknown as Snapshot['mesocycles'][number];
+    const log = (mesoId: string, date: string, extra = {}) => ({ id: `${mesoId}-${date}`, mesoId, plannedSessionId: 's', date, updatedAt: date, sets: [], ...extra });
+    const side = (mesocycles: Snapshot['mesocycles'], logs: Snapshot['logs'] = [], profile: Snapshot['profile'] = null): Snapshot => ({ profile, mesocycles, logs, lifts: [], reviews: [] });
+    const active = (a: Snapshot, b: Snapshot) => {
+      const [x, y] = [mergeSnapshots(a, b).result, mergeSnapshots(b, a).result].map((r) => r.mesocycles.filter((m) => m.status === 'active').map((m) => m.id));
+      expect(y).toEqual(x); // the same from either side
+      return x;
+    };
+    it('two trained plans: the one trained last', () => {
+      expect(active(side([meso('a', day(1))], [log('a', day(9))]), side([meso('b', day(5))], [log('b', day(6))]))).toEqual(['a']);
+    });
+    it('days ticked off from imported history are not training on the plan', () => {
+      expect(active(side([meso('a', day(1))], [log('a', day(3))]), side([meso('b', day(5))], [log('b', day(6), { source: 'backfill' })]))).toEqual(['a']);
+    });
+    it('the next cycle after a review beats the old one, trained yet or not', () => {
+      expect(active(side([meso('a', day(1))], [log('a', day(3))]), side([meso('b', day(5), 2)]))).toEqual(['b']);
+    });
+    it('never ends without a plan when each side archived the other', () => {
+      const logs = [log('a', day(3))];
+      expect(active(
+        side([meso('a', day(1)), { ...meso('b', day(5), 1, 'archived'), updatedAt: day(8) }], logs),
+        side([{ ...meso('a', day(1), 1, 'archived'), updatedAt: day(8) }, meso('b', day(5))]),
+      )).toEqual(['a']);
+    });
+    it('the profile follows the plan that stays, but later edits to it still win', () => {
+      const p = (createdAt: string, updatedAt: string, daysPerWeek: number) => ({ createdAt, updatedAt, daysPerWeek }) as NonNullable<Snapshot['profile']>;
+      const real = side([meso('a', day(1))], [log('a', day(3))], p(day(1), day(1), 4));
+      const again = side([meso('b', day(5))], [], p(day(5), day(5), 2));
+      expect(mergeSnapshots(real, again).result.profile!.daysPerWeek).toBe(4);
+      expect(mergeSnapshots(again, real).result.profile!.daysPerWeek).toBe(4);
+      expect(mergeSnapshots(real, side([], [], p(day(1), day(6), 5))).result.profile!.daysPerWeek).toBe(5);
+    });
   });
 
   it('exports CSV', () => {

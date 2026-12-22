@@ -259,7 +259,7 @@ function keepRunPlan(winner: StoredProfile | null, other: StoredProfile | null |
 
 /**
  * Merge an imported backup into local data. Union by id; on duplicates the newer `updatedAt` wins.
- * Only one mesocycle may be active: the most recently created stays active, others are archived.
+ * Only one mesocycle may be active: the plan being trained on stays active (`keepTrainedPlan`), others are archived.
  * Idempotent: merging the same file twice changes nothing the second time.
  */
 export function mergeSnapshots(local: Snapshot, incoming: Snapshot): { result: Snapshot; summary: MergeSummary } {
@@ -276,13 +276,12 @@ export function mergeSnapshots(local: Snapshot, incoming: Snapshot): { result: S
   const incomingCardio = incoming.cardioCycles ?? [];
   const cardioCycles = keepOneActive(unionRetired(mergeBy(localCardio, incomingCardio, (c) => c.id, summary), [...localCardio, ...incomingCardio]), summary);
 
-  const fixed = keepOneActive(mesocycles, summary);
+  const fixed = keepTrainedPlan(mesocycles, logs, [...local.mesocycles, ...incoming.mesocycles], summary);
   // Custom exercises and locations: union by id, newest wins. Custom exercises are registered before replay so
   // logs that use them replay (an exercise not known yet is skipped, never thrown on).
   const customExercises = mergeBy(local.customExercises ?? [], incoming.customExercises ?? [], (c) => c.id, summary);
   const locations = mergeBy(local.locations ?? [], incoming.locations ?? [], (l) => l.id, summary);
-  let profile = local.profile;
-  if (incoming.profile && (!profile || incoming.profile.updatedAt > profile.updatedAt)) profile = incoming.profile;
+  let profile = pickProfile(local, incoming, fixed.find((m) => m.status === 'active')?.id);
   profile = keepRunPlan(profile, profile === local.profile ? incoming.profile : local.profile);
 
   // Replay needs the merged custom exercises registered; the global registry is restored (the write path sets it once it succeeds).
@@ -315,7 +314,7 @@ function keepEarliestOrigins(merged: LiftState[], all: LiftState[], logs: Logged
   });
 }
 
-/** Only one cycle may be active: the most recently created stays active, the others are archived. */
+/** Cardio: only one cycle may be active: the most recently created stays active, the others are archived. */
 function keepOneActive<C extends { id: string; status: string; createdAt: string }>(cycles: C[], summary: MergeSummary): C[] {
   const active = cycles.filter((m) => m.status === 'active').sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
   return cycles.map((m) => {
@@ -325,6 +324,58 @@ function keepOneActive<C extends { id: string; status: string; createdAt: string
     }
     return m;
   });
+}
+
+/**
+ * When a plan was last in use: its latest session, or for a follow-on cycle (index above 1, made by a review) not
+ * trained yet, when it was made. A first plan with no session is '' (someone went through set-up again on another
+ * phone). Backfill markers don't count: their sets were done before the plan existed.
+ */
+function planUsedAt(m: Mesocycle, logs: LoggedSession[]): string {
+  const last = logs.reduce((d, l) => (l.mesoId === m.id && l.source !== BACKFILL_SOURCE && l.date > d ? l.date : d), '');
+  return last || (m.index > 1 ? m.createdAt : '');
+}
+
+/**
+ * Only one lifting plan may be active: the one used last, so an untouched plan from repeating set-up never replaces
+ * the plan with the training in it. Ties: the most recently created, then the id, so every device picks the same.
+ * Two devices that merged before seeing each other's sessions can each archive the other's plan; then the best of
+ * the archived ones is active again, so a merge never ends without a plan when one side had one.
+ */
+function keepTrainedPlan(merged: Mesocycle[], logs: LoggedSession[], copies: Mesocycle[], summary: MergeSummary): Mesocycle[] {
+  const active = merged.filter((m) => m.status === 'active');
+  const status = new Map(merged.map((m) => [m.id, m.status]));
+  const lost = !active.length && copies.some((m) => m.status === 'active' && status.get(m.id) === 'archived');
+  const from = lost ? merged.filter((m) => m.status === 'archived' && !m.source) : active;
+  if (!lost && active.length < 2) return merged;
+  const rank = new Map(from.map((m) => [m.id, [planUsedAt(m, logs), m.createdAt, m.id]]));
+  const best = from.reduce((a, b) => {
+    const [x, y] = [rank.get(a.id)!, rank.get(b.id)!];
+    const i = x.findIndex((v, k) => v !== y[k]);
+    return i >= 0 && y[i] > x[i] ? b : a;
+  });
+  return merged.map((m) => {
+    if (m.id === best.id) return m.status === 'active' ? m : { ...m, status: 'active' as const };
+    if (m.status !== 'active') return m;
+    summary.archivedPlans++;
+    return { ...m, status: 'archived' as const };
+  });
+}
+
+/**
+ * The newer profile wins, except between two separate set-ups (different `createdAt`): then the profile that came
+ * with the plan that stays active wins, so answers from repeating set-up don't replace the real ones.
+ */
+function pickProfile(local: Snapshot, incoming: Snapshot, activeId: string | undefined): StoredProfile | null {
+  const [a, b] = [local.profile, incoming.profile];
+  if (!a || !b) return a ?? b;
+  const own = (s: Snapshot) => s.mesocycles.some((m) => !m.source);
+  if (a.createdAt !== b.createdAt && own(local) && own(incoming)) {
+    const here = local.mesocycles.some((m) => m.id === activeId);
+    const there = incoming.mesocycles.some((m) => m.id === activeId);
+    if (here !== there) return here ? a : b;
+  }
+  return b.updatedAt > a.updatedAt ? b : a;
 }
 
 const MONTH_MS = 30.44 * 24 * 3600 * 1000;

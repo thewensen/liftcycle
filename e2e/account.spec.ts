@@ -97,15 +97,12 @@ for (const theme of ['light', 'dark'] as const) {
     // Success.
     await d2.getByLabel('Email').fill('lifter@example.com');
     await btn(d2, 'Create account').click();
-    // Signing in starts the first sync: the account is empty, so the choice is to upload this phone's data.
-    const first = page.getByRole('dialog', { name: 'Upload your data to your account' });
-    await expect(first).toBeVisible();
-    await btn(first, 'Upload my data').click();
-    await btn(page.getByRole('dialog', { name: "You're all synced up" }), 'Done').click();
+    // Signing in saves this phone's training by itself: nothing to accept.
+    await expect(page.getByText('Saved to your account', { exact: true })).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Signed in' }).first()).toBeVisible();
     await expect(page.getByText('lifter@example.com')).toBeVisible();
-    await expect(page.getByText('this phone keeps its own copy').first()).toBeVisible();
+    await expect(page.getByText('Sign in on any device and your training is there.')).toBeVisible();
     await axeClean(page);
     await page.screenshot({ path: `${OUT}/account-signed-in-${theme}.png` });
     expect(mock.supabaseCalls.filter((c) => c.includes('/auth/v1/signup'))).toHaveLength(2);
