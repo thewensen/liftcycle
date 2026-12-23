@@ -14,7 +14,7 @@ import { DRAFT_KEY } from './db';
 import type { LiftCycleDB } from './db';
 import {
   applyRebuild, detectedPriorities, getActiveMeso, getLogs, getProfile, getSettings, liftStatesFor, nextPlannedSession, planInput, previewRebuild,
-  weeklySetsByMuscle,
+  weeklySetsByDay,
 } from './app';
 import type { RebuildResult, SessionDraftRef } from './app';
 
@@ -187,16 +187,16 @@ export async function quickContext(db: LiftCycleDB): Promise<QuickContext> {
   return { usual: getEquipment(profile), locations, planned, sessionMinutes: settings.sessionMinutes };
 }
 
-/** Working sets per muscle logged this week (Monday to now), planned and ad hoc. */
-export async function weekSetsNow(db: LiftCycleDB, today: string): Promise<Record<MuscleGroup, number>> {
+/** Working sets per muscle logged this week (Monday to now, by local day), planned and ad hoc. */
+export async function weekSetsNow(db: LiftCycleDB, today: string, dayOf: (iso: string) => string): Promise<Record<MuscleGroup, number>> {
   const d = new Date(`${today}T00:00:00Z`);
   const from = new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * 86400000).toISOString().slice(0, 10);
   const to = new Date(Date.parse(from) + 7 * 86400000).toISOString().slice(0, 10);
-  return weeklySetsByMuscle(await db.logs.toArray(), from, to);
+  return weeklySetsByDay(await db.logs.toArray(), from, to, dayOf);
 }
 
 /** "Build it for me": today's planned muscles first, priorities and detected weak muscles +1 set, this week's volume respected. */
-export async function buildQuick(db: LiftCycleDB, opts: { equipment: EquipmentProfile; focus: QuickFocus; minutes: number; seed: number; now: string; today: string }): Promise<QuickResult> {
+export async function buildQuick(db: LiftCycleDB, opts: { equipment: EquipmentProfile; focus: QuickFocus; minutes: number; seed: number; now: string; today: string; dayOf: (iso: string) => string }): Promise<QuickResult> {
   const [ctx, profile, lifts, logs] = await Promise.all([quickContext(db), getProfile(db), db.lifts.toArray(), db.logs.toArray()]);
   const since = new Date(Date.parse(opts.now) - 36 * 3600 * 1000).toISOString();
   const recent = logs.filter((l) => l.date >= since).flatMap((l) => l.sets.filter((s) => !s.warmup).map((s) => s.exerciseId));
@@ -206,7 +206,7 @@ export async function buildQuick(db: LiftCycleDB, opts: { equipment: EquipmentPr
     plannedDay: ctx.planned?.exercises.map((e) => e.exerciseId),
     goals: normaliseGoals(profile?.goals ?? { hyp: 1, str: 0, fit: 0, fat: 0 }),
     priorities: profile?.priorities ?? [], weaknesses: weaknesses.filter((g) => !(profile?.priorities ?? []).includes(g)),
-    weekSets: await weekSetsNow(db, opts.today), recent, known: historyPreference(lifts),
+    weekSets: await weekSetsNow(db, opts.today, opts.dayOf), recent, known: historyPreference(lifts),
     liftTracks: Object.fromEntries(lifts.map((l) => [l.exerciseId, l.track])), defaultTrack: initialTrack(profile?.experienceMonths ?? 12),
   });
 }

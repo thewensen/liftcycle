@@ -12,7 +12,7 @@ import { BackupError, logsToCsv, mergeSnapshots, parseBackup, replayLiftStates, 
 import type { Snapshot } from './backup';
 import {
   acceptReview, applyRebuild, isPlanStale, previewRebuild, updateProfile, weaknessesFromImport, equipmentSwaps, daysOffFor, restoreEquipmentSwap, applyIronLedger, previewIronLedgerAgainst, readIronLedger, baselineLifts, completeSession, deleteLog, draftReview, findPRs, logsWithBests, finishDraft, lastLoads, prescribeCycle,
-  restoreLog, setsTarget, weeklySetsByMuscle, getActiveMeso, getEquipment, getLogs, getProfile,
+  restoreLog, setsTarget, latestSetsByMuscle, weeklySetsByMuscle, getActiveMeso, getEquipment, getLogs, getProfile,
   getSettings, impossibleInActive, nextPlannedSession, pickSession, weekChoices, onboard, prescribeSession, prescribeSwap, saveSettings, swapForCycle,
   updateEquipment,
 } from './app';
@@ -602,6 +602,21 @@ describe('read models', () => {
     expect(v.triceps).toBe(0.5);
     expect(v.biceps).toBe(0);
     expect(setsTarget({ hyp: 1, str: 0, fit: 0, fat: 0 })).toEqual([10, 20]);
+  });
+
+  it('latestSetsByMuscle covers whole local days, whatever time of day each session was', () => {
+    // Sydney (UTC+11): Thu 17 Dec 11:18 am, then Wed 23 Dec 2 pm. Both are in the 7 days 17-23 Dec.
+    const sydney = (iso: string) => new Date(Date.parse(iso) + 11 * 3600000).toISOString().slice(0, 10);
+    const bench = [{ exerciseId: 'bench', load: 55, reps: 8 }];
+    const logs = [
+      L('wed16', '2026-12-16T12:59:00.000Z', bench), // 11:59 pm on the 16th: outside
+      L('thu17', '2026-12-17T00:18:20.900Z', bench),
+      L('wed23', '2026-12-23T03:00:00.000Z', bench),
+    ];
+    expect(latestSetsByMuscle(logs, 1, sydney).chest).toBe(2);
+    expect(latestSetsByMuscle([...logs].reverse(), 1, sydney).chest).toBe(2);
+    expect(latestSetsByMuscle(logs, 4, sydney).chest).toBe(0.8); // 3 sets over 4 weeks
+    expect(latestSetsByMuscle([], 1, sydney).chest).toBe(0);
   });
 
   it('lastLoads keeps the heaviest working load of the latest session per exercise', () => {

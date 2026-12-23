@@ -17,6 +17,7 @@ import type { CustomTemplate, LoggedSet, TemplateExercise } from '../engine';
 let n = 0;
 const freshDb = () => new LiftCycleDB(`ca-${++n}`);
 const day = (d: number) => new Date(Date.UTC(2027, 0, 4 + d, 8)).toISOString(); // day(0) is a Monday
+const utcDay = (iso: string) => iso.slice(0, 10);
 
 async function setup() {
   const db = freshDb();
@@ -41,7 +42,7 @@ async function logNext(db: LiftCycleDB, d: number) {
 const asDone = (ref: SessionDraftRef): LoggedSet[] => ref.prescriptions.flatMap((p) => Array.from({ length: p.sets }, () => ({ exerciseId: p.exerciseId, load: p.load, reps: p.repMax, rir: p.targetRir })));
 
 async function quick(db: LiftCycleDB, d: number, counts: 'instead' | 'extra', id: string, eq = DEFAULT_EQUIPMENT) {
-  const built = await buildQuick(db, { equipment: eq, focus: 'upper', minutes: 45, seed: 0, now: day(d), today: day(d).slice(0, 10) });
+  const built = await buildQuick(db, { equipment: eq, focus: 'upper', minutes: 45, seed: 0, now: day(d), today: day(d).slice(0, 10), dayOf: utcDay });
   if (!built.ok) throw new Error('no build');
   const ref = await quickDraftRef(db, { id, exercises: built.exercises, zones: built.zones, equipment: eq, now: day(d), adhoc: { mode: 'build', counts, focus: 'upper' } });
   if ('error' in ref) throw new Error(ref.error);
@@ -218,13 +219,22 @@ describe('Quick workout (data layer)', () => {
     expect(await setAdhocCounts(db, log.id, 'extra', at(11 * 60_000))).toBe(false);
   });
 
+  it('weekSetsNow puts an early Monday session in the week it was done in, by local day', async () => {
+    const db = await setup();
+    const sydney = (iso: string) => new Date(Date.parse(iso) + 11 * 3600000).toISOString().slice(0, 10);
+    const date = '2027-01-03T21:00:00.000Z'; // Monday 4 Jan, 8 am in Sydney; still Sunday in UTC
+    await db.logs.put({ id: 'mon', mesoId: 'm', plannedSessionId: 'mon', date, updatedAt: date, sets: [{ exerciseId: 'bench', load: 55, reps: 8 }] });
+    expect((await weekSetsNow(db, '2027-01-04', sydney)).chest).toBe(1);
+    expect((await weekSetsNow(db, '2027-01-03', sydney)).chest).toBe(0);
+  });
+
   it('counts toward weekly volume and progression, and replay equals live (planned and ad hoc mixed)', async () => {
     const db = await setup();
     const hotel = temporaryEquipment(DEFAULT_EQUIPMENT, ['dumbbell', 'flat_bench', 'cable']);
     await logNext(db, 0);
     const ref = await quick(db, 1, 'extra', 'q3', hotel);
     const done = ref.session.exercises.map((e) => e.exerciseId);
-    const vol = await weekSetsNow(db, day(1).slice(0, 10));
+    const vol = await weekSetsNow(db, day(1).slice(0, 10), utcDay);
     const chestOrBack = vol.chest + vol.back;
     expect(chestOrBack).toBeGreaterThan(0);
     for (const id of done) {

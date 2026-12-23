@@ -653,6 +653,22 @@ export function weeklySetsByMuscle(logs: LoggedSession[], from: string, to: stri
   return out;
 }
 
+/** `weeklySetsByMuscle` over whole calendar days, [from, to) as YYYY-MM-DD; `dayOf` gives a log's local day. */
+export function weeklySetsByDay(logs: LoggedSession[], from: string, to: string, dayOf: (iso: string) => string): Record<MuscleGroup, number> {
+  return weeklySetsByMuscle(logs.map((l) => ({ ...l, date: dayOf(l.date) })), from, to);
+}
+
+/**
+ * Weekly sets over the last `weeks` x 7 local days, ending on the day of the latest session so a break
+ * from training doesn't blank the chart. Whole days: the time of day of a session never decides if it counts.
+ */
+export function latestSetsByMuscle(logs: LoggedSession[], weeks: number, dayOf: (iso: string) => string): Record<MuscleGroup, number> {
+  const last = logs.reduce((a, l) => { const d = dayOf(l.date); return d > a ? d : a; }, '1970-01-01');
+  const end = Date.parse(last) + 86400000;
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  return weeklySetsByDay(logs, day(end - weeks * 7 * 86400000), day(end), dayOf);
+}
+
 /** Weekly hard-set target band per muscle for the goals. */
 export function setsTarget(goals: Goals): [number, number] {
   return blendParams(normaliseGoals(goals)).setsBand;

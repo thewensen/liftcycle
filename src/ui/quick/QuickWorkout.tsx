@@ -72,7 +72,7 @@ export function QuickWorkout({ counts: defaultCounts, onClose, onStart }: {
     let live = true;
     setBuilt(null);
     const now = new Date().toISOString();
-    buildQuick(db, { equipment: eq, focus, minutes, seed, now, today: localDay(new Date()) }).then(async (r) => {
+    buildQuick(db, { equipment: eq, focus, minutes, seed, now, today: localDay(new Date()), dayOf: localDay }).then(async (r) => {
       if (!live) return;
       if (!r.ok) { setStep('fail'); return; }
       setBuilt(r);

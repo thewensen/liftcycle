@@ -3,7 +3,7 @@ import { usePlanVersion } from './usePlanVersion';
 import { LineChart as LineIcon, Trash2 } from 'lucide-react';
 import { unplannedMuscles, estimate1RM, getExercise, repPrs, liftWeeklyVolume, topSet, isMainLift, isStalled, MAIN_LIFTS } from '../engine';
 import type { LiftState, LoggedSession, Mesocycle } from '../engine';
-import { bestE1rm, logsWithBests, exerciseName, deleteLog, getActiveMeso, getAllLogs, getProfile, restoreLog, setsTarget, weeklySetsByMuscle } from '../data/app';
+import { bestE1rm, logsWithBests, exerciseName, deleteLog, getActiveMeso, getAllLogs, getProfile, restoreLog, setsTarget, latestSetsByMuscle } from '../data/app';
 import type { StoredProfile } from '../data/backup';
 import { db } from '../data/instance';
 import { LineChart } from './charts/LineChart';
@@ -12,7 +12,7 @@ import { Ranks } from './Ranks';
 import { VolumeBars } from './charts/VolumeBars';
 import { Badge, Button, Card, EmptyState, Notice, Segmented, Sheet, Skeleton, useToast } from './components';
 import { sessionName } from './dayName';
-import { fmtShort, useUnits } from './util';
+import { fmtShort, localDay, useUnits } from './util';
 import { CardioHistory, useCardioLog } from './runs/CardioLog';
 import { RunProgress } from './runs/RunProgress';
 import { listRuns, nextRun } from '../data/app';
@@ -95,10 +95,7 @@ export function Progress({ onGoToday, sub }: { onGoToday: () => void; sub?: stri
   const rough = cur?.track === 'novice';
   const stalled = cur && isStalled(cur, cur.track === 'novice' ? 'lp' : 'dup');
 
-  // Anchor to the latest session so a break from training doesn't blank the chart.
-  const endMs = Date.parse(logs[logs.length - 1].date) + DAY;
-  const end = new Date(endMs).toISOString();
-  const vol = weeklySetsByMuscle(logs, new Date(endMs - (range === 'week' ? 7 : 28) * DAY).toISOString(), end);
+  const vol = latestSetsByMuscle(logs, range === 'week' ? 1 : 4, localDay);
   const goals = profile?.goals ?? { hyp: 1, str: 0, fit: 0, fat: 0 };
   const target = setsTarget(goals);
   // Muscles the active plan gives no sets (e.g. calves on some templates): shown as "not in this plan", not as a miss.
