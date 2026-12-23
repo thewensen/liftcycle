@@ -40,7 +40,7 @@ function QuickDone({ adhoc }: { adhoc: NonNullable<SummaryData['adhoc']> }) {
   const [next, setNext] = useState<string | null>(null);
   const editable = Date.now() - Date.parse(adhoc.at) < COUNTS_EDIT_MS;
   useEffect(() => {
-    weekSetsNow(db, localDay(new Date())).then(setWeek).catch(() => undefined);
+    weekSetsNow(db, localDay(new Date()), localDay).then(setWeek).catch(() => undefined);
     getActiveMeso(db).then(async (m) => {
       const s = m ? nextPlannedSession(m, await getLogs(db, m.id)) : null;
       setNext(s ? `Day ${s.day} · ${sessionName(s)}` : null);
