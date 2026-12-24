@@ -5,8 +5,9 @@
 // each counted once per lift; read 2026-12-22. `scripts/build-lift-standards.py` rebuilds the tables.
 // Do not use Strength Level's standards here: their terms forbid it, including for free apps and derived ratios.
 //
-// Overhead press, row and pull-ups have no competition data, so their targets are rules of thumb (`source: 'estimate'`)
+// Romanian deadlift, overhead press, row and pull-ups have no competition data, so their targets are rules of thumb (`source: 'estimate'`)
 // and never get a percentile:
+// - Romanian deadlift ~0.75 x deadlift (the same rule as `RELATIONS` in related.ts);
 // - overhead press ~0.65 x bench and barbell row ~0.9 x bench (common coaching proportions, not measurements);
 // - pull-ups: Silver is the pass mark and Diamond full marks of the US Marine Corps fitness test at 21-25.
 import type { LiftGroup } from './types';
@@ -17,7 +18,7 @@ export type Rank = (typeof RANKS)[number];
 /** Share of the typical (median) competitor's lift where each rank starts. Diamond = as strong as a typical competitor. */
 export const RANK_FROM: Record<Rank, number> = { iron: 0, bronze: 0.4, silver: 0.55, gold: 0.7, platinum: 0.85, diamond: 1 };
 
-export const RANKED_LIFTS = ['squat', 'deadlift', 'bench', 'ohp', 'row', 'pull_up'] as const;
+export const RANKED_LIFTS = ['squat', 'deadlift', 'rdl', 'bench', 'ohp', 'row', 'pull_up'] as const;
 export type RankedLift = (typeof RANKED_LIFTS)[number];
 type CompLift = 'squat' | 'bench' | 'deadlift';
 
@@ -52,8 +53,12 @@ const SHARES: Record<LiftGroup, Record<CompLift, number[]>> = {
   },
 };
 
-/** Share of the bench median. */
-const FROM_BENCH = { ohp: 0.65, row: 0.9 } as const;
+/** Lifts without competition data: a share of the median for a related competition lift. */
+const ESTIMATED_FROM: Record<'rdl' | 'ohp' | 'row', { lift: CompLift; share: number }> = {
+  rdl: { lift: 'deadlift', share: 0.75 },
+  ohp: { lift: 'bench', share: 0.65 },
+  row: { lift: 'bench', share: 0.9 },
+};
 
 /** Bodyweight pull-ups in one set where each rank starts. */
 const PULL_UPS: Record<LiftGroup, Record<Rank, number>> = {
@@ -126,7 +131,13 @@ export function rankLift(lift: RankedLift, value: number, group: LiftGroup, body
   if (!(value > 0) || !Number.isFinite(value) || !(bodyweight > 0)) return null;
   const reps = lift === 'pull_up';
   const comp = lift === 'squat' || lift === 'bench' || lift === 'deadlift';
-  const typical = reps ? 0 : comp ? medianFor(lift, group, bodyweight) : medianFor('bench', group, bodyweight) * FROM_BENCH[lift as keyof typeof FROM_BENCH];
+  const typicalKg = () => {
+    if (lift === 'pull_up') return 0;
+    if (lift === 'squat' || lift === 'bench' || lift === 'deadlift') return medianFor(lift, group, bodyweight);
+    const from = ESTIMATED_FROM[lift];
+    return medianFor(from.lift, group, bodyweight) * from.share;
+  };
+  const typical = typicalKg();
   const score = reps ? repsScore(value, PULL_UPS[group]) : value / typical;
   const rank = rankAt(score);
   const ladder = RANKS.map((r) => ({ rank: r, at: reps ? PULL_UPS[group][r] : RANK_FROM[r] * typical }));

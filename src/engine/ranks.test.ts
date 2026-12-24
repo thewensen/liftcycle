@@ -13,7 +13,7 @@ describe('rankLift', () => {
     expect(rankLift('bench', gold - 0.1, 'men', 80)!).toMatchObject({ rank: 'silver', next: { rank: 'gold', at: gold } });
   });
   it('asks more of heavier lifters and never less, at any bodyweight', () => {
-    for (const group of ['men', 'women'] as const) for (const lift of ['squat', 'bench', 'deadlift', 'ohp', 'row'] as const) {
+    for (const group of ['men', 'women'] as const) for (const lift of ['squat', 'bench', 'deadlift', 'rdl', 'ohp', 'row'] as const) {
       let prev = 0;
       for (let bw = 35; bw <= 200; bw += 2.5) {
         const at = rankLift(lift, 50, group, bw)!.ladder[5].at;
@@ -39,6 +39,13 @@ describe('rankLift', () => {
     expect(rankLift('pull_up', 30, 'men', 80)!.rank).toBe('diamond');
     expect(rankLift('ohp', 50, 'men', 80)!.beats).toBeUndefined();
   });
+  it('ranks the Romanian deadlift on its own, at three quarters of the deadlift, as an estimate', () => {
+    const [dl, rdl] = [rankLift('deadlift', 150, 'men', 78)!, rankLift('rdl', 112.5, 'men', 78)!];
+    expect(rdl.score).toBeCloseTo(dl.score);
+    expect(rdl).toMatchObject({ rank: dl.rank, source: 'estimate' });
+    expect(rdl.beats).toBeUndefined();
+    expect(rankSummary({ rdl: 112.5 }, 'men', 78).unranked).toContain('deadlift');
+  });
   it('gives no rank without a usable result or bodyweight', () => {
     for (const [v, bw] of [[0, 80], [NaN, 80], [Infinity, 80], [100, 0]]) expect(rankLift('squat', v, 'men', bw)).toBeNull();
   });
@@ -50,7 +57,7 @@ describe('rankLift', () => {
 describe('rankSummary', () => {
   it('needs three lifts for an overall rank', () => {
     const s = rankSummary({ squat: 120, bench: 80 }, 'men', 78);
-    expect(s).toMatchObject({ overall: null, behind: null, unranked: ['deadlift', 'ohp', 'row', 'pull_up'] });
+    expect(s).toMatchObject({ overall: null, behind: null, unranked: ['deadlift', 'rdl', 'ohp', 'row', 'pull_up'] });
     expect(rankSummary({ squat: 120, bench: 80, deadlift: 140 }, 'men', 78).overall?.rank).toBe('silver');
   });
   it('names a lift only when it is clearly behind the others', () => {
