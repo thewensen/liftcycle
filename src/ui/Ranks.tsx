@@ -9,7 +9,7 @@ import { Button, Card, Segmented, Sheet, Stepper } from './components';
 import { useUnits } from './util';
 
 export const RANK_LABEL: Record<Rank, string> = { iron: 'Iron', bronze: 'Bronze', silver: 'Silver', gold: 'Gold', platinum: 'Platinum', diamond: 'Diamond' };
-export const RANKED_LIFT_LABEL: Record<RankedLift, string> = { squat: 'Squat', deadlift: 'Deadlift', bench: 'Bench press', ohp: 'Overhead press', row: 'Barbell row', pull_up: 'Pull-ups' };
+export const RANKED_LIFT_LABEL: Record<RankedLift, string> = { squat: 'Squat', deadlift: 'Deadlift', rdl: 'Romanian deadlift', bench: 'Bench press', ohp: 'Overhead press', row: 'Barbell row', pull_up: 'Pull-ups' };
 const GROUP_LABEL: Record<LiftGroup, string> = { men: 'Men', women: 'Women' };
 
 /** The mark differs per rank, so colour is never the only cue. */
@@ -87,7 +87,7 @@ function RankDetail({ r, profile, onClose }: { r: LiftRank; profile: StoredProfi
         ? `Diamond is a typical competitor at ${profile.bodyweight} kg. Based on OpenPowerlifting results from drug-tested meets.`
         : r.lift === 'pull_up'
           ? 'An estimate: there are no competition results for pull-ups. Silver is the pass mark and Diamond full marks in the US Marine Corps fitness test.'
-          : 'An estimate: there are no competition results for this lift, so its ranks are set as a share of the bench press ranks.'}</p>
+          : `An estimate: there are no competition results for this lift, so its ranks are set as a share of the ${r.lift === 'rdl' ? 'deadlift' : 'bench press'} ranks.`}</p>
     </Sheet>
   );
 }
