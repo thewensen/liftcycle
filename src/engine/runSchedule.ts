@@ -2,7 +2,7 @@
 // Runs are planned beside the lifting week. A run the day before a heavy lower-body session is a gentle
 // suggestion to move, never a rule: the user's chosen days always stand.
 import { getExercise } from './exercises';
-import type { PlannedSession } from './types';
+import type { Mesocycle, PlannedSession } from './types';
 import type { RunCursor, RunProgramRef } from './runs';
 import { advanceRun } from './runs';
 
@@ -131,6 +131,17 @@ export const addDays = (d: string, n: number) => new Date(parseDay(d) + n * 8640
 export const weekdayOf = (d: string) => new Date(parseDay(d)).getUTCDay();
 /** The Monday of the week containing `d`. */
 export const mondayOf = (d: string) => addDays(d, -monFirst(weekdayOf(d)));
+
+/** Weeks offered when choosing when a plan starts: this week and the next three. */
+export const START_WEEKS = 4;
+const isDay = (d: unknown): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(parseDay(d));
+
+/** The Mondays a plan can start on. The first is this week's. */
+export const startWeekOptions = (today: string): string[] => Array.from({ length: START_WEEKS }, (_, i) => addDays(mondayOf(today), 7 * i));
+
+/** The Monday a plan is waiting for, or null once it has started (or never had a later start). */
+export const waitingFor = (meso: Pick<Mesocycle, 'startsOn'> | null | undefined, today: string): string | null =>
+  isDay(meso?.startsOn) && meso.startsOn > today ? meso.startsOn : null;
 
 export interface AgendaDay {
   date: string;

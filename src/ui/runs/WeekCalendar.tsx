@@ -112,7 +112,7 @@ export function WeekCalendarCard({ w, compact, onChanged, names }: { w: CardioWe
           <li key={d.date} className={`agenda-row${d.date === today ? ' today' : ''}`} data-testid={`agenda-${WEEKDAY_SHORT[d.weekday].toLowerCase()}`}>
             <span className="agenda-day num"><b>{WEEKDAY_SHORT[d.weekday]}</b><span className="muted small">{fmtShort(`${d.date}T12:00:00`)}</span></span>
             <span className="agenda-items">
-              {d.lift && <span className={`badge ${d.liftDone ? 'go' : 'accent'}`}>{d.liftDone ? <Check size={14} aria-hidden /> : <Dumbbell size={14} aria-hidden />}Day {d.lift.day}{names?.[d.lift.day] ? ` · ${names[d.lift.day]}` : ''}{d.liftDone ? ' done' : ''}</span>}
+              {d.lift && <span className={`badge ${d.liftDone ? 'go' : 'accent'}`}>{d.liftDone ? <Check size={14} aria-hidden /> : <Dumbbell size={14} aria-hidden />}Day {d.lift.day}{!w.startsOn && names?.[d.lift.day] ? ` · ${names[d.lift.day]}` : ''}{d.liftDone ? ' done' : ''}</span>}
               {d.done.map((l) => <span key={l.id} className="badge go"><Check size={14} aria-hidden />{MODALITY_NOUN[modalityOf(l)]} done</span>)}
               {d.planned.map((p) => (
                 <button type="button" key={p.session.id} className={`badge light cal-move${p.next ? ' next' : ''}`} onClick={() => setMoving(p)}

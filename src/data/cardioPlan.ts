@@ -2,8 +2,8 @@
 // the combined load view and the accessory trims. Cardio progression is never stored: every call replays
 // the logs (`nextCardio`). Only the cardio cycle and the profile's run schedule are written here.
 import {
-  accessoryTrims, addDays, alignRecoveryWeek, assumedLiftDays, buildC25kCycle, c25kLinkPosition, c25kView, CARDIO_GOAL_LABELS, generateCardioCycle, isRunLog, LEGACY_C25K_CYCLE_ID,
-  liftWeek, MINUTES_PER_SET, mondayOf, nextCardio, normaliseRunPlan, planCalendarWeek, PROGRAM_WEEKS, RUNS_PER_WEEK, plannedSecs, segmentsToStructure, upcomingSessions, weekDates,
+  accessoryTrims, addDays, isHeavyLower, alignRecoveryWeek, assumedLiftDays, buildC25kCycle, c25kLinkPosition, c25kView, CARDIO_GOAL_LABELS, generateCardioCycle, isRunLog, LEGACY_C25K_CYCLE_ID,
+  liftWeek, MINUTES_PER_SET, mondayOf, nextCardio, normaliseRunPlan, planCalendarWeek, PROGRAM_WEEKS, RUNS_PER_WEEK, plannedSecs, segmentsToStructure, upcomingSessions, waitingFor, weekDates,
   weekdayOf, weeklyLoad, loadTrend, sessionTargetRpe,
 } from '../engine';
 import type {
@@ -281,6 +281,8 @@ export interface CardioWeek {
   warnings: string[];
   runPlan: RunPlan;
   liftDaysAssumed: boolean;
+  /** The Monday the lifting plan is waiting for (its days are not on this week), else null. */
+  startsOn: string | null;
   /** Days the user can move a session to (today on, no cardio yet). */
   freeDays: number[];
   /** Cardio minutes this calendar week: logged plus still planned. */
@@ -290,14 +292,25 @@ export interface CardioWeek {
   recovery: { weekStart: string; moved: boolean; reason: string | null; liftDeload: string | null } | null;
 }
 
-interface LiftWeekInfo { meso: Mesocycle | null; logs: LoggedSession[]; week: number | null; lifts: LiftDay[]; liftDaysAssumed: boolean }
+interface LiftWeekInfo { meso: Mesocycle | null; logs: LoggedSession[]; week: number | null; lifts: LiftDay[]; liftDaysAssumed: boolean; startsOn: string | null }
 
-async function liftWeekInfo(db: LiftCycleDB, plan: RunPlan): Promise<LiftWeekInfo> {
+async function liftWeekInfo(db: LiftCycleDB, plan: RunPlan, today: string, dayOf: DayOf): Promise<LiftWeekInfo> {
   const [profile, { meso, logs, week }] = await Promise.all([getProfile(db), liftingNow(db)]);
-  const sessions = meso && week ? meso.sessions.filter((s) => s.week === week) : [];
+  const startsOn = waitingFor(meso, today);
+  // A day done before the plan's start week is behind it: the days still to do take the lifting weekdays.
+  const early = new Set(meso?.startsOn && !startsOn ? logs.filter((l) => dayOf(l.date) < meso.startsOn!).map((l) => l.plannedSessionId) : []);
+  const sessions = meso && week ? meso.sessions.filter((s) => s.week === week && !early.has(s.id)) : [];
   const liftDaysAssumed = plan.liftDays.length === 0;
   const liftDays = liftDaysAssumed ? assumedLiftDays(profile?.daysPerWeek ?? 3) : plan.liftDays;
-  return { meso, logs, week, lifts: liftWeek(sessions, liftDays), liftDaysAssumed };
+  if (!startsOn) return { meso, logs, week, lifts: liftWeek(sessions, liftDays), liftDaysAssumed, startsOn };
+  // Waiting for a later week: only the days already trained this week are on the calendar.
+  const monday = mondayOf(today);
+  const lifts = new Map(logs.filter((l) => dayOf(l.date) >= monday).flatMap((l) => {
+    const s = meso!.sessions.find((x) => x.id === l.plannedSessionId);
+    const weekday = weekdayOf(dayOf(l.date));
+    return s ? [[weekday, { weekday, day: s.day, heavyLower: isHeavyLower(s) }] as const] : [];
+  }));
+  return { meso, logs, week, lifts: [...lifts.values()], liftDaysAssumed, startsOn };
 }
 
 const workingSets = (l: LoggedSession) => l.sets.filter((s) => !s.warmup).length;
@@ -308,7 +321,7 @@ const workingSets = (l: LoggedSession) => l.sets.filter((s) => !s.warmup).length
  */
 export async function cardioWeek(db: LiftCycleDB, today: string, dayOf: DayOf = utcDay): Promise<CardioWeek> {
   const plan = await getRunPlan(db);
-  const [now, lw, allLift] = await Promise.all([cardioNow(db, today, dayOf), liftWeekInfo(db, plan), db.logs.toArray()]);
+  const [now, lw, allLift] = await Promise.all([cardioNow(db, today, dayOf), liftWeekInfo(db, plan, today, dayOf), db.logs.toArray()]);
   const monday = mondayOf(today);
   const dates = weekDates(monday);
   const thisWeek = (l: { date: string }) => { const d = dayOf(l.date); return d >= monday && d <= dates[6]; };
@@ -365,12 +378,12 @@ export async function cardioWeek(db: LiftCycleDB, today: string, dayOf: DayOf = 
     if (recWeek !== undefined) {
       const recStart = addDays(monday, 7 * (recWeek - now.state.week));
       const deloadWeek = lw.meso?.sessions.find((s) => s.deload)?.week;
-      const liftDeload = deloadWeek !== undefined && lw.week !== null && deloadWeek >= lw.week ? addDays(monday, 7 * (deloadWeek - lw.week)) : null;
+      const liftDeload = deloadWeek !== undefined && lw.week !== null && deloadWeek >= lw.week ? addDays(lw.startsOn ?? monday, 7 * (deloadWeek - lw.week)) : null;
       const a = alignRecoveryWeek({ recoveryWeekStart: recStart, liftDeloadWeekStarts: liftDeload ? [liftDeload] : [] });
       recovery = { ...a, liftDeload };
     }
   }
-  return { now, monday, days, calendar, warnings, runPlan: plan, liftDaysAssumed: lw.liftDaysAssumed, freeDays, cardioMinutes, load: { thisWeek: thisLoad, previousAverage: trend.previousAverage }, recovery };
+  return { now, monday, days, calendar, warnings, runPlan: plan, liftDaysAssumed: lw.liftDaysAssumed, startsOn: lw.startsOn, freeDays, cardioMinutes, load: { thisWeek: thisLoad, previousAverage: trend.previousAverage }, recovery };
 }
 
 /**
@@ -394,7 +407,7 @@ export async function accessoryTrimPlan(db: LiftCycleDB, today: string, dayOf: D
   const budget = profile?.weeklyBudgetMins;
   if (typeof budget !== 'number' || !Number.isFinite(budget) || budget <= 0) return null;
   const plan = await getRunPlan(db);
-  const lw = await liftWeekInfo(db, plan);
+  const lw = await liftWeekInfo(db, plan, today, dayOf);
   if (!lw.meso || lw.week === null) return null;
   const week = await cardioWeek(db, today, dayOf);
   return accessoryTrims({

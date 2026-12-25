@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { ALL_GROUPS, getExercise } from '../engine';
-import { applyRebuild, previewRebuild } from '../data/app';
+import { ALL_GROUPS, getExercise, waitingFor } from '../engine';
+import { applyRebuild, getActiveMeso, previewRebuild } from '../data/app';
 import type { RebuildResult } from '../data/app';
 import { db } from '../data/instance';
 import { Button, Notice, Sheet, useToast } from './components';
 import { muscleName } from './charts/VolumeBars';
+import { StartWeekPicker } from './StartWeek';
+import { fmtDay, localDay } from './util';
 
 /**
  * Rebuild plan (spec addendum): preview weekly sets per muscle before -> after and exercises added or
@@ -14,7 +16,15 @@ export function RebuildSheet({ onClose, onDone }: { onClose: () => void; onDone:
   const toast = useToast();
   const [res, setRes] = useState<RebuildResult | null>(null);
   const [saving, setSaving] = useState(false);
-  useEffect(() => { previewRebuild(db, new Date().toISOString()).then(setRes); }, []);
+  // undefined until the plan's own start is read, so a plan already waiting for a later week keeps it.
+  const [startsOn, setStartsOn] = useState<string | null | undefined>(undefined);
+  useEffect(() => { getActiveMeso(db).then((m) => setStartsOn(waitingFor(m, localDay(new Date())))); }, []);
+  useEffect(() => {
+    if (startsOn === undefined) return;
+    let live = true;
+    previewRebuild(db, new Date().toISOString(), undefined, { startsOn }).then((r) => { if (live) setRes(r); });
+    return () => { live = false; };
+  }, [startsOn]);
 
   if (!res) return <Sheet title="Rebuild plan" onClose={onClose}><p className="muted">Working out the new plan…</p></Sheet>;
   if (!res.ok) {
@@ -33,11 +43,14 @@ export function RebuildSheet({ onClose, onDone }: { onClose: () => void; onDone:
         const r = await applyRebuild(db, p);
         setSaving(false);
         if (!r.ok) { setRes(r); return; }
-        toast({ message: 'Plan rebuilt from this week' });
+        toast({ message: startsOn ? `Plan rebuilt. It starts ${fmtDay(startsOn)}` : 'Plan rebuilt from this week' });
         onDone();
       }}>Rebuild from week {p.week}</Button>}>
       <div data-testid="rebuild-preview" className="stack">
         {p.notice && <Notice tone="warn" title="Using the app's plan">{p.notice}</Notice>}
+        <h3>Starting week</h3>
+        <StartWeekPicker value={startsOn ?? null} onChange={setStartsOn} />
+        {startsOn && <p className="small" data-testid="rebuild-start">Week {p.week} starts {fmtDay(startsOn)}{p.repeats ? `, with all of week ${p.week - 1}'s days again` : ''}. No lifting days are planned until then.</p>}
         <p className="muted">Uses your current goals, days, equipment and priority muscles. Your logged sessions, estimated maxes and weights stay. Sessions you haven't done are replaced from week {p.week}; you keep your place in the cycle.</p>
         {p.priorities.length > 0 && <p className="small"><b>Priority:</b> {p.priorities.map(muscleName).join(', ')}</p>}
         <h3>Weekly sets, week {p.compareWeek}</h3>
