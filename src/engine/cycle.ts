@@ -1,7 +1,7 @@
 import { blendParams, chooseModel, normaliseGoals } from './goals';
 import type { Periodisation } from './goals';
 import { canDo, DEFAULT_EQUIPMENT, preferredVariant, substitute } from './equipment';
-import { ACCESSORY_FOR, ALL_GROUPS, EXERCISES, getExercise } from './exercises';
+import { ACCESSORY_FOR, ALL_GROUPS, EXERCISES, getExercise, hasExercise } from './exercises';
 import { dayIntents, demandOf, estimateMinutes, HEAVY_HINGES, orderIds, orderSession, roleOf, sessionWhy, zoneOf, zonesFor } from './session';
 import { HARD_CAP_FACTOR, maxSetsFor, volumeTargets, weekVolume } from './volume';
 import type {
@@ -799,7 +799,8 @@ export const MAX_FILL_SETS = 5;
  * Priorities come first, then the muscle with the fewest weekly sets. A muscle fills up to the middle of
  * its band in week 1, rising to the top in the last working week, so volume still builds over the cycle
  * (+2 for a priority), and a non-priority muscle never passes the lowest priority. The session length and
- * every set cap (exercise, muscle, session, week) hold. Squats, heavy hinges, novice progression lifts and deload weeks are left alone.
+ * every set cap (exercise, muscle, session, week) hold. Squats, heavy hinges, novice progression lifts, peaking blocks, sore lifts
+ * (and their muscles) and deload weeks are left alone.
  */
 export function fillSpareTime(meso: Mesocycle, input: GenerateInput, maxWeekSets: number): Mesocycle {
   const minutes = input.sessionMinutes;
@@ -813,10 +814,18 @@ export function fillSpareTime(meso: Mesocycle, input: GenerateInput, maxWeekSets
   const workWeeks = [...new Set(sessions.filter((s) => !s.deload).map((s) => s.week))];
   const last = Math.max(...workWeeks);
   const sum = (es: readonly PlannedExercise[]) => es.reduce((a, e) => a + e.sets, 0);
-  for (const w of workWeeks) {
+  // No extra work on a pain-flagged lift or the muscles it trains directly; a peaking block keeps its low sets.
+  const sore = new Set(input.liftStates.filter((s) => s.painFlag).map((s) => s.exerciseId));
+  const soreMuscles = new Set([...sore].filter(hasExercise).flatMap((id) => getExercise(id).muscles.filter((m) => m.weight >= 1).map((m) => m.group)));
+  const peaking = (e: PlannedExercise) => e.scheme === 'block' && meso.blockPhase === 'realisation';
+  // Last week first: an earlier week is never filled past what a later one reaches, so volume does not drop.
+  let later: Record<MuscleGroup, number> | null = null;
+  let laterTotal = maxWeekSets;
+  for (const w of [...workWeeks].sort((a, b) => b - a)) {
     const week = sessions.filter((s) => s.week === w);
+    const total = () => week.reduce((a, s) => a + sum(s.exercises), 0);
     const room = lo + (hi - lo) * (last > 1 ? 0.5 + (0.5 * (w - 1)) / (last - 1) : 1);
-    while (week.reduce((a, s) => a + sum(s.exercises), 0) < maxWeekSets) {
+    while (total() < Math.min(maxWeekSets, laterTotal)) {
       const v = weekVolume({ sessions: week }, w);
       const tracked = priorities.filter((g) => g in v);
       const lowest = tracked.length ? Math.min(...tracked.map((g) => v[g])) : Infinity;
@@ -825,12 +834,15 @@ export function fillSpareTime(meso: Mesocycle, input: GenerateInput, maxWeekSets
       const fits = (s: PlannedSession, e: PlannedExercise) => {
         const muscles = getExercise(e.exerciseId).muscles.filter((m) => m.group in v);
         const direct = muscles.filter((m) => m.weight >= 1);
-        if (!direct.length || e.scheme === 'lp' || demandOf(e.exerciseId) === 5 || HEAVY_HINGES.has(e.exerciseId) || e.sets >= Math.min(MAX_FILL_SETS, maxSetsFor(e.exerciseId))) return false;
+        if (!direct.length || sore.has(e.exerciseId) || direct.some((m) => soreMuscles.has(m.group)) || peaking(e)) return false;
+        if (e.scheme === 'lp' || demandOf(e.exerciseId) === 5 || HEAVY_HINGES.has(e.exerciseId) || e.sets >= Math.min(MAX_FILL_SETS, maxSetsFor(e.exerciseId))) return false;
         if (sum(s.exercises) >= setCap || (behind && !direct.some((m) => isPrio(m.group)))) return false;
         if (estimateMinutes(s.exercises.map((x) => (x === e ? { ...x, sets: x.sets + 1 } : x)), s.intent) > minutes) return false;
         // Direct muscles stay within this week's room; muscles that only assist stay within the band.
         if (!muscles.every((m) => v[m.group] + m.weight <= (m.weight >= 1 ? room : hi) + (isPrio(m.group) ? 2 : 0) + 1e-9
           && (isPrio(m.group) || v[m.group] + m.weight <= lowest + 1e-9))) return false;
+        const cap = later;
+        if (cap && !direct.every((m) => v[m.group] + m.weight <= cap[m.group] + 1e-9)) return false;
         return direct.every((m) => sum(s.exercises.filter((x) => getExercise(x.exerciseId).muscles.some((y) => y.group === m.group && y.weight >= 1)))
           < (isPrio(m.group) ? PRIORITY_MUSCLE_SESSION_CAP : MUSCLE_SESSION_CAP));
       };
@@ -845,6 +857,8 @@ export function fillSpareTime(meso: Mesocycle, input: GenerateInput, maxWeekSets
       if (!pick.e.reasons.includes(TIME_FILL)) pick.e.reasons.push(TIME_FILL);
     }
     for (const s of week) s.minutes = estimateMinutes(s.exercises, s.intent);
+    later = weekVolume({ sessions: week }, w);
+    laterTotal = total();
   }
   return { ...meso, sessions };
 }

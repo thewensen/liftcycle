@@ -173,8 +173,7 @@ export function planNextCycle(input: NextCycleInput): NextCycleResult {
     }
   }
 
-  // Spare time is filled last, within the same +20% (unless the plan is past it anyway, e.g. more training days).
-  const maxSets = Math.floor(baseSets * (1 + MAX_VOLUME_CHANGE));
-  const meso = gen(adj, weeklySets(gen(adj)) <= maxSets ? { maxFillSets: maxSets } : {});
+  // Spare time is filled last, within the same +20%; after missed sessions no volume is added.
+  const meso = gen(adj, { maxFillSets: adherenceIssue ? baseSets : Math.floor(baseSets * (1 + MAX_VOLUME_CHANGE)) });
   return { meso, changes };
 }

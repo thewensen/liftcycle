@@ -5,6 +5,7 @@ import { HOME_DEFAULT } from './equipment';
 import { ALL_GROUPS } from './exercises';
 import { blendParams, normaliseGoals } from './goals';
 import { planNextCycle } from './nextCycle';
+import { initLiftState } from './progression';
 import { profileOf } from './quality';
 import { sweepInput } from './quality.sweep';
 import { weekVolume } from './volume';
@@ -68,5 +69,40 @@ describe('spare session time', () => {
     const { meso } = planNextCycle({ ...rest, id: 'm2', prev: before, weaknesses: [], sessionMinutes: 60 });
     expect(weeklySets(meso)).toBeGreaterThan(weeklySets(before));
     expect(weeklySets(meso)).toBeLessThanOrEqual(weeklySets(before) * 1.2);
+  });
+
+  it('after missed sessions the next cycle adds no volume', () => {
+    const { id: _i, index: _x, liftTracks: _t, adjustments: _a, ...rest } = input();
+    const missed = { type: 'adherence' as const, target: 'sessions', severity: 1, confidence: 1, priority: 1, evidence: 'missed' };
+    const { meso } = planNextCycle({ ...rest, id: 'm2', prev: before, weaknesses: [missed], sessionMinutes: 60 });
+    expect(weeklySets(meso)).toBeLessThanOrEqual(weeklySets(before));
+  });
+
+  it('adds nothing for a sore lift or the muscles it trains', () => {
+    const liftStates = [{ ...initLiftState('row', 'main', null, '2027-01-01', HOME_DEFAULT), painFlag: true }];
+    const a = generateMesocycle(input({ liftStates }));
+    const b = generateMesocycle(input({ liftStates, fill: false }));
+    for (const w of [1, 2, 3, 4]) expect(weekVolume(a, w).back).toBe(weekVolume(b, w).back);
+  });
+
+  it('keeps the low sets of a peaking block', () => {
+    const o = { periodisation: 'block' as const, blockPhase: 'realisation' as const, sessionMinutes: 90 };
+    const sets = (m: ReturnType<typeof generateMesocycle>) => m.sessions.flatMap((s) => s.exercises.filter((e) => e.scheme === 'block').map((e) => e.sets));
+    const plan = generateMesocycle(input(o));
+    expect(plan.blockPhase).toBe('realisation');
+    expect(sets(plan)).toEqual(sets(generateMesocycle(input({ ...o, fill: false }))));
+  });
+
+  it('never makes a muscle drop from one week to the next where it did not before', () => {
+    for (const days of [3, 4, 5]) for (const minutes of [60, 75]) {
+      const o = sweepInput({ days, goals, priorities: [], equipment: HOME_DEFAULT, minutes, track: 'main' });
+      const a = generateMesocycle(o);
+      const b = generateMesocycle({ ...o, fill: false });
+      for (const w of [1, 2, 3]) for (const g of ALL_GROUPS) {
+        const drop = (m: typeof a) => weekVolume(m, w)[g] - weekVolume(m, w + 1)[g];
+        // Assisting (half) sets may still move a muscle by a set.
+        expect(drop(a)).toBeLessThanOrEqual(Math.max(drop(b), 0) + 1);
+      }
+    }
   });
 });
