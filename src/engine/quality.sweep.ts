@@ -26,7 +26,7 @@ const RULE_IDS: AuditRule[] = [...HARD_RULES, ...SOFT_RULES];
 
 /**
  * Every profile for one day count: hard findings are zero, every soft finding has a plain message, the
- * repair never makes a plan worse, and the recommended length covers the plan made at that length (+10%).
+ * repair and the spare-time fill never make a plan worse, and the recommended length covers the plan made at that length (+10%).
  * Returns a text summary: profiles with remaining soft findings, by type.
  */
 export function runSweep(days: number, split?: SplitId): string {
@@ -53,9 +53,12 @@ export function runSweep(days: number, split?: SplitId): string {
       for (const f of a.soft) {
         if (!f.message || RULE_IDS.some((r) => f.message.includes(r))) bad.push(`${name}: no plain message for ${f.rule}`);
       }
-      const plain = auditPlan(generateMesocycle({ ...input, repair: false }), profileOf(input));
-      if (auditScore(a) > auditScore(plain) + 1e-9) bad.push(`${name}: repair made it worse (${auditScore(plain)} -> ${auditScore(a)})`);
-      if (auditScore(a) < auditScore(plain) - 1e-9) repaired++;
+      // The repair and the spare-time fill are separate steps: neither may make a plan worse.
+      const plain = auditPlan(generateMesocycle({ ...input, repair: false, fill: false }), profileOf(input));
+      const unfilled = auditPlan(generateMesocycle({ ...input, fill: false }), profileOf(input));
+      if (auditScore(unfilled) > auditScore(plain) + 1e-9) bad.push(`${name}: repair made it worse (${auditScore(plain)} -> ${auditScore(unfilled)})`);
+      if (auditScore(a) > auditScore(unfilled) + 1e-9) bad.push(`${name}: the fill made it worse (${auditScore(unfilled)} -> ${auditScore(a)})`);
+      if (auditScore(unfilled) < auditScore(plain) - 1e-9) repaired++;
       for (const r of new Set(a.soft.map((f) => f.rule))) remaining[r] = (remaining[r] ?? 0) + 1;
     }
   }

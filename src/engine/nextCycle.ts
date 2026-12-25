@@ -1,6 +1,6 @@
 import type { Periodisation } from './goals';
 import { ACCESSORY_FOR, getExercise, hasExercise, isMainLift, MAIN_LIFTS } from './exercises';
-import { buildDays, EMPTY_ADJUSTMENTS, generateMesocycle, nextBlockPhase, weeklySets } from './cycle';
+import { buildDays, EMPTY_ADJUSTMENTS, generateMesocycle, nextBlockPhase, weeklySets, type GenerateInput } from './cycle';
 import { canDo, DEFAULT_EQUIPMENT } from './equipment';
 import type { Adjustments, CycleChange, EquipmentProfile, Goals, LiftState, Mesocycle, MuscleGroup, SplitId, Track, Weakness } from './types';
 
@@ -81,7 +81,8 @@ export function planNextCycle(input: NextCycleInput): NextCycleResult {
     }
   }
 
-  const gen = (a: Adjustments) => generateMesocycle({
+  const gen = (a: Adjustments, fill: Pick<GenerateInput, 'fill' | 'maxFillSets'> = { fill: false }) => generateMesocycle({
+    ...fill,
     id: input.id,
     index: prev.index + 1,
     goals: input.goals,
@@ -172,6 +173,7 @@ export function planNextCycle(input: NextCycleInput): NextCycleResult {
     }
   }
 
-  const meso = gen(adj);
+  // Spare time is filled last, within the same +20%; after missed sessions no volume is added.
+  const meso = gen(adj, { maxFillSets: adherenceIssue ? baseSets : Math.floor(baseSets * (1 + MAX_VOLUME_CHANGE)) });
   return { meso, changes };
 }

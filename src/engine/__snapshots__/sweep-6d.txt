@@ -2,7 +2,7 @@
 Profiles with remaining soft findings (reported in the app with a message):
   volume-low: 25
   volume-high: 42
-  small-muscle: 19
+  small-muscle: 16
   frequency: 0
   time: 29
   coverage: 0

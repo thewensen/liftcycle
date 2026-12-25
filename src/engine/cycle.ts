@@ -1,7 +1,7 @@
 import { blendParams, chooseModel, normaliseGoals } from './goals';
 import type { Periodisation } from './goals';
 import { canDo, DEFAULT_EQUIPMENT, preferredVariant, substitute } from './equipment';
-import { ACCESSORY_FOR, ALL_GROUPS, EXERCISES, getExercise } from './exercises';
+import { ACCESSORY_FOR, ALL_GROUPS, EXERCISES, getExercise, hasExercise } from './exercises';
 import { dayIntents, demandOf, estimateMinutes, HEAVY_HINGES, orderIds, orderSession, roleOf, sessionWhy, zoneOf, zonesFor } from './session';
 import { HARD_CAP_FACTOR, maxSetsFor, volumeTargets, weekVolume } from './volume';
 import type {
@@ -16,7 +16,7 @@ import { repairPlan, sessionLengthAdvice, type SessionLengthAdvice } from './qua
  * until Rebuild plan or the next cycle.
  * 1.7.0: every generated plan is audited (audit.ts) and soft findings are repaired (quality.ts).
  */
-export const ENGINE_VERSION = '1.7.0';
+export const ENGINE_VERSION = '1.8.0';
 
 export const EMPTY_ADJUSTMENTS: Adjustments = { swaps: {}, added: [], extraSets: {}, repShift: [] };
 
@@ -337,6 +337,10 @@ export interface GenerateInput {
   balance?: Record<string, number>;
   /** false: skip the audit-driven repair (tests compare with and without it). */
   repair?: boolean;
+  /** false: leave a day's spare time unused (the next cycle's volume budget compares plans before the fill). */
+  fill?: boolean;
+  /** The spare-time fill never takes a week past this many sets (next cycle: +20% on the last one). */
+  maxFillSets?: number;
 }
 
 /** Exercises with logged history, most-trained first (for picking the user's usual variants). */
@@ -359,13 +363,11 @@ export function overallTrack(input: Pick<GenerateInput, 'liftTracks' | 'defaultT
  * comes out has no hard findings.
  */
 export function generateMesocycle(input: GenerateInput): Mesocycle {
-  if (input.priorities && !input.balance && input.repair === false) return balanceVolume(input, buildMesocycle);
-  if (input.priorities && !input.balance) {
-    // The repair stays within the balancer's hard cap, measured against the plain template.
-    const cap = Math.floor(weeklySets(buildMesocycle({ ...input, priorities: undefined, balance: undefined })) * HARD_CAP_FACTOR);
-    return repairPlan(input, (i) => balanceVolume(i, buildMesocycle), cap);
-  }
-  return buildMesocycle(input);
+  if (!input.priorities || input.balance) return buildMesocycle(input);
+  // The repair and the spare-time fill stay within the balancer's hard cap, measured against the plain template.
+  const cap = Math.floor(weeklySets(buildMesocycle({ ...input, priorities: undefined, balance: undefined })) * HARD_CAP_FACTOR);
+  const meso = input.repair === false ? balanceVolume(input, buildMesocycle) : repairPlan(input, (i) => balanceVolume(i, buildMesocycle), cap);
+  return input.fill === false ? meso : fillSpareTime(meso, input, Math.min(cap, input.maxFillSets ?? cap));
 }
 
 /** Session length the plan needs, and the trade-off at the user's length (see quality.ts). */
@@ -786,6 +788,79 @@ export function capWeekVolume(week: PlannedSession[], priorities: readonly Muscl
     s.overTime = minutes && s.minutes > minutes * OVER_TIME_FACTOR ? true : undefined;
     if (!s.overTime) delete s.overTime;
   }
+}
+
+export const TIME_FILL = 'One set more: this day had time to spare';
+/** The fill stops at this many sets of one exercise: spread over the day's lifts beats a sixth set of curls. */
+export const MAX_FILL_SETS = 5;
+
+/**
+ * Spare time on a day goes to that day's muscles (sets only: never a new exercise, never another day).
+ * Priorities come first, then the muscle with the fewest weekly sets. A muscle fills up to the middle of
+ * its band in week 1, rising to the top in the last working week, so volume still builds over the cycle
+ * (+2 for a priority), and a non-priority muscle never passes the lowest priority. The session length and
+ * every set cap (exercise, muscle, session, week) hold. Squats, heavy hinges, novice progression lifts, peaking blocks, sore lifts
+ * (and their muscles) and deload weeks are left alone.
+ */
+export function fillSpareTime(meso: Mesocycle, input: GenerateInput, maxWeekSets: number): Mesocycle {
+  const minutes = input.sessionMinutes;
+  const goals = normaliseGoals(input.goals);
+  if (!minutes || goals.hyp < 0.3) return meso;
+  const priorities = input.priorities ?? [];
+  const isPrio = (g: MuscleGroup) => priorities.includes(g);
+  const [lo, hi] = blendParams(goals).setsBand;
+  const setCap = minutes >= 90 ? LONG_SESSION_SET_CAP : SESSION_SET_CAP;
+  const sessions = meso.sessions.map((s) => (s.deload ? s : { ...s, exercises: s.exercises.map((e) => ({ ...e, reasons: [...e.reasons] })) }));
+  const workWeeks = [...new Set(sessions.filter((s) => !s.deload).map((s) => s.week))];
+  const last = Math.max(...workWeeks);
+  const sum = (es: readonly PlannedExercise[]) => es.reduce((a, e) => a + e.sets, 0);
+  // No extra work on a pain-flagged lift or the muscles it trains directly; a peaking block keeps its low sets.
+  const sore = new Set(input.liftStates.filter((s) => s.painFlag).map((s) => s.exerciseId));
+  const soreMuscles = new Set([...sore].filter(hasExercise).flatMap((id) => getExercise(id).muscles.filter((m) => m.weight >= 1).map((m) => m.group)));
+  const peaking = (e: PlannedExercise) => e.scheme === 'block' && meso.blockPhase === 'realisation';
+  // Last week first: an earlier week is never filled past what a later one reaches, so volume does not drop.
+  let later: Record<MuscleGroup, number> | null = null;
+  let laterTotal = maxWeekSets;
+  for (const w of [...workWeeks].sort((a, b) => b - a)) {
+    const week = sessions.filter((s) => s.week === w);
+    const total = () => week.reduce((a, s) => a + sum(s.exercises), 0);
+    const room = lo + (hi - lo) * (last > 1 ? 0.5 + (0.5 * (w - 1)) / (last - 1) : 1);
+    while (total() < Math.min(maxWeekSets, laterTotal)) {
+      const v = weekVolume({ sessions: week }, w);
+      const tracked = priorities.filter((g) => g in v);
+      const lowest = tracked.length ? Math.min(...tracked.map((g) => v[g])) : Infinity;
+      // A muscle is already ahead of a priority (nothing left to trim): spare time then only goes to priorities.
+      const behind = ALL_GROUPS.some((g) => !isPrio(g) && v[g] > lowest + 1e-9);
+      const fits = (s: PlannedSession, e: PlannedExercise) => {
+        const muscles = getExercise(e.exerciseId).muscles.filter((m) => m.group in v);
+        const direct = muscles.filter((m) => m.weight >= 1);
+        if (!direct.length || sore.has(e.exerciseId) || direct.some((m) => soreMuscles.has(m.group)) || peaking(e)) return false;
+        if (e.scheme === 'lp' || demandOf(e.exerciseId) === 5 || HEAVY_HINGES.has(e.exerciseId) || e.sets >= Math.min(MAX_FILL_SETS, maxSetsFor(e.exerciseId))) return false;
+        if (sum(s.exercises) >= setCap || (behind && !direct.some((m) => isPrio(m.group)))) return false;
+        if (estimateMinutes(s.exercises.map((x) => (x === e ? { ...x, sets: x.sets + 1 } : x)), s.intent) > minutes) return false;
+        // Direct muscles stay within this week's room; muscles that only assist stay within the band.
+        if (!muscles.every((m) => v[m.group] + m.weight <= (m.weight >= 1 ? room : hi) + (isPrio(m.group) ? 2 : 0) + 1e-9
+          && (isPrio(m.group) || v[m.group] + m.weight <= lowest + 1e-9))) return false;
+        const cap = later;
+        if (cap && !direct.every((m) => v[m.group] + m.weight <= cap[m.group] + 1e-9)) return false;
+        return direct.every((m) => sum(s.exercises.filter((x) => getExercise(x.exerciseId).muscles.some((y) => y.group === m.group && y.weight >= 1)))
+          < (isPrio(m.group) ? PRIORITY_MUSCLE_SESSION_CAP : MUSCLE_SESSION_CAP));
+      };
+      const rank = (e: PlannedExercise) => {
+        const direct = getExercise(e.exerciseId).muscles.filter((m) => m.weight >= 1 && m.group in v);
+        return { prio: direct.some((m) => isPrio(m.group)) ? 0 : 1, vol: Math.min(...direct.map((m) => v[m.group])) };
+      };
+      const pick = week.flatMap((s) => s.exercises.filter((e) => fits(s, e)).map((e) => ({ e, ...rank(e) })))
+        .sort((a, b) => a.prio - b.prio || a.vol - b.vol || a.e.sets - b.e.sets || (a.e.exerciseId < b.e.exerciseId ? -1 : 1))[0];
+      if (!pick) break;
+      pick.e.sets += 1;
+      if (!pick.e.reasons.includes(TIME_FILL)) pick.e.reasons.push(TIME_FILL);
+    }
+    for (const s of week) s.minutes = estimateMinutes(s.exercises, s.intent);
+    later = weekVolume({ sessions: week }, w);
+    laterTotal = total();
+  }
+  return { ...meso, sessions };
 }
 
 /** Week sets per muscle counting only the muscles an exercise trains directly (weight 1). */
