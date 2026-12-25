@@ -9,7 +9,8 @@ import { VolumeBars, muscleName } from './charts/VolumeBars';
 import { Badge, Button, Card, Notice, Segmented } from './components';
 import { MODEL_PLAIN, goalBlend } from './copy';
 import { minsText } from './runs/RunForms';
-import { localDay, uid, useUnits } from './util';
+import { StartWeekPicker } from './StartWeek';
+import { fmtDay, localDay, uid, useUnits } from './util';
 
 const TITLE: Record<Weakness['type'], (t: string) => string> = {
   volume: (t) => `${muscleName(t as MuscleGroup)} got less work than your goals need`,
@@ -40,6 +41,7 @@ export function Review({ onDone, onCancel }: { onDone: () => void; onCancel: () 
   const [lifts, setLifts] = useState<LiftState[]>([]);
   const [runs, setRuns] = useState<RunLog[]>([]);
   const [nextId] = useState(uid);
+  const [startsOn, setStartsOn] = useState<string | null>(null);
   const [appBuilt, setAppBuilt] = useState(false);
   const [state, setState] = useState<'loading' | 'ready' | 'error' | 'saving' | 'done'>('loading');
 
@@ -57,7 +59,7 @@ export function Review({ onDone, onCancel }: { onDone: () => void; onCancel: () 
   async function accept() {
     setState('saving');
     try {
-      await acceptReview(db, draft!, { now: new Date().toISOString(), reviewId: uid(), goals: goals! });
+      await acceptReview(db, startsOn ? { ...draft!, next: { ...draft!.next, startsOn } } : draft!, { now: new Date().toISOString(), reviewId: uid(), goals: goals! });
       setState('done');
     } catch { setState('ready'); }
   }
@@ -66,7 +68,7 @@ export function Review({ onDone, onCancel }: { onDone: () => void; onCancel: () 
     return (
       <main className="app with-footer">
         <h1>Cycle {draft.next.index} is ready</h1>
-        <Notice tone="go" title="Your new plan is saved.">Today shows your first session.</Notice>
+        <Notice tone="go" title="Your new plan is saved.">{startsOn ? `It starts ${fmtDay(startsOn)}. ` : ''}Today shows your first session.</Notice>
         <div className="mt12"><Notice tone="info" title="Good time to back up" action={<a className="btn sm primary" href="#/settings">Back up now</a>}>Settings, Backup and data.</Notice></div>
         <div className="footer"><div className="inner"><Button variant="primary" block onClick={onDone}>Go to Today</Button></div></div>
       </main>
@@ -189,6 +191,10 @@ export function Review({ onDone, onCancel }: { onDone: () => void; onCancel: () 
             <p><b>{MODEL_PLAIN[draft.next.model]}</b></p>
             <p className="muted">{draft.next.weeks} weeks · {goalBlend(draft.next.goals)}</p>
             <ul className="list">{draft.changes.map((c, i) => <li key={i} className="row" style={{ minHeight: 40 }}><Check size={18} color="var(--go)" aria-hidden />{c.detail}</li>)}</ul>
+          </Card>
+          <Card className="stack mt12" data-testid="start-week">
+            <h3>Starting week</h3>
+            <StartWeekPicker value={startsOn} onChange={setStartsOn} />
           </Card>
           {draft.prev.authoring === 'custom' && (
             <Card className="stack mt12" data-testid="next-plan-type">

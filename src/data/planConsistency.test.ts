@@ -106,6 +106,11 @@ const CASES: [string, (db: LiftCycleDB) => Promise<void>, (r: Awaited<ReturnType
     if (!p.ok) throw new Error(p.reason);
     await applyRebuild(db, p.preview);
   }, () => {}],
+  ['rebuild the lifting plan to start next week', async (db) => {
+    const p = await previewRebuild(db, NOW, 'tok', { startsOn: '2027-01-11' });
+    if (!p.ok) throw new Error(p.reason);
+    await applyRebuild(db, p.preview);
+  }, (r) => { expect(r.cal.startsOn).toBe('2027-01-11'); expect(r.cal.days.some((d) => d.lift)).toBe(false); }],
   ['rebuild the cardio plan', async (db) => {
     await setup(db, BASE, NOW, 'tok');
     await setup(db, { ...BASE, sessionsPerWeek: 4, days: [1, 2, 4, 6] }, `${TODAY}T10:00:00.000Z`, 'tok');

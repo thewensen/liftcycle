@@ -4,12 +4,13 @@ import {
 } from 'lucide-react';
 import { DEFAULT_EQUIPMENT, EMPTY_ADJUSTMENTS, recommendedSessionMins, SESSION_LENGTHS, GOAL_KEYS, GOAL_LABELS, getExercise, initialTrack, isLoadable, nextLoad, normaliseGoals, snapLoad } from '../../engine';
 import type { EquipmentProfile, Goals, Mesocycle, MuscleGroup } from '../../engine';
-import { applyIronLedger, baselineLifts, onboard, readIronLedger, saveSettings, weaknessesFromImport } from '../../data/app';
+import { applyIronLedger, baselineLifts, onboard, readIronLedger, saveSettings, setPlanStart, weaknessesFromImport } from '../../data/app';
 import { ImportError, recentBest } from '../../data/importers/ironLedger';
 import type { IronLedgerImport } from '../../data/importers/ironLedger';
 import { IronLedgerPreview } from '../IronLedgerPreview';
 import { PlanExplained } from '../PlanExplained';
 import { PriorityPicker } from '../PriorityPicker';
+import { StartWeekPicker } from '../StartWeek';
 import { db } from '../../data/instance';
 import { Button, Card, Chip, Lockup, Notice, OptionGroup, Segmented, Stepper } from '../components';
 import { DISCLAIMER, MODEL_PLAIN, SAFETY_NOTICE, goalBlend } from '../copy';
@@ -82,6 +83,7 @@ export function Onboarding({ onDone, accountEmpty }: { onDone: () => void; accou
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
 
+  const [startsOn, setStartsOn] = useState<string | null>(null);
   async function build() {
     setPlan({ status: 'building' });
     const started = Date.now();
@@ -293,6 +295,10 @@ export function Onboarding({ onDone, accountEmpty }: { onDone: () => void; accou
               {plan.meso.dropped && plan.meso.dropped.length > 0 && (
                 <Notice tone="info" title="Some exercises left out">Your equipment has no option for: {plan.meso.dropped.map((d) => getExercise(d).name).join(', ')}.</Notice>
               )}
+              <Card className="stack">
+                <h3>Starting week</h3>
+                <StartWeekPicker value={startsOn} onChange={async (d) => { setStartsOn(d); await setPlanStart(db, d, new Date().toISOString()); }} />
+              </Card>
               <InstallCard />
             </>
           )}

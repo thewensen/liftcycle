@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { CalendarCheck, Check, Dumbbell, Feather, Footprints, Play, Trophy, Zap } from 'lucide-react';
-import { getExercise, isMainLift, isStalled, reentryFactor, sessionWarmupMinutes, shouldReactiveDeload } from '../engine';
+import { getExercise, isMainLift, isStalled, reentryFactor, sessionWarmupMinutes, shouldReactiveDeload, waitingFor } from '../engine';
 import type { EquipmentProfile } from '../engine';
 import type { LoggedSession, Mesocycle, PlannedSession, Prescription } from '../engine';
 import {
@@ -21,6 +21,7 @@ import { dayNames, sessionName } from './dayName';
 import { useStoredInAccount } from './account/storedIn';
 import { TrimNotice } from './TrimNotice';
 import { StalePlanNotice } from './RebuildSheet';
+import { PlanStartNotice } from './StartWeek';
 import { useCardioWeek, WeekCalendarCard } from './runs/WeekCalendar';
 import { logTitle } from './runs/CardioLog';
 import { NextRunCard } from './runs/Runs';
@@ -191,6 +192,8 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
 
   const name = sessionName(effective!);
   const today = week?.now.today ?? localDay(new Date());
+  // The plan starts in a later week: nothing is due yet, but the first day can be done early.
+  const waiting = waitingFor(meso, today);
   const todayView = week?.days.find((d) => d.date === today);
   const todayLogs = logs.filter((l) => localDay(l.date) === today);
   // A Quick workout counted as "An extra" sits on top of the plan: it does not fill today's slot.
@@ -211,11 +214,11 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
       upcoming.lift && !upcoming.liftDone ? `Day ${upcoming.lift.day}${names[upcoming.lift.day] ? ` · ${names[upcoming.lift.day]}` : ''}` : '',
       ...upcoming.planned.map((p) => `${MODALITY_NOUN[p.session.modality]} · ${sessionLabel(week.now.cycle, p.session)}`),
     ].filter(Boolean).join(' and ')}`
-    : `Day ${session.day} · ${name}`;
+    : `${waiting ? `${fmtDay(waiting)}: ` : ''}Day ${session.day} · ${name}`;
 
   // When the lifting day is planned, so the card says so when it isn't today's job.
   const liftDay = week?.days.find((d) => d.lift && !d.liftDone && d.lift.day === session.day && d.date >= today)?.date;
-  const liftWhen = !liftDay ? '' : liftDay === today ? ' · Today' : ` · ${liftDay === week?.days.find((d) => d.date > today)?.date ? 'Tomorrow' : fmtDay(liftDay)}`;
+  const liftWhen = waiting ? ` · Week of ${fmtDay(waiting)}` : !liftDay ? '' : liftDay === today ? ' · Today' : ` · ${liftDay === week?.days.find((d) => d.date > today)?.date ? 'Tomorrow' : fmtDay(liftDay)}`;
   // Name each day only when the days differ ("Full body" three times says nothing).
   const mixedDays = new Set(Object.values(names)).size > 1;
 
@@ -270,11 +273,11 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
             }>{suggestion}.</Notice>
           </div>
         )}
-        {allDone ? (
-          <Button size="lg" block className="mt12" disabled={!rx.length} icon={<Play aria-hidden />}
+        {allDone || waiting ? (
+          <><Button size="lg" block className="mt12" disabled={!rx.length} icon={<Play aria-hidden />}
             onClick={() => onStart(newDraft({ mesoId: meso.id, session: effective!, prescriptions: rx, readiness: readiness ?? 3, lightDay, ...(reentry ? { daysOff } : {}) }, new Date().toISOString()))}>
             Start early
-          </Button>
+          </Button>{!allDone && quickButton}</>
         ) : (
           <>
             <h3 className="mt16">How are you feeling?</h3>
@@ -342,7 +345,8 @@ export function Today({ draft, onStart, onReview, onChanged, onRun }: {
         </Card>
       )}
       {stale && <StalePlanNotice label="Open plan" onRebuild={() => { location.hash = '#/cycle'; }} />}
-      {!allDone && lastDate && !liftDone && Date.now() - Date.parse(lastDate) > 5 * 86400000 && <p className="muted mt12">Last trained {daysAgo(lastDate)}. Pick up where you left off.</p>}
+      <PlanStartNotice meso={meso} />
+      {!allDone && !waiting && lastDate && !liftDone && Date.now() - Date.parse(lastDate) > 5 * 86400000 && <p className="muted mt12">Last trained {daysAgo(lastDate)}. Pick up where you left off.</p>}
       {offer.gaps > 0 && offer.workouts > 0 && <BackfillNotice days={offer.gaps} onOpen={() => setBackfill(true)} />}
       {backfill && <BackfillSheet onClose={() => setBackfill(false)} onDone={() => { setBackfill(false); load(); onChanged(); }} />}
       {allDone && <h2 className="group-title">Next up</h2>}

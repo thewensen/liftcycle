@@ -8,6 +8,7 @@ import type { EquipmentSwap } from '../data/app';
 import { WeeklyVolume } from './PlanExplained';
 import { BackfillNotice, BackfillSheet, useBackfillOffer } from './BackfillSheet';
 import { StalePlanNotice } from './RebuildSheet';
+import { PlanStartNotice } from './StartWeek';
 import { db } from '../data/instance';
 import { Badge, Button, Card, CadenceRing, cycleRing, InfoButton, Load, EmptyState, ExerciseInfoButton, Notice, Segmented, Sheet, Skeleton, useToast } from './components';
 import { DAY_INFO_TITLE, dayMeta, EQUIPMENT_LABEL, LOAD_TYPE_LABEL, MODEL_PLAIN, PLAN_INFO, goalBlend, phaseName, extraRepsNote, setsReps, whyLine } from './copy';
@@ -155,6 +156,7 @@ function PlanMain({ focus, onReview, onOpenRun }: { focus?: string; onReview: ()
         </div>
       </Card>
 
+      {next && <PlanStartNotice meso={meso} />}
       {!next && (
         <Card hero className="mt12" aria-label="Review ready" data-testid="cycle-review">
           <p className="eyebrow">Review ready</p>

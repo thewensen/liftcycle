@@ -3,7 +3,7 @@ import {
   ALL_GROUPS, BACKFILL_SOURCE, auditTemplate, generateFromTemplate, hasExercise, isMainLift, isValidTemplate, backfillCandidates, backfillMarker, blendParams, canDo, currentWeek, gapSessions, matchBackfill, weekStartIso, detectWeaknesses, estimate1RM, EMPTY_ADJUSTMENTS, generateMesocycle, getExercise, initialTrack, initLiftState, MAIN_LIFTS,
   checkStartingWeight, estimateFromRelated, hasOwnData, isLoadable, knownLifts, loadableLoads, seedLiftState,
   auditSwap, SAFETY_RULES, explainPlan, profileOf, missingFor, suggestedPriorities, weekVolume, weekVolumeChange, normaliseEquipment, normaliseGoals, planNextCycle, nextStep, prescribe, reorderSession, substitute, swapPlanned, updateLiftState, reentryFactor,
-  advanceRun, planLink, suggestLink, normaliseRunPlan, repeatWeekRef, structureError,
+  advanceRun, planLink, suggestLink, mondayOf, normaliseRunPlan, repeatWeekRef, structureError,
   applyExerciseOverride, buildC25kCycle, c25kView, CARDIO_MODALITIES, continuousStructure, LEGACY_C25K_CYCLE_ID, linkToCycle,
   RANKED_LIFTS, RANKS, rankSummary,
 } from '../engine';
@@ -854,6 +854,8 @@ export interface RebuildPreview {
   added: string[];
   removed: string[];
   priorities: MuscleGroup[];
+  /** The part-done week starts again in full as `week` (a later start was chosen with under half of it done). */
+  repeats: boolean;
 }
 
 export type RebuildResult = { ok: true; preview: RebuildPreview } | { ok: false; reason: string };
@@ -932,8 +934,11 @@ export async function chooseSessionLength(db: LiftCycleDB, choice: { use: number
 /**
  * `template`: rebuild from this custom plan (null: back to the app's generator). Absent: the cycle's own
  * authoring (a custom cycle regenerates from its template, never from the app generator).
+ *
+ * `startsOn`: the Monday to start from, null = this week, absent = keep the plan's own start. A later start always
+ * begins with a whole week: a part-done week starts again if under half of it is done, else the plan moves on to the next.
  */
-export async function previewRebuild(db: LiftCycleDB, now: string, token: string = rebuildToken(now), opts: { template?: CustomTemplate | null } = {}): Promise<RebuildResult> {
+export async function previewRebuild(db: LiftCycleDB, now: string, token: string = rebuildToken(now), opts: { template?: CustomTemplate | null; startsOn?: string | null } = {}): Promise<RebuildResult> {
   if (await db.kv.get(DRAFT_KEY)) {
     return { ok: false, reason: "A session is in progress. Finish or discard it first, so its sets aren't saved against a plan that changed under them." };
   }
@@ -950,12 +955,19 @@ export async function previewRebuild(db: LiftCycleDB, now: string, token: string
   const wanted = opts.template !== undefined ? opts.template : meso.template ?? null;
   const template = usableTemplate(wanted, input);
   const notice = wanted && !template ? TEMPLATE_FALLBACK_NOTICE : undefined;
-  const fresh = template ? generateFromTemplate(template, input) : generateMesocycle(input);
+  const generated = template ? generateFromTemplate(template, input) : generateMesocycle(input);
+  const shift = meso.repeatedWeeks ?? 0;
+  const fresh = shift ? { ...generated, weeks: generated.weeks + shift, sessions: generated.sessions.map((s) => ({ ...s, week: s.week + shift })) } : generated;
   const kept = meso.sessions.filter((s) => done.has(s.id));
   const replaced = meso.sessions.filter((s) => !done.has(s.id));
   // From the current week on; in the current week only as many new days as are still to do.
   const doneThisWeek = kept.filter((s) => s.week === week).length;
-  const added = fresh.sessions.filter((s) => s.week > week || (s.week === week && s.day > doneThisWeek));
+  const fromWhole = !!opts.startsOn && doneThisWeek > 0;
+  const repeats = fromWhole && doneThisWeek * 2 < meso.sessions.filter((s) => s.week === week).length;
+  const movesOn = fromWhole && !repeats && fresh.sessions.some((s) => s.week > week);
+  const added = repeats
+    ? fresh.sessions.filter((s) => s.week >= week).map((s) => ({ ...s, week: s.week + 1 }))
+    : fresh.sessions.filter((s) => s.week > week || (!movesOn && s.week === week && s.day > doneThisWeek));
   // Every cycle ends with a deload. If the rebuilt cycle is shorter and the user is already at or past
   // its deload week, carry the deload over to the next free week (this week if nothing is done yet).
   const deloadSource = fresh.sessions.some((s) => s.deload) ? fresh.sessions.filter((s) => s.deload) : replaced.filter((s) => s.deload);
@@ -970,17 +982,19 @@ export async function previewRebuild(db: LiftCycleDB, now: string, token: string
     goals: fresh.goals, equipmentSnapshot: fresh.equipmentSnapshot, substitutions: fresh.substitutions, dropped: fresh.dropped,
     priorities, rebuilds: k, retired: [...(meso.retired ?? []), ...replaced], engineVersion: fresh.engineVersion, updatedAt: now,
   };
+  if (repeats) rebuilt.repeatedWeeks = shift + 1;
+  if (opts.startsOn) rebuilt.startsOn = mondayOf(opts.startsOn); else if (opts.startsOn === null) delete rebuilt.startsOn;
   if (template) { rebuilt.authoring = 'custom'; rebuilt.template = template; } else { delete rebuilt.authoring; delete rebuilt.template; }
   // Compare a whole week: this one if nothing is done in it yet, else the next (not the deload).
   const lastWork = Math.max(...rebuilt.sessions.filter((s) => !s.deload).map((s) => s.week));
-  const compareWeek = doneThisWeek === 0 || week >= lastWork ? week : week + 1;
+  const compareWeek = repeats ? week + 1 : doneThisWeek === 0 || week >= lastWork ? week : week + 1;
   const ids = (m: Pick<Mesocycle, 'sessions'>, w: number) => new Set(m.sessions.filter((s) => s.week === w).flatMap((s) => s.exercises.map((e) => e.exerciseId)));
-  const beforeIds = ids(meso, compareWeek);
+  const beforeIds = ids(meso, repeats ? week : compareWeek);
   const afterIds = ids(rebuilt, compareWeek);
   return {
     ok: true,
     preview: {
-      meso: rebuilt, week, compareWeek, before: weekVolume(meso, compareWeek), after: weekVolume(rebuilt, compareWeek), priorities,
+      meso: rebuilt, week: repeats || movesOn ? week + 1 : week, repeats, compareWeek, before: weekVolume(meso, repeats ? week : compareWeek), after: weekVolume(rebuilt, compareWeek), priorities,
       added: [...afterIds].filter((id) => !beforeIds.has(id)), removed: [...beforeIds].filter((id) => !afterIds.has(id)),
       ...(notice ? { notice } : {}),
     },
@@ -995,6 +1009,16 @@ export async function applyRebuild(db: LiftCycleDB, preview: RebuildPreview): Pr
     await db.kv.delete(PLAN_STALE_KEY);
   });
   return { ok: true, preview };
+}
+
+/** Change when the active plan starts (a Monday; null = this week). Sessions, logs and lift states stay as they are. */
+export async function setPlanStart(db: LiftCycleDB, startsOn: string | null, now: string): Promise<void> {
+  await db.transaction('rw', db.mesocycles, async () => {
+    const meso = await getActiveMeso(db);
+    if (!meso) return;
+    const { startsOn: _old, ...rest } = meso;
+    await db.mesocycles.put({ ...rest, ...(startsOn ? { startsOn: mondayOf(startsOn) } : {}), updatedAt: now });
+  });
 }
 
 // ---- Fill in earlier days from imported history ----

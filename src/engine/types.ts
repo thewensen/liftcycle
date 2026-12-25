@@ -262,6 +262,13 @@ export interface Mesocycle {
   rebuilds?: number;
   /** Unlogged sessions replaced by a rebuild. Kept so logs made elsewhere before the rebuild still replay after a merge. */
   retired?: PlannedSession[];
+  /**
+   * Monday (YYYY-MM-DD, the user's local day) the plan's current week starts, when the user chose a later week.
+   * Until then the calendar places no lifting day, so nothing looks missed. Absent = this week, as always.
+   */
+  startsOn?: string;
+  /** Weeks added because a part-done week was started again. Rebuilds shift the generated weeks by it to keep the user's place. */
+  repeatedWeeks?: number;
   /** Who designs the sessions. Absent = 'app'. */
   authoring?: 'app' | 'custom';
   /** The user's plan (custom plans): sessions are generated from it. */
